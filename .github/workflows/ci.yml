@@ -1,0 +1,55 @@
+name: Continuous Integration
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  lint-and-test:
+    name: Lint, Type Check & Test
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.11"]
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: 'pip'
+
+      - name: Install System Dependencies (FFmpeg)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Install Python Dependencies
+        run: |
+          python -m pip install --upgrade pip setuptools wheel
+          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
+          pip install -e .
+
+      - name: Lint with Ruff
+        run: |
+          ruff check credo/ tests/ scripts/
+
+      - name: Type Check with Mypy
+        run: |
+          mypy credo/ --ignore-missing-imports
+
+      - name: Run Test Suite with Coverage
+        env:
+          CONTENT_LAKE_DIR: "/tmp/credo_test_lake"
+        run: |
+          pytest tests/ -v --cov=credo --cov-report=xml
+
+      - name: Verify CLI Analysis Pipeline
+        run: |
+          credo analyze "https://www.youtube.com/shorts/test_verification_stream" --output-dir /tmp/audit_reports

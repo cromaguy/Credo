@@ -1,0 +1,154 @@
+"""Pydantic data schemas defining data contracts across Credo pipeline levels."""
+
+from enum import Enum
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+class PlatformSource(str, Enum):
+    YOUTUBE = "youtube"
+    INSTAGRAM = "instagram"
+    TIKTOK = "tiktok"
+    X = "x"
+    UNKNOWN = "unknown"
+
+
+class CredibilityVerdict(str, Enum):
+    CREDIBLE = "CREDIBLE"
+    SUSPICIOUS = "SUSPICIOUS"
+    HIGH_RISK_MANIPULATED = "HIGH_RISK_MANIPULATED"
+
+
+class IngestionResult(BaseModel):
+    """Level 0: Output from the Multimodal Ingestion Broker."""
+
+    video_id: str
+    source_url: str
+    platform: PlatformSource
+    local_video_path: str
+    title: str | None = None
+    description: str | None = None
+    upload_timestamp: str | None = None
+    uploader: str | None = None
+    duration_seconds: float = 0.0
+    resolution: str | None = None
+    fps: float = 30.0
+    bitrate_kbps: float | None = None
+    raw_metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class TranscriptWord(BaseModel):
+    word: str
+    start_ms: int
+    end_ms: int
+    score: float = 1.0
+
+
+class TranscriptSegment(BaseModel):
+    text: str
+    start_ms: int
+    end_ms: int
+    words: list[TranscriptWord] = Field(default_factory=list)
+
+
+class PreprocessedFeatures(BaseModel):
+    """Level 1: Output from Preprocessing & Feature Engineering."""
+
+    video_id: str
+    enhanced_frame_paths: list[str] = Field(default_factory=list)
+    conditioned_audio_path: str | None = None
+    mel_spectrogram_path: str | None = None
+    transcript_segments: list[TranscriptSegment] = Field(default_factory=list)
+    full_transcript_text: str = ""
+    clip_embeddings_path: str | None = None
+    frame_count: int = 0
+    fps: float = 30.0
+
+
+class ClaimVerifierResult(BaseModel):
+    """Level 2.1: Claim & Intent Verifier output."""
+
+    claim_confidence: float = Field(
+        ..., ge=0.0, le=1.0, description="1.0 = verified credible, 0.0 = refuted"
+    )
+    veracity_label: str = Field(..., description="Supported, Refuted, or Unrelated")
+    retrieved_evidence: list[str] = Field(default_factory=list)
+    reasoning_trace: str = ""
+    matched_historical_events: list[str] = Field(default_factory=list)
+
+
+class VisualDetectorResult(BaseModel):
+    """Level 2.2: Visual Forgeries Detector output."""
+
+    visual_fake_score: float = Field(
+        ..., ge=0.0, le=1.0, description="Probability of synthetic generation"
+    )
+    forgery_type: str = Field(
+        default="Real", description="Real, FaceSwap, Diffusion_Generated, GAN_Artifact"
+    )
+    manipulation_mask_paths: list[str] = Field(default_factory=list)
+    compression_rate: float = 0.0
+    suspicious_frame_indices: list[int] = Field(default_factory=list)
+
+
+class AudioDetectorResult(BaseModel):
+    """Level 2.3: Audio Forgeries Detector output."""
+
+    audio_fake_score: float = Field(
+        ..., ge=0.0, le=1.0, description="Probability of voice clone or synthetic speech"
+    )
+    voice_clone_label: int = Field(default=0, description="0 = Genuine human, 1 = Cloned/Synthetic")
+    vocoder_type: str | None = None
+    spectral_anomaly_freq_khz: float | None = None
+
+
+class SpliceDetectorResult(BaseModel):
+    """Level 2.4: Temporal & Spatial Splice Detector output."""
+
+    sync_error_rate: float = Field(
+        ..., ge=0.0, le=1.0, description="Severity of audio-video desync"
+    )
+    sync_offset_ms: int = Field(
+        default=0, description="Measured temporal lag between audio and visual speech"
+    )
+    ssim_drop_flag: bool = Field(
+        default=False, description="True if sharp spatial cuts were detected"
+    )
+    cut_timestamps_seconds: list[float] = Field(default_factory=list)
+
+
+class DetectorResults(BaseModel):
+    """Level 2: Aggregated results across all 4 forensic branches."""
+
+    claim: ClaimVerifierResult
+    visual: VisualDetectorResult
+    audio: AudioDetectorResult
+    splice: SpliceDetectorResult
+
+
+class EvidenceItem(BaseModel):
+    """Itemized forensic evidence trail component."""
+
+    timestamp_start_s: float | None = None
+    timestamp_end_s: float | None = None
+    modality: str  # "visual", "audio", "text_claim", "temporal_splice"
+    confidence: float
+    description: str
+
+
+class TrustScoreCard(BaseModel):
+    """Level 3: Final Synthesis & Interpretation Report."""
+
+    video_id: str
+    source_url: str
+    credibility_score: float = Field(
+        ..., ge=0.0, le=1.0, description="1.0 = Highly Credible, 0.0 = Manipulated/Fake"
+    )
+    verdict: CredibilityVerdict
+    confidence_level: float = Field(..., ge=0.0, le=1.0)
+    shap_attributions: dict[str, float] = Field(default_factory=dict)
+    detector_breakdown: dict[str, Any] = Field(default_factory=dict)
+    evidence_trail: list[EvidenceItem] = Field(default_factory=list)
+    platform: PlatformSource = PlatformSource.UNKNOWN
+    generated_at: str

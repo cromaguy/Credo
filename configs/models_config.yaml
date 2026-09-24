@@ -1,0 +1,46 @@
+# Credo Models & Forensic Weights Configuration
+
+claim_verifier:
+  model_name: "BAAI/bge-large-en-v1.5"
+  clip_model: "ViT-B/32"
+  llm_provider: "ollama"  # "ollama", "offline", "openai", or "anthropic"
+  ollama:
+    base_url: "http://localhost:11434"
+    model: "llama3"
+  cloud_fallback:
+    openai_model: "gpt-4o-mini"
+    anthropic_model: "claude-3-5-sonnet-20241022"
+  rag_top_k: 5
+  confidence_threshold: 0.70
+
+visual_detector:
+  architecture: "vit_base_patch16_224"
+  ensemble_models:
+    - "efficientnet_b4"
+    - "vit_base_patch16_224"
+  input_resolution: 224
+  deepfake_threshold: 0.50
+
+audio_detector:
+  architecture: "AASIST"
+  sample_rate: 16000
+  fft_bins: 128
+  voice_clone_threshold: 0.55
+
+splice_detector:
+  architecture: "Temporal-ResNet18"
+  window_frames: 30
+  ssim_drop_threshold: 0.60
+  max_sync_offset_ms: 150
+
+fusion_engine:
+  model_type: "xgboost"  # "xgboost" or "random_forest"
+  n_estimators: 200
+  max_depth: 4
+  learning_rate: 0.05
+  weights_path: "configs/weights/fusion/meta_learner.json"
+  rule_fallback_weights:
+    claim_confidence: 0.25
+    visual_fake_score: 0.30
+    audio_fake_score: 0.25
+    sync_error_rate: 0.20

@@ -1,0 +1,35 @@
+version: '3.8'
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: credo_api
+    ports:
+      - "8000:8000"
+    environment:
+      - CREDO_ENV=development
+      - LLM_PROVIDER=ollama
+      - OLLAMA_BASE_URL=http://host.docker.internal:11434
+      - CONTENT_LAKE_DIR=/data/content_lake
+      - REDIS_URL=redis://redis:6379/0
+    volumes:
+      - credo_data:/data
+      - ./reports:/app/reports
+    depends_on:
+      - redis
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: credo_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+
+volumes:
+  credo_data:
+  redis_data:

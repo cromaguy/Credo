@@ -1,0 +1,38 @@
+# Credo Pipeline Execution Configuration
+
+ingestion:
+  max_duration_seconds: 180
+  max_filesize_mb: 250
+  allowed_platforms:
+    - youtube
+    - instagram
+    - tiktok
+    - x
+  download_format: "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best"
+  yt_dlp_timeout_seconds: 60
+
+preprocessing:
+  frame_rate_fps: 2.0
+  max_frames_sampled: 60
+  super_resolution:
+    enabled: true
+    scale: 2
+    tile_size: 400
+  audio:
+    sample_rate_hz: 16000
+    channels: 1
+    denoising_enabled: true
+  transcription:
+    model_name: "large-v3"
+    compute_type: "float16"
+    align_words: true
+  spectrogram:
+    n_fft: 1024
+    hop_length: 512
+    n_mels: 128
+
+reporting:
+  output_format: "both"  # "json", "markdown", or "both"
+  save_evidence_snippets: true
+  high_risk_threshold: 0.65
+  suspicious_threshold: 0.35
