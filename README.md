@@ -129,7 +129,7 @@ Credo/
 ## Quickstart
 
 ### Prerequisites
-- Python 3.10+ (Recommended: Python 3.11)
+- Python 3.12+
 - FFmpeg installed and available on system `PATH`
 - Local Ollama installed (optional, for local LLM claim verification: `ollama run llama3`)
 

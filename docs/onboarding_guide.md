@@ -15,7 +15,7 @@ This guide walks new engineers through setting up their development environment,
 - **GPU (Optional but Recommended)**: NVIDIA GPU with at least 8 GB VRAM and CUDA 11.8 or 12.1+ for local execution of WhisperX, Real-ESRGAN, and Vision Transformers. CPU execution is supported natively for FFT, ELA, and spectral forensic models.
 
 ### System Software
-- **Python**: Version 3.10 or 3.11.
+- **Python**: Version 3.12+.
 - **FFmpeg**: Required for media extraction, audio splitting, and video slicing.
   - *Ubuntu/Debian*: `sudo apt update && sudo apt install ffmpeg`
   - *macOS*: `brew install ffmpeg`

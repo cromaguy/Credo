@@ -36,7 +36,7 @@ We follow a structured Git feature-branch workflow:
 ## 3. Engineering & Code Standards
 
 ### Python Standards
-- Python 3.10 or 3.11 compatibility.
+- Python 3.12+ compatibility.
 - Explicit type annotations on all function and method signatures.
 - Pydantic models for all data interchange schemas.
 - Clear docstrings detailing arguments, return values, and exceptions.
