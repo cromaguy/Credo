@@ -6,7 +6,7 @@ from credo.schemas import CredibilityVerdict, DetectorResults
 class WeightedRuleCombiner:
     """Calculates credibility score and verdict based on calibrated forensic weights."""
 
-    def __init__(self, weights: dict[str, float] = None):
+    def __init__(self, weights: dict[str, float] | None = None):
         self.weights = weights or {
             "claim": 0.25,
             "visual": 0.30,

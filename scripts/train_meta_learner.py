@@ -69,7 +69,7 @@ def generate_synthetic_tabular_data(n_samples: int = 1000) -> pd.DataFrame:
     return pd.DataFrame(records)
 
 
-def train_meta_learner(output_dir: Path, data_path: Path = None):
+def train_meta_learner(output_dir: Path, data_path: Path | None = None):
     output_dir.mkdir(parents=True, exist_ok=True)
     default_data = Path("data/processed/meta_learner/meta_learner_train.csv")
 

@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 class ClaimVerifier(BaseDetector):
     """Detects contextual mismatches, false claims, and historical recycling via RAG & CLIP."""
 
-    def __init__(self, config: dict = None):
+    def __init__(self, config: dict | None = None):
         super().__init__(config)
         from .llm_client import get_llm_client
 

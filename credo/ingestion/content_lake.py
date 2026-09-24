@@ -2,7 +2,7 @@
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from credo.config import settings
 
@@ -34,4 +34,4 @@ class ContentLake:
         if not meta_path.exists():
             return None
         with open(meta_path, "r", encoding="utf-8") as f:
-            return json.load(f)
+            return cast(dict[str, Any], json.load(f))

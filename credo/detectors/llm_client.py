@@ -72,11 +72,10 @@ class OfflineClient(BaseLLMClient):
 class OllamaClient(BaseLLMClient):
     """Local LLM client integrating with Ollama (e.g. Llama 3, Mistral, Qwen 2.5, Phi 3)."""
 
-    def __init__(self, base_url: str = None, model: str = None):
-        self.base_url = (
-            base_url or getattr(settings, "ollama_base_url", "http://localhost:11434")
-        ).rstrip("/")
-        self.model = model or getattr(settings, "ollama_model", "llama3")
+    def __init__(self, base_url: str | None = None, model: str | None = None):
+        raw_url = base_url or getattr(settings, "ollama_base_url", "http://localhost:11434") or "http://localhost:11434"
+        self.base_url = str(raw_url).rstrip("/")
+        self.model = str(model or getattr(settings, "ollama_model", "llama3") or "llama3")
         self.fallback = OfflineClient()
 
     def verify_claim(
@@ -131,7 +130,7 @@ Respond ONLY with a valid JSON object matching this exact schema:
 class OpenAIClient(BaseLLMClient):
     """Cloud LLM adapter for OpenAI (GPT-4o / GPT-4o-mini)."""
 
-    def __init__(self, api_key: str = None, model: str = "gpt-4o-mini"):
+    def __init__(self, api_key: str | None = None, model: str = "gpt-4o-mini"):
         self.api_key = api_key or settings.openai_api_key
         self.model = model
         self.fallback = OfflineClient()
@@ -148,7 +147,7 @@ class OpenAIClient(BaseLLMClient):
 class AnthropicClient(BaseLLMClient):
     """Cloud LLM adapter for Anthropic Claude."""
 
-    def __init__(self, api_key: str = None, model: str = "claude-3-5-sonnet-20241022"):
+    def __init__(self, api_key: str | None = None, model: str = "claude-3-5-sonnet-20241022"):
         self.api_key = api_key or getattr(settings, "anthropic_api_key", None)
         self.model = model
         self.fallback = OfflineClient()

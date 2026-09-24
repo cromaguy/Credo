@@ -9,7 +9,7 @@ from credo.schemas import IngestionResult, PreprocessedFeatures
 class BaseDetector(ABC):
     """Base forensic detector interface."""
 
-    def __init__(self, config: dict[str, Any] = None):
+    def __init__(self, config: dict[str, Any] | None = None):
         self.config = config or {}
 
     @abstractmethod

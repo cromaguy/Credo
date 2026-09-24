@@ -100,14 +100,14 @@ def dataset_build(links_file: str, url: str, output_dir: str, label: str):
     generator = DatasetGenerator(output_root=Path(output_dir))
 
     if links_file:
-        res = generator.build_from_links_file(Path(links_file))
+        res_list = generator.build_from_links_file(Path(links_file))
         console.print(
-            f"[green]Successfully processed {len(res)} URLs into training datasets.[/green]"
+            f"[green]Successfully processed {len(res_list)} URLs into training datasets.[/green]"
         )
     elif url:
         lbl = int(label) if label is not None else None
-        res = generator.process_url(url, ground_truth_label=lbl)
-        console.print(f"[green]Successfully processed URL. Video ID: {res['video_id']}[/green]")
+        res_item = generator.process_url(url, ground_truth_label=lbl)
+        console.print(f"[green]Successfully processed URL. Video ID: {res_item['video_id']}[/green]")
     else:
         console.print("[yellow]Please specify --links-file or --url.[/yellow]")
 
