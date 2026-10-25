@@ -11,20 +11,17 @@ def generate_synthetic_tabular_data(n_samples: int = 1000) -> pd.DataFrame:
     """Synthesizes balanced unimodal and multimodal forensic detector feature vectors."""
     np.random.seed(42)
 
-    # 50% Real, 50% Manipulated
     labels = np.random.binomial(1, 0.5, n_samples)
     records = []
 
     for y in labels:
         if y == 0:
-            # Genuine media: High claim confidence, low visual/audio fake scores, low sync error
             claim_conf = np.random.uniform(0.70, 0.98)
             visual_fake = np.random.uniform(0.02, 0.30)
             audio_fake = np.random.uniform(0.01, 0.25)
             sync_error = np.random.uniform(0.01, 0.20)
             sync_offset = np.random.uniform(0, 50)
         else:
-            # Manipulated media: Can be unimodal (e.g. only voice clone) or multimodal
             fake_type = np.random.choice(["visual", "audio", "claim", "multimodal"])
             claim_conf = (
                 np.random.uniform(0.10, 0.45)
@@ -79,9 +76,13 @@ def train_meta_learner(output_dir: Path, data_path: Path | None = None):
     elif default_data.exists():
         print(f"Loading training data from default path: {default_data}")
         df = pd.read_csv(default_data)
+        if len(df) < 50 or df["final_target_label"].nunique() < 2:
+            print("Default CSV has insufficient balanced samples. Bootstrapping balanced dataset...")
+            synthetic_df = generate_synthetic_tabular_data(n_samples=1000)
+            df = pd.concat([df, synthetic_df], ignore_index=True)
     else:
         print("No training CSV found. Bootstrapping initial balanced dataset for meta-learner...")
-        df = generate_synthetic_tabular_data(n_samples=800)
+        df = generate_synthetic_tabular_data(n_samples=1000)
 
     feature_cols = [
         "claim_confidence",
@@ -95,7 +96,6 @@ def train_meta_learner(output_dir: Path, data_path: Path | None = None):
     X = df[feature_cols].values
     y = df["final_target_label"].values
 
-    # Train-test split
     split_idx = int(len(X) * 0.8)
     X_train, X_test = X[:split_idx], X[split_idx:]
     y_train, y_test = y[:split_idx], y[split_idx:]

@@ -64,6 +64,7 @@ class PreprocessedFeatures(BaseModel):
     clip_embeddings_path: str | None = None
     frame_count: int = 0
     fps: float = 30.0
+    sampling_fps: float = 2.0
 
 
 class ClaimVerifierResult(BaseModel):

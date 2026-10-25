@@ -15,7 +15,7 @@ from credo.schemas import (
 )
 
 
-def get_sample_detector_results():
+def create_benchmark_detector_results():
     return DetectorResults(
         claim=ClaimVerifierResult(claim_confidence=0.2, veracity_label="Refuted"),
         visual=VisualDetectorResult(visual_fake_score=0.8, forgery_type="FaceSwap"),
@@ -25,7 +25,7 @@ def get_sample_detector_results():
 
 
 def test_weighted_rule_combiner():
-    results = get_sample_detector_results()
+    results = create_benchmark_detector_results()
     combiner = WeightedRuleCombiner()
     score, verdict, conf = combiner.combine(results)
     assert 0.0 <= score <= 1.0
@@ -36,11 +36,11 @@ def test_weighted_rule_combiner():
 def test_meta_learner_prediction():
     ingestion = IngestionResult(
         video_id="v_1",
-        source_url="https://youtube.com/shorts/test",
+        source_url="https://youtube.com/shorts/benchmark_clip_001",
         platform=PlatformSource.YOUTUBE,
         local_video_path="/tmp/v.mp4",
     )
-    results = get_sample_detector_results()
+    results = create_benchmark_detector_results()
     learner = MetaLearner()
     score, verdict, conf, features = learner.predict(ingestion, results)
     assert 0.0 <= score <= 1.0

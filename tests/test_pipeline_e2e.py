@@ -13,7 +13,6 @@ def test_pipeline_e2e(tmp_path):
     url = "https://www.youtube.com/shorts/test_delhi_protest_video"
     card = pipeline.analyze(url)
 
-    # Validate output
     assert card.video_id.startswith("vid_")
     assert 0.0 <= card.credibility_score <= 1.0
     assert card.verdict in [
@@ -24,7 +23,6 @@ def test_pipeline_e2e(tmp_path):
     assert len(card.evidence_trail) > 0
     assert "visual_detector" in card.detector_breakdown
 
-    # Validate reports written to disk
     json_report = reports_dir / f"report_{card.video_id}.json"
     md_report = reports_dir / f"report_{card.video_id}.md"
 

@@ -25,7 +25,6 @@ class ReportGenerator:
         """Assembles itemized multimodal evidence trail."""
         evidence: list[EvidenceItem] = []
 
-        # Claim evidence
         if results.claim.claim_confidence < 0.50:
             evidence.append(
                 EvidenceItem(
@@ -35,7 +34,6 @@ class ReportGenerator:
                 )
             )
 
-        # Visual evidence
         if results.visual.visual_fake_score > 0.50:
             evidence.append(
                 EvidenceItem(
@@ -48,7 +46,6 @@ class ReportGenerator:
                 )
             )
 
-        # Audio evidence
         if results.audio.audio_fake_score > 0.50:
             evidence.append(
                 EvidenceItem(
@@ -60,7 +57,6 @@ class ReportGenerator:
                 )
             )
 
-        # Splice evidence
         if results.splice.ssim_drop_flag or results.splice.sync_error_rate > 0.40:
             cut_str = ", ".join(f"{t:.1f}s" for t in results.splice.cut_timestamps_seconds)
             evidence.append(
@@ -110,12 +106,10 @@ class ReportGenerator:
         """Exports the Trust Score Card as both JSON and Markdown."""
         report_base = self.reports_dir / f"report_{card.video_id}"
 
-        # 1. JSON Export
         json_path = report_base.with_suffix(".json")
         with open(json_path, "w", encoding="utf-8") as f:
             json.dump(card.model_dump(), f, indent=2)
 
-        # 2. Markdown Export
         md_path = report_base.with_suffix(".md")
         md_content = self.render_markdown_report(card)
         with open(md_path, "w", encoding="utf-8") as f:

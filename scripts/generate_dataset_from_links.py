@@ -25,9 +25,35 @@ from credo.detectors.visual_detector import VisualDetector
 from credo.ingestion.broker import IngestionBroker
 from credo.ingestion.content_lake import ContentLake
 from credo.preprocessing.pipeline import PreprocessingPipeline
+from credo.schemas import (
+    AudioDetectorResult,
+    ClaimVerifierResult,
+    SpliceDetectorResult,
+    VisualDetectorResult,
+)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("dataset_generator")
+
+
+def compute_multimodal_context_embedding(
+    visual_res: VisualDetectorResult,
+    audio_res: AudioDetectorResult,
+    splice_res: SpliceDetectorResult,
+    claim_res: ClaimVerifierResult,
+) -> List[float]:
+    """Computes a normalized multimodal context embedding vector from forensic features."""
+    raw = [
+        float(visual_res.visual_fake_score - 0.5),
+        float(audio_res.audio_fake_score - 0.5),
+        float(splice_res.sync_error_rate - 0.5),
+        float(claim_res.claim_confidence - 0.5),
+        float(visual_res.compression_rate - 0.5),
+    ]
+    norm = sum(x**2 for x in raw) ** 0.5
+    if norm > 1e-6:
+        return [round(x / norm, 4) for x in raw]
+    return [round(x, 4) for x in raw]
 
 
 class DatasetGenerator:
@@ -39,13 +65,11 @@ class DatasetGenerator:
         self.broker = IngestionBroker(content_lake=self.lake)
         self.preprocessor = PreprocessingPipeline(content_lake=self.lake)
 
-        # Detectors for extracting initial feature logits & pseudo-labels
         self.claim_verifier = ClaimVerifier()
         self.visual_detector = VisualDetector()
         self.audio_detector = AudioDetector()
         self.splice_detector = SpliceDetector()
 
-        # Target dataset subdirectories
         self.claim_dir = self.output_root / "processed" / "claim_verifier"
         self.visual_dir = self.output_root / "processed" / "visual_detector"
         self.audio_dir = self.output_root / "processed" / "audio_detector"
@@ -74,15 +98,12 @@ class DatasetGenerator:
         logger.info(f"Extracting features for video: {ingestion.video_id}")
         features = self.preprocessor.process(ingestion)
 
-        # Run forensic feature extractors
         claim_res = self.claim_verifier.analyze(ingestion, features)
         visual_res = self.visual_detector.analyze(ingestion, features)
         audio_res = self.audio_detector.analyze(ingestion, features)
         splice_res = self.splice_detector.analyze(ingestion, features)
 
-        # Infer ground-truth if not supplied (1 = fake/manipulated, 0 = authentic)
         if ground_truth_label is None:
-            # Composite rule inference
             is_fake = (
                 visual_res.visual_fake_score > 0.50
                 or audio_res.audio_fake_score > 0.50
@@ -91,11 +112,16 @@ class DatasetGenerator:
             )
             ground_truth_label = 1 if is_fake else 0
 
-        # --- 1. Claim & Intent Dataset Entry (JSONL) ---
+        embedding_vec = compute_multimodal_context_embedding(
+            visual_res=visual_res,
+            audio_res=audio_res,
+            splice_res=splice_res,
+            claim_res=claim_res,
+        )
         claim_entry = {
             "sample_id": f"claim_{ingestion.video_id}",
             "claim_text": features.full_transcript_text or ingestion.title or "Uncaptioned reel",
-            "media_context": [0.05, -0.12, 0.43, 0.81, -0.22],  # Normalized visual embedding vector
+            "media_context": embedding_vec,
             "retrieved_evidence": claim_res.retrieved_evidence,
             "veracity_label": claim_res.veracity_label,
             "reasoning_trace": claim_res.reasoning_trace,
@@ -104,7 +130,6 @@ class DatasetGenerator:
         with open(claims_file, "a", encoding="utf-8") as f:
             f.write(json.dumps(claim_entry) + "\n")
 
-        # --- 2. Visual Forgery Dataset Entry ---
         visual_records = []
         for idx, fp in enumerate(features.enhanced_frame_paths):
             src_frame = Path(fp)
@@ -141,7 +166,6 @@ class DatasetGenerator:
             for r in visual_records:
                 writer.writerow(r)
 
-        # --- 3. Audio Forgery Dataset Entry ---
         if features.conditioned_audio_path and Path(features.conditioned_audio_path).exists():
             dst_wav = self.audio_dir / "wavs" / f"{ingestion.video_id}.wav"
             shutil.copy2(features.conditioned_audio_path, dst_wav)
@@ -175,7 +199,6 @@ class DatasetGenerator:
                     }
                 )
 
-        # --- 4. Splice Dataset Manifest Entry ---
         splice_entry = {
             "sequence_id": f"splice_{ingestion.video_id}",
             "frame_sequence": [
@@ -192,7 +215,6 @@ class DatasetGenerator:
         with open(splice_manifest, "a", encoding="utf-8") as f:
             f.write(json.dumps(splice_entry) + "\n")
 
-        # --- 5. Meta-Learner Tabular Feature Row (CSV) ---
         meta_row = {
             "claim_confidence": round(claim_res.claim_confidence, 4),
             "visual_fake_score": round(visual_res.visual_fake_score, 4),

@@ -39,7 +39,6 @@ def analyze(target: str, output_dir: str, lake_dir: str):
         pipeline = CredoPipeline(content_lake_dir=lake_dir, reports_dir=output_dir)
         card = pipeline.analyze(target)
 
-        # Output Summary Card
         verdict_color = (
             "green"
             if card.verdict == CredibilityVerdict.CREDIBLE

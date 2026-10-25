@@ -10,7 +10,6 @@ def test_dataset_generator_output(tmp_path):
     assert res["video_id"].startswith("vid_")
     assert res["ground_truth_label"] in [0, 1]
 
-    # Verify all 5 output targets are populated
     claims_file = tmp_path / "processed" / "claim_verifier" / "claims.jsonl"
     meta_csv = tmp_path / "processed" / "visual_detector" / "metadata.csv"
     audio_csv = tmp_path / "processed" / "audio_detector" / "labels.csv"
@@ -23,6 +22,5 @@ def test_dataset_generator_output(tmp_path):
     assert splice_manifest.exists()
     assert tabular_csv.exists()
 
-    # Check non-empty files
     assert claims_file.stat().st_size > 0
     assert tabular_csv.stat().st_size > 0

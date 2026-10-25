@@ -29,7 +29,6 @@ class ClaimVerifier(BaseDetector):
             "duration_seconds": ingestion.duration_seconds,
         }
 
-        # Evaluate veracity using configured LLM (Ollama / Cloud / Heuristic)
         eval_result = self.llm_client.verify_claim(
             claim_text=claim_text, context=context_str, upload_metadata=upload_meta
         )

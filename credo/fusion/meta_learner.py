@@ -56,11 +56,9 @@ class MetaLearner:
         features = self.extract_feature_vector(ingestion, results)
 
         if self.model is None:
-            # Fallback to calibrated weighted combiner
             credibility, verdict, conf = self.fallback.combine(results)
             return credibility, verdict, conf, features
 
-        # Inference using trained XGBoost model
         try:
             import xgboost as xgb
 

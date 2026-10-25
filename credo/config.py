@@ -13,14 +13,12 @@ class Settings(BaseSettings):
     credo_env: str = "development"
     log_level: str = "INFO"
 
-    # Directories
     credo_data_dir: str = "./data"
     content_lake_dir: str = "./data/content_lake"
     weights_dir: str = "./configs/weights"
     reports_dir: str = "./reports"
 
-    # LLM & RAG Verification
-    llm_provider: str = "ollama"  # "ollama", "offline", "openai", or "anthropic"
+    llm_provider: str = "ollama"
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "llama3"
     openai_api_key: str | None = None
@@ -28,11 +26,11 @@ class Settings(BaseSettings):
     fact_check_api_key: str | None = None
     youtube_api_key: str | None = None
 
-    # Hardware & Performance
     device: str = "cpu"
     num_workers: int = 4
     max_video_duration_seconds: int = 300
     max_download_size_mb: int = 250
+    ffmpeg_path: str | None = None
 
 
 def load_yaml_config(file_path: str) -> dict[str, Any]:

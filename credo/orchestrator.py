@@ -26,15 +26,13 @@ class CredoPipeline:
         self.ingestion_broker = IngestionBroker(content_lake=self.lake)
         self.preprocessor = PreprocessingPipeline(content_lake=self.lake)
 
-        # Level 2 Detectors
         self.claim_verifier = ClaimVerifier()
         self.visual_detector = VisualDetector()
         self.audio_detector = AudioDetector()
         self.splice_detector = SpliceDetector()
 
-        # Level 3 Fusion & Reporting
         self.meta_learner = MetaLearner()
-        self.explainer = SHAPExplainer()
+        self.explainer = SHAPExplainer(model=self.meta_learner.model)
         self.report_generator = ReportGenerator(reports_dir=reports_dir)
 
     def analyze(self, url_or_path: str) -> TrustScoreCard:
@@ -48,7 +46,6 @@ class CredoPipeline:
         features = self.preprocessor.process(ingestion)
 
         logger.info("Executing Level 2 Parallel Forensic Detectors...")
-        # Run detectors concurrently
         with ThreadPoolExecutor(max_workers=4) as executor:
             future_claim = executor.submit(self.claim_verifier.analyze, ingestion, features)
             future_visual = executor.submit(self.visual_detector.analyze, ingestion, features)

@@ -16,7 +16,7 @@ from credo.schemas import (
 def test_ingestion_result_schema():
     ingestion = IngestionResult(
         video_id="test_001",
-        source_url="https://youtube.com/shorts/sample",
+        source_url="https://youtube.com/shorts/benchmark_test_001",
         platform=PlatformSource.YOUTUBE,
         local_video_path="/tmp/video.mp4",
         title="Test Reel",
@@ -37,10 +37,9 @@ def test_claim_verifier_result_schema():
     assert claim.claim_confidence == 0.85
     assert claim.veracity_label == "Supported"
 
-    # Test out-of-bounds validation
     with pytest.raises(ValueError):
         ClaimVerifierResult(
-            claim_confidence=1.5,  # must be <= 1.0
+            claim_confidence=1.5,
             veracity_label="Supported",
         )
 

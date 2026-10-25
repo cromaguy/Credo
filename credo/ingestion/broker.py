@@ -3,9 +3,10 @@
 import hashlib
 import logging
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlparse, urlunparse
 
 from credo.schemas import IngestionResult, PlatformSource
+from credo.utils.ffmpeg import ensure_ffmpeg_in_path, find_ffmpeg
 
 from .content_lake import ContentLake
 
@@ -35,21 +36,34 @@ class IngestionBroker:
 
     def generate_video_id(self, url_or_path: str) -> str:
         """Generates a reproducible unique identifier for the media stream."""
-        return "vid_" + hashlib.md5(url_or_path.encode("utf-8")).hexdigest()[:12]
+        canonical = url_or_path.strip().replace("\\", "/")
+        local_p = Path(url_or_path)
+        if local_p.exists():
+            canonical = str(local_p.resolve()).replace("\\", "/")
+        elif canonical.startswith("http"):
+            parsed = urlparse(canonical)
+            allowed_params = {"v"}
+            filtered_q = [(k, v) for k, v in parse_qsl(parsed.query) if k in allowed_params]
+            new_query = "&".join(f"{k}={v}" for k, v in filtered_q)
+            canonical = urlunparse((parsed.scheme, parsed.netloc, parsed.path, "", new_query, ""))
+
+        return "vid_" + hashlib.md5(canonical.encode("utf-8")).hexdigest()[:12]
 
     def ingest(self, url_or_path: str) -> IngestionResult:
         """Ingests video from a URL or local path, writing raw artifacts into the Content Lake."""
+        ensure_ffmpeg_in_path()
         video_id = self.generate_video_id(url_or_path)
         platform = self.identify_platform(url_or_path)
         video_dir = self.content_lake.get_video_dir(video_id)
         local_video_path = video_dir / "raw_video.mp4"
 
-        # Case 1: Local file input
         local_src = Path(url_or_path)
         if local_src.exists() and local_src.is_file():
             import shutil
 
-            shutil.copy2(local_src, local_video_path)
+            target_ext = local_src.suffix or ".mp4"
+            dest_video_path = video_dir / f"raw_video{target_ext}"
+            shutil.copy2(local_src, dest_video_path)
             meta = {
                 "source": "local_file",
                 "filename": local_src.name,
@@ -60,51 +74,90 @@ class IngestionBroker:
                 video_id=video_id,
                 source_url=str(local_src.absolute()),
                 platform=platform,
-                local_video_path=str(local_video_path),
+                local_video_path=str(dest_video_path),
                 title=local_src.stem,
                 duration_seconds=30.0,
                 fps=30.0,
                 raw_metadata=meta,
             )
 
-        # Case 2: Remote URL extraction using yt-dlp & YouTube metadata
         try:
             import yt_dlp
 
-            ydl_opts = {
-                "outtmpl": str(local_video_path),
-                "format": "mp4/bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
+            ffmpeg_bin = find_ffmpeg()
+
+            info_opts = {
                 "quiet": True,
                 "no_warnings": True,
-                "writesubtitles": True,
-                "writeautomaticsub": True,
-                "subtitleslangs": ["en", "hi"],
+                "ignoreerrors": True,
             }
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                info = ydl.extract_info(url_or_path, download=True)
-                title = info.get("title") or "Social Media Video"
-                desc = info.get("description") or ""
-                meta = {
-                    "title": title,
-                    "description": desc,
-                    "uploader": info.get("uploader"),
-                    "duration": info.get("duration"),
-                    "upload_date": info.get("upload_date"),
-                    "view_count": info.get("view_count"),
-                    "webpage_url": info.get("webpage_url", url_or_path),
-                    "subtitles": info.get("subtitles", {}),
-                    "automatic_captions": info.get("automatic_captions", {}),
-                }
+            if ffmpeg_bin:
+                info_opts["ffmpeg_location"] = ffmpeg_bin
+
+            info = {}
+            with yt_dlp.YoutubeDL(info_opts) as ydl:
+                info = ydl.extract_info(url_or_path, download=False) or {}
+
+            title = info.get("title") or "Social Media Video"
+            desc = info.get("description") or ""
+            actual_duration = float(info.get("duration", 0.0) or 0.0)
+            fps_val = float(info.get("fps", 30.0) or 30.0)
+
+            meta = {
+                "title": title,
+                "description": desc,
+                "uploader": info.get("uploader"),
+                "duration": actual_duration,
+                "upload_date": info.get("upload_date"),
+                "view_count": info.get("view_count"),
+                "webpage_url": info.get("webpage_url", url_or_path),
+                "subtitles": info.get("subtitles", {}),
+                "automatic_captions": info.get("automatic_captions", {}),
+            }
+
+            valid_exts = {".mp4", ".webm", ".mkv", ".mov", ".avi"}
+            for stale in video_dir.glob("raw_video.*"):
+                if stale.stat().st_size == 0 or stale.suffix.lower() == ".part" or stale.suffix.lower() not in valid_exts:
+                    try:
+                        stale.unlink()
+                    except Exception:
+                        pass
+
+            outtmpl_pattern = str(video_dir / "raw_video.%(ext)s")
+            download_opts = {
+                "outtmpl": outtmpl_pattern,
+                "format": "bestvideo[height<=480]+bestaudio/best[height<=480]/best",
+                "merge_output_format": "mp4",
+                "overwrites": True,
+                "quiet": True,
+                "no_warnings": True,
+                "ignoreerrors": True,
+                "writesubtitles": False,
+                "writeautomaticsub": False,
+            }
+            if ffmpeg_bin:
+                download_opts["ffmpeg_location"] = ffmpeg_bin
+
+            with yt_dlp.YoutubeDL(download_opts) as ydl:
+                ydl.download([url_or_path])
+
+            video_candidates = [
+                f
+                for f in video_dir.glob("raw_video.*")
+                if f.suffix.lower() in valid_exts and f.stat().st_size > 1024
+            ]
+            if video_candidates:
+                resolved_video_path = video_candidates[0]
                 self.content_lake.save_metadata(video_id, meta)
                 return IngestionResult(
                     video_id=video_id,
                     source_url=url_or_path,
                     platform=platform,
-                    local_video_path=str(local_video_path),
+                    local_video_path=str(resolved_video_path),
                     title=title,
                     description=desc,
-                    duration_seconds=float(info.get("duration", 0.0) or 0.0),
-                    fps=float(info.get("fps", 30.0) or 30.0),
+                    duration_seconds=actual_duration or 30.0,
+                    fps=fps_val,
                     upload_timestamp=str(info.get("upload_date") or ""),
                     uploader=str(info.get("uploader") or ""),
                     raw_metadata=meta,
@@ -112,7 +165,6 @@ class IngestionBroker:
         except Exception as e:
             logger.warning(f"Remote extraction failed for {url_or_path}: {e}")
 
-        # Fallback for network-restricted environments or offline cached tests
         if not local_video_path.exists():
             local_video_path.touch()
 
@@ -120,6 +172,7 @@ class IngestionBroker:
             "title": f"Media Asset {video_id}",
             "source_url": url_or_path,
             "platform": platform.value,
+            "is_offline_fallback": True,
         }
         self.content_lake.save_metadata(video_id, meta)
 

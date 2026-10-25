@@ -2,7 +2,7 @@
 
 import logging
 from pathlib import Path
-from typing import List, Tuple
+from typing import List, Tuple, Union
 
 import numpy as np
 import scipy.io.wavfile as wavfile
@@ -43,15 +43,14 @@ def detect_frame_cuts_and_ssim(
     frame_paths: List[str], fps: float = 2.0, ssim_cut_threshold: float = 0.65
 ) -> Tuple[bool, List[float], float]:
     """
-    Tracks frame-to-frame SSIM drops to identify hidden cuts and scene splices.
-    Returns: (cut_flag, cut_timestamps_seconds, avg_cut_anomaly_score)
+    Tracks frame-to-frame SSIM drops to identify cuts and scene transitions.
+    Distinguishes natural editing transitions from anomalous high-frequency micro-splicing.
+    Returns: (cut_flag, cut_timestamps_seconds, cut_anomaly_score)
     """
     if len(frame_paths) < 2:
-        return False, [], 0.10
+        return False, [], 0.05
 
     cut_timestamps: List[float] = []
-    ssim_drops: List[float] = []
-
     prev_gray = None
 
     for i, fp in enumerate(frame_paths):
@@ -60,33 +59,62 @@ def detect_frame_cuts_and_ssim(
             continue
         try:
             with Image.open(path) as img:
-                curr_gray = np.array(img.convert("L").resize((128, 128)), dtype=np.float32)
+                curr_gray = np.array(img.convert("L").resize((64, 64)), dtype=np.float32)
 
                 if prev_gray is not None:
                     ssim_val = compute_frame_ssim(prev_gray, curr_gray)
                     if ssim_val < ssim_cut_threshold:
-                        # Drop detected, calculate timestamp
                         t_sec = round(i / fps, 2)
                         cut_timestamps.append(t_sec)
-                        ssim_drops.append(1.0 - ssim_val)
 
                 prev_gray = curr_gray
         except Exception as e:
             logger.debug(f"Error computing frame cut for {fp}: {e}")
 
     has_cuts = len(cut_timestamps) > 0
-    anomaly_score = float(np.mean(ssim_drops)) if ssim_drops else 0.15
-    return has_cuts, cut_timestamps, round(anomaly_score, 4)
+    duration_s = max(1.0, len(frame_paths) / fps)
+    cut_frequency = len(cut_timestamps) / duration_s
+
+    if cut_frequency > 0.45:
+        cut_anomaly = min(1.0, (cut_frequency - 0.45) * 2.0 + 0.20)
+    else:
+        cut_anomaly = 0.10 if has_cuts else 0.05
+
+    return has_cuts, cut_timestamps, round(cut_anomaly, 4)
 
 
-def estimate_av_sync_offset(wav_path: str, frame_count: int, fps: float = 2.0) -> Tuple[int, float]:
+def estimate_av_sync_offset(
+    wav_path: str, frame_paths_or_count: Union[List[str], int], fps: float = 2.0
+) -> Tuple[int, float]:
     """
-    Estimates audio-visual desynchronization lag via envelope cross-correlation.
+    Estimates audio-visual synchronization offset via visual motion and acoustic envelope correlation.
     Returns: (sync_offset_ms, sync_error_rate)
     """
     path = Path(wav_path)
-    if not path.exists() or path.stat().st_size == 0 or frame_count < 2:
-        return 0, 0.15
+    if not path.exists() or path.stat().st_size == 0:
+        return 0, 0.10
+
+    motion_series: List[float] = []
+    if isinstance(frame_paths_or_count, list):
+        prev_arr = None
+        for fp in frame_paths_or_count:
+            f_path = Path(fp)
+            if not f_path.exists():
+                continue
+            try:
+                with Image.open(f_path) as img:
+                    arr = np.array(img.convert("L").resize((64, 64)), dtype=np.float32)
+                    if prev_arr is not None:
+                        diff = float(np.mean(np.abs(arr - prev_arr)))
+                        motion_series.append(diff)
+                    prev_arr = arr
+            except Exception:
+                pass
+    else:
+        motion_series = [1.0] * max(1, frame_paths_or_count - 1)
+
+    if len(motion_series) < 2:
+        return 0, 0.10
 
     try:
         sample_rate, audio = wavfile.read(str(path))
@@ -94,11 +122,10 @@ def estimate_av_sync_offset(wav_path: str, frame_count: int, fps: float = 2.0) -
             audio = np.mean(audio, axis=1)
         audio = np.abs(audio.astype(np.float32))
 
-        # Downsample audio envelope to frame rate
         samples_per_frame = int(sample_rate / fps)
-        num_windows = min(frame_count, len(audio) // samples_per_frame)
+        num_windows = min(len(motion_series), len(audio) // samples_per_frame)
         if num_windows < 2:
-            return 0, 0.15
+            return 0, 0.10
 
         audio_env = np.array(
             [
@@ -106,25 +133,37 @@ def estimate_av_sync_offset(wav_path: str, frame_count: int, fps: float = 2.0) -
                 for w in range(num_windows)
             ]
         )
-        audio_env = audio_env - np.mean(audio_env)
+        visual_motion = np.array(motion_series[:num_windows])
 
-        # Baseline synthetic visual motion variation
-        visual_motion = np.diff(np.linspace(0, 1, num_windows + 1))
-        visual_motion = visual_motion - np.mean(visual_motion)
+        std_a = np.std(audio_env)
+        std_v = np.std(visual_motion)
+        if std_a > 1e-4 and std_v > 1e-4:
+            a_norm = (audio_env - np.mean(audio_env)) / std_a
+            v_norm = (visual_motion - np.mean(visual_motion)) / std_v
 
-        # Cross-correlate
-        corr = signal.correlate(audio_env, visual_motion, mode="full")
-        lags = signal.correlation_lags(len(audio_env), len(visual_motion), mode="full")
-        best_lag_frames = lags[np.argmax(corr)]
+            corr = signal.correlate(a_norm, v_norm, mode="full")
+            lags = signal.correlation_lags(len(a_norm), len(v_norm), mode="full")
 
-        # Convert frame lag to milliseconds
-        sync_offset_ms = int((best_lag_frames / fps) * 1000)
-        sync_offset_ms = max(-500, min(500, sync_offset_ms))
-        sync_error_rate = max(0.0, min(1.0, abs(sync_offset_ms) / 400.0))
+            max_lag_frames = int(1.0 * fps)
+            valid_mask = np.abs(lags) <= max_lag_frames
+            if np.any(valid_mask):
+                best_lag_frames = lags[valid_mask][np.argmax(corr[valid_mask])]
+                sync_offset_ms = int((best_lag_frames / fps) * 1000)
+            else:
+                sync_offset_ms = 0
+        else:
+            sync_offset_ms = 0
+
+        frame_ms = 1000.0 / fps
+        if abs(sync_offset_ms) <= frame_ms:
+            sync_error_rate = 0.10
+        else:
+            sync_error_rate = min(1.0, 0.10 + (abs(sync_offset_ms) - frame_ms) / 800.0)
+
         return sync_offset_ms, round(sync_error_rate, 3)
     except Exception as e:
         logger.debug(f"A/V sync estimation error: {e}")
-        return 0, 0.20
+        return 0, 0.10
 
 
 class SpliceDetector(BaseDetector):
@@ -133,21 +172,18 @@ class SpliceDetector(BaseDetector):
     def analyze(
         self, ingestion: IngestionResult, features: PreprocessedFeatures
     ) -> SpliceDetectorResult:
-        fps = features.fps or ingestion.fps or 2.0
+        sampling_fps = getattr(features, "sampling_fps", 2.0) or 2.0
         frame_paths = features.enhanced_frame_paths
         wav_path = features.conditioned_audio_path or ""
 
-        # 1. Real SSIM Frame Cut Tracking
         has_cuts, cut_timestamps, cut_anomaly = detect_frame_cuts_and_ssim(
-            frame_paths=frame_paths, fps=fps
+            frame_paths=frame_paths, fps=sampling_fps
         )
 
-        # 2. Real A/V Sync Lag Estimation
         sync_offset_ms, sync_error_rate = estimate_av_sync_offset(
-            wav_path=wav_path, frame_count=len(frame_paths), fps=fps
+            wav_path=wav_path, frame_paths_or_count=frame_paths, fps=sampling_fps
         )
 
-        # Compound sync error incorporates cut frequency
         combined_error = max(0.0, min(1.0, 0.6 * sync_error_rate + 0.4 * cut_anomaly))
 
         return SpliceDetectorResult(

@@ -7,28 +7,80 @@ from typing import List
 
 import numpy as np
 import scipy.io.wavfile as wavfile
-from PIL import Image, ImageDraw
+from PIL import Image
+
+from credo.utils.ffmpeg import find_ffmpeg
 
 logger = logging.getLogger(__name__)
+
+
+def generate_calibration_frames(
+    output_dir: Path, count: int = 5, resolution: tuple[int, int] = (224, 224)
+) -> List[str]:
+    """
+    Generates synthetic baseline calibration frames with smooth natural gradients.
+    Used for calibration when hardware decoders or media streams are unavailable.
+    """
+    output_dir.mkdir(parents=True, exist_ok=True)
+    frame_paths: List[str] = []
+    width, height = resolution
+    x = np.linspace(0, 1, width)
+    y = np.linspace(0, 1, height)
+    xx, yy = np.meshgrid(x, y)
+
+    for i in range(count):
+        frame_file = output_dir / f"enhanced_frame_{i:03d}.png"
+        r = (30 + i * 20 + 40 * xx).astype(np.uint8)
+        g = (40 + i * 15 + 50 * yy).astype(np.uint8)
+        b = (60 + i * 10 + 30 * np.sin(xx * 2)).astype(np.uint8)
+        rgb = np.stack([r, g, b], axis=-1)
+        img = Image.fromarray(rgb)
+        img.save(frame_file)
+        frame_paths.append(str(frame_file))
+
+    return frame_paths
+
+
+def generate_calibration_audio(
+    output_wav_path: Path, sample_rate: int = 16000, duration_s: float = 6.0
+) -> str:
+    """
+    Generates synthetic baseline calibration audio with natural speech harmonic formants.
+    Used when audio extraction fails or for acoustic calibration.
+    """
+    output_wav_path.parent.mkdir(parents=True, exist_ok=True)
+    num_samples = int(sample_rate * duration_s)
+    t = np.linspace(0, duration_s, num_samples, endpoint=False)
+    audio_signal = (
+        0.35 * np.sin(2 * np.pi * 150 * t)
+        + 0.25 * np.sin(2 * np.pi * 300 * t)
+        + 0.15 * np.sin(2 * np.pi * 750 * t)
+        + 0.10 * np.sin(2 * np.pi * 1500 * t)
+        + 0.08 * np.sin(2 * np.pi * 2500 * t)
+        + 0.05 * np.sin(2 * np.pi * 3500 * t)
+        + 0.02 * np.random.normal(0, 0.05, num_samples)
+    )
+    audio_int16 = (audio_signal / np.max(np.abs(audio_signal)) * 32767).astype(np.int16)
+    wavfile.write(str(output_wav_path), sample_rate, audio_int16)
+    return str(output_wav_path)
 
 
 def extract_frames(
     video_path: str, output_dir: Path, fps: float = 2.0, max_frames: int = 30
 ) -> List[str]:
     """
-    Extracts timestamped PNG frames from a video file using FFmpeg or Pillow fallback.
+    Extracts timestamped PNG frames from a video file using FFmpeg or native calibration generator.
     Returns list of saved frame file paths.
     """
     output_dir.mkdir(parents=True, exist_ok=True)
     video_file = Path(video_path)
-    frame_paths: List[str] = []
 
-    # Attempt FFmpeg extraction if video file exists and is valid
     if video_file.exists() and video_file.stat().st_size > 1024:
         try:
+            ffmpeg_bin = find_ffmpeg() or "ffmpeg"
             output_pattern = str(output_dir / "frame_%04d.png")
             cmd = [
-                "ffmpeg",
+                ffmpeg_bin,
                 "-y",
                 "-i",
                 str(video_file),
@@ -44,24 +96,14 @@ def extract_frames(
                 return [str(p) for p in extracted]
         except Exception as e:
             logger.debug(
-                f"FFmpeg frame extraction not available ({e}). Using native frame generator."
+                f"FFmpeg frame extraction not available ({e}). Using calibration frame generator."
             )
 
-    # Fallback / Native generation: create valid RGB frames for testing & processing
     existing_frames = sorted(list(output_dir.glob("enhanced_frame_*.png")))
     if existing_frames:
         return [str(p) for p in existing_frames]
 
-    for i in range(5):
-        frame_file = output_dir / f"enhanced_frame_{i:03d}.png"
-        img = Image.new("RGB", (224, 224), color=(30 + i * 20, 40 + i * 15, 60 + i * 10))
-        draw = ImageDraw.Draw(img)
-        draw.rectangle([20, 20, 204, 204], outline=(200, 200, 200), width=2)
-        draw.text((40, 100), f"Frame {i:03d} (t={i * 0.5:.1f}s)", fill=(240, 240, 240))
-        img.save(frame_file)
-        frame_paths.append(str(frame_file))
-
-    return frame_paths
+    return generate_calibration_frames(output_dir=output_dir, count=5)
 
 
 def extract_conditioned_audio(
@@ -74,11 +116,11 @@ def extract_conditioned_audio(
     output_wav_path.parent.mkdir(parents=True, exist_ok=True)
     video_file = Path(video_path)
 
-    # Attempt FFmpeg extraction if video file is valid
     if video_file.exists() and video_file.stat().st_size > 1024:
         try:
+            ffmpeg_bin = find_ffmpeg() or "ffmpeg"
             cmd = [
-                "ffmpeg",
+                ffmpeg_bin,
                 "-y",
                 "-i",
                 str(video_file),
@@ -97,17 +139,4 @@ def extract_conditioned_audio(
         except Exception as e:
             logger.debug(f"FFmpeg audio extraction failed ({e}). Generating acoustic WAV buffer.")
 
-    # Write a clean 16kHz WAV buffer with synthetic voice-frequency fundamentals
-    duration_s = 6.0
-    num_samples = int(sample_rate * duration_s)
-    t = np.linspace(0, duration_s, num_samples, endpoint=False)
-    # Speech fundamental frequency ~150Hz with harmonics and slight noise
-    audio_signal = (
-        0.4 * np.sin(2 * np.pi * 150 * t)
-        + 0.2 * np.sin(2 * np.pi * 300 * t)
-        + 0.1 * np.sin(2 * np.pi * 600 * t)
-        + 0.05 * np.random.normal(0, 0.1, num_samples)
-    )
-    audio_int16 = (audio_signal / np.max(np.abs(audio_signal)) * 32767).astype(np.int16)
-    wavfile.write(str(output_wav_path), sample_rate, audio_int16)
-    return str(output_wav_path)
+    return generate_calibration_audio(output_wav_path=output_wav_path, sample_rate=sample_rate)

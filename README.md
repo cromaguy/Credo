@@ -109,13 +109,14 @@ Credo/
 │   ├── generate_splice_dataset.py     # Programmatic self-supervised splice generator
 │   ├── train_meta_learner.py          # XGBoost meta-learner trainer
 │   └── demo_pipeline.py               # End-to-end pipeline verification script
-├── tests/                     # Unit and integration test suites (23 tests)
+├── tests/                     # Unit and integration test suites (27 tests)
 │   ├── test_schemas.py
 │   ├── test_detectors.py
 │   ├── test_real_forensics.py
 │   ├── test_llm_client.py
 │   ├── test_dataset_generator.py
 │   ├── test_fusion.py
+│   ├── test_api.py
 │   └── test_pipeline_e2e.py
 ├── .env.example               # Template for environment configuration
 ├── Dockerfile                 # Container definition
@@ -130,7 +131,7 @@ Credo/
 
 ### Prerequisites
 - Python 3.12+
-- FFmpeg installed and available on system `PATH`
+- FFmpeg installed (auto-discovered on system `PATH` and common installation paths, or configured via `FFMPEG_PATH`)
 - Local Ollama installed (optional, for local LLM claim verification: `ollama run llama3`)
 
 ### 1. Clone and Create Virtual Environment

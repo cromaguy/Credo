@@ -28,7 +28,6 @@ class PreprocessingPipeline:
         audio_wav_path = audio_dir / "speech_conditioned_16k.wav"
         mel_spec_path = audio_dir / "mel_spectrogram.npy"
 
-        # 1. Conditioned Audio & Frame Generation (real extraction with graceful fallback)
         from credo.preprocessing.media_splitter import extract_conditioned_audio, extract_frames
         from credo.preprocessing.spectrogram import compute_stft_spectrogram
 
@@ -52,7 +51,6 @@ class PreprocessingPipeline:
             output_img_path=str(mel_img_path),
         )
 
-        # 2. Real Transcription (Whisper, VTT subtitles, or segmented metadata text)
         from credo.preprocessing.transcriber import extract_transcript
 
         transcript_segments, full_text = extract_transcript(
@@ -72,4 +70,5 @@ class PreprocessingPipeline:
             full_transcript_text=full_text,
             frame_count=len(enhanced_frames),
             fps=ingestion.fps,
+            sampling_fps=2.0,
         )

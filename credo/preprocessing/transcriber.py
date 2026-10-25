@@ -53,7 +53,6 @@ def parse_vtt_subtitles(vtt_path: Path) -> List[TranscriptSegment]:
             curr_start = parse_time(match.group(1))
             curr_end = parse_time(match.group(2))
         elif line and not line.startswith("WEBVTT") and not line.isdigit():
-            # Clean HTML/VTT tags
             clean_line = re.sub(r"<[^>]+>", "", line)
             if clean_line:
                 curr_text.append(clean_line)
@@ -78,7 +77,6 @@ def extract_transcript(
     Extracts real speech transcripts using Whisper/WhisperX, local VTT subtitles,
     or segmented metadata statements.
     """
-    # 1. Try local downloaded VTT subtitles from yt-dlp
     vtt_files = list(video_dir.glob("*.vtt"))
     if vtt_files:
         segments = parse_vtt_subtitles(vtt_files[0])
@@ -86,7 +84,6 @@ def extract_transcript(
             full_text = " ".join(s.text for s in segments)
             return segments, full_text
 
-    # 2. Try Whisper / WhisperX model if installed
     try:
         import whisper
 
@@ -108,12 +105,10 @@ def extract_transcript(
     except Exception as e:
         logger.debug(f"Whisper ASR not initialized ({e}). Using metadata claim extractor.")
 
-    # 3. Extract real statements from video title & description
     text_source = f"{title}. {description}".strip()
     if not text_source or text_source == ".":
         text_source = "Uncaptioned media recording."
 
-    # Segment sentences across the actual video duration
     sentences = [s.strip() for s in re.split(r"[.!?]+", text_source) if s.strip()]
     if not sentences:
         sentences = [text_source]

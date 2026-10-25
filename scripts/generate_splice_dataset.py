@@ -12,13 +12,17 @@ import random
 from pathlib import Path
 
 
-def generate_synthetic_splice_samples(
+def generate_simulated_splice_manifest(
     output_dir: Path, num_samples: int = 50, window_size: int = 30
 ):
+    """
+    Generates a simulated sequence manifest for training the temporal & spatial splice detector.
+    Injects synthetic frame drops (SSIM drops) and audio-visual desynchronization offsets.
+    """
     output_dir.mkdir(parents=True, exist_ok=True)
     manifest_path = output_dir / "dataset_manifest.jsonl"
 
-    print(f"Generating {num_samples} temporal sequence samples in {output_dir}...")
+    print(f"Generating {num_samples} simulated sequence records in {output_dir}...")
     samples = []
 
     for i in range(num_samples):
@@ -26,15 +30,12 @@ def generate_synthetic_splice_samples(
         is_spliced = random.random() > 0.5
 
         if is_spliced:
-            # Tampered sequence
             ssim_drop = random.random() > 0.3
             sync_offset = random.randint(-400, 400) if random.random() > 0.4 else 0
         else:
-            # Pristine sequence
             ssim_drop = False
             sync_offset = 0
 
-        # Create frame sequence references
         frame_seq = [f"frames/{seq_id}_f{f:02d}.png" for f in range(window_size)]
         audio_seq = f"audio/{seq_id}.wav"
 
@@ -51,17 +52,21 @@ def generate_synthetic_splice_samples(
     with open(manifest_path, "w", encoding="utf-8") as f:
         f.writelines(json.dumps(s) + "\n" for s in samples)
 
-    print(f"Dataset generation complete. Manifest saved: {manifest_path} ({len(samples)} entries)")
+    print(f"Manifest generation complete. Saved: {manifest_path} ({len(samples)} entries)")
+
+
+# Backward compatibility alias
+generate_synthetic_splice_samples = generate_simulated_splice_manifest
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Self-Supervised Splice Dataset Generator")
+    parser = argparse.ArgumentParser(description="Simulated Splice Sequence Manifest Generator")
     parser.add_argument("--output-dir", type=str, default="./data/processed/splice_detector")
     parser.add_argument("--num-samples", type=int, default=50)
     parser.add_argument("--window-size", type=int, default=30)
 
     args = parser.parse_args()
-    generate_synthetic_splice_samples(
+    generate_simulated_splice_manifest(
         output_dir=Path(args.output_dir), num_samples=args.num_samples, window_size=args.window_size
     )
 
