@@ -3,6 +3,7 @@
 import hashlib
 import logging
 from pathlib import Path
+from typing import Any
 from urllib.parse import parse_qsl, urlparse, urlunparse
 
 from credo.schemas import IngestionResult, PlatformSource
@@ -86,7 +87,7 @@ class IngestionBroker:
 
             ffmpeg_bin = find_ffmpeg()
 
-            info_opts = {
+            info_opts: dict[str, Any] = {
                 "quiet": True,
                 "no_warnings": True,
                 "ignoreerrors": True,
@@ -94,9 +95,11 @@ class IngestionBroker:
             if ffmpeg_bin:
                 info_opts["ffmpeg_location"] = ffmpeg_bin
 
-            info = {}
+            info: dict[str, Any] = {}
             with yt_dlp.YoutubeDL(info_opts) as ydl:
-                info = ydl.extract_info(url_or_path, download=False) or {}
+                extracted = ydl.extract_info(url_or_path, download=False)
+                if isinstance(extracted, dict):
+                    info = extracted
 
             title = info.get("title") or "Social Media Video"
             desc = info.get("description") or ""
@@ -124,7 +127,7 @@ class IngestionBroker:
                         pass
 
             outtmpl_pattern = str(video_dir / "raw_video.%(ext)s")
-            download_opts = {
+            download_opts: dict[str, Any] = {
                 "outtmpl": outtmpl_pattern,
                 "format": "bestvideo[height<=480]+bestaudio/best[height<=480]/best",
                 "merge_output_format": "mp4",
