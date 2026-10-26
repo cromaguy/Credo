@@ -2,9 +2,11 @@
 
 import logging
 from concurrent.futures import ThreadPoolExecutor
+from typing import Any, Callable
 
 from credo.detectors.audio_detector import AudioDetector
 from credo.detectors.claim_verifier import ClaimVerifier
+from credo.detectors.llm_client import BaseLLMClient
 from credo.detectors.splice_detector import SpliceDetector
 from credo.detectors.visual_detector import VisualDetector
 from credo.fusion.explainer import SHAPExplainer
@@ -35,19 +37,39 @@ class CredoPipeline:
         self.explainer = SHAPExplainer(model=self.meta_learner.model)
         self.report_generator = ReportGenerator(reports_dir=reports_dir)
 
-    def analyze(self, url_or_path: str) -> TrustScoreCard:
+    def analyze(
+        self,
+        url_or_path: str,
+        progress_callback: Callable[[dict[str, Any]], None] | None = None,
+        llm_client: BaseLLMClient | None = None,
+    ) -> TrustScoreCard:
         """Runs end-to-end verification pipeline on a video URL or local file."""
+
+        def notify(level: int, stage: str, message: str, percent: int, **extra: Any) -> None:
+            if progress_callback:
+                try:
+                    progress_callback(
+                        {"level": level, "stage": stage, "message": message, "percent": percent, **extra}
+                    )
+                except Exception as e:
+                    logger.debug(f"Progress callback error: {e}")
+
         logger.info(f"Starting Level 0 Ingestion for: {url_or_path}")
+        notify(0, "ingestion", "Fetching video stream and extracting metadata...", 15)
         ingestion = self.ingestion_broker.ingest(url_or_path)
 
         logger.info(
             f"Starting Level 1 Intelligent Preprocessing for video_id: {ingestion.video_id}"
         )
+        notify(1, "preprocessing", "Conditioning audio, extracting frames, and speech transcription...", 35)
         features = self.preprocessor.process(ingestion)
 
         logger.info("Executing Level 2 Parallel Forensic Detectors...")
+        notify(2, "detectors", "Executing 4 parallel forensic detectors (Visual, Audio, Splice, Claim)...", 60)
         with ThreadPoolExecutor(max_workers=4) as executor:
-            future_claim = executor.submit(self.claim_verifier.analyze, ingestion, features)
+            future_claim = executor.submit(
+                self.claim_verifier.analyze, ingestion, features, llm_client=llm_client
+            )
             future_visual = executor.submit(self.visual_detector.analyze, ingestion, features)
             future_audio = executor.submit(self.audio_detector.analyze, ingestion, features)
             future_splice = executor.submit(self.splice_detector.analyze, ingestion, features)
@@ -60,6 +82,7 @@ class CredoPipeline:
             )
 
         logger.info("Executing Level 3 Fusion & Meta-Learning...")
+        notify(3, "fusion", "Synthesizing XGBoost meta-learner and computing SHAP attributions...", 85)
         credibility_score, verdict, confidence, feature_vector = self.meta_learner.predict(
             ingestion, detector_results
         )
@@ -67,6 +90,7 @@ class CredoPipeline:
         shap_attributions = self.explainer.explain(feature_vector)
 
         logger.info("Generating Final Trust Score Card & Exporting Evidence...")
+        notify(3, "reporting", "Generating Trust Score Card and audit reports...", 95)
         card = self.report_generator.generate_scorecard(
             ingestion=ingestion,
             results=detector_results,
@@ -78,4 +102,5 @@ class CredoPipeline:
 
         md_report_path = self.report_generator.export_report(card)
         logger.info(f"Analysis complete. Report exported to: {md_report_path}")
+        notify(3, "complete", "Verification complete.", 100, video_id=card.video_id)
         return card

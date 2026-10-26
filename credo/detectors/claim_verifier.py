@@ -2,6 +2,7 @@
 
 import logging
 
+from credo.detectors.llm_client import BaseLLMClient
 from credo.schemas import ClaimVerifierResult, IngestionResult, PreprocessedFeatures
 
 from .base import BaseDetector
@@ -19,8 +20,12 @@ class ClaimVerifier(BaseDetector):
         self.llm_client = get_llm_client()
 
     def analyze(
-        self, ingestion: IngestionResult, features: PreprocessedFeatures
+        self,
+        ingestion: IngestionResult,
+        features: PreprocessedFeatures,
+        llm_client: BaseLLMClient | None = None,
     ) -> ClaimVerifierResult:
+        active_client = llm_client or self.llm_client
         claim_text = features.full_transcript_text or ingestion.title or ""
         context_str = f"Title: {ingestion.title or ''}. Description: {ingestion.description or ''}"
         upload_meta = {
@@ -29,7 +34,7 @@ class ClaimVerifier(BaseDetector):
             "duration_seconds": ingestion.duration_seconds,
         }
 
-        eval_result = self.llm_client.verify_claim(
+        eval_result = active_client.verify_claim(
             claim_text=claim_text, context=context_str, upload_metadata=upload_meta
         )
 

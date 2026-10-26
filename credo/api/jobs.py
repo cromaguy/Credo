@@ -1,0 +1,187 @@
+"""In-memory Job Manager for asynchronous video verification and SSE progress streaming."""
+
+import asyncio
+from datetime import datetime, timezone
+import logging
+from typing import Any, AsyncGenerator, Dict, List, Optional
+import uuid
+
+from credo.detectors.llm_client import create_llm_client
+from credo.orchestrator import CredoPipeline
+from credo.schemas import TrustScoreCard
+
+logger = logging.getLogger(__name__)
+
+
+class VerificationJob:
+    """Represents a single asynchronous verification task."""
+
+    def __init__(self, job_id: str, source_url: str, llm_config: Optional[Dict[str, Any]] = None):
+        self.job_id = job_id
+        self.source_url = source_url
+        self.llm_config = llm_config or {}
+        self.status = "queued"  # queued, running, completed, failed
+        self.created_at = datetime.now(timezone.utc).isoformat()
+        self.updated_at = self.created_at
+        self.progress: Dict[str, Any] = {
+            "level": 0,
+            "stage": "queued",
+            "message": "Job registered and queued for execution.",
+            "percent": 0,
+        }
+        self.scorecard: Optional[TrustScoreCard] = None
+        self.error: Optional[str] = None
+        self.subscribers: List[asyncio.Queue] = []
+        self._loop: Optional[asyncio.AbstractEventLoop] = None
+
+    def set_loop(self, loop: asyncio.AbstractEventLoop) -> None:
+        self._loop = loop
+
+    def broadcast(self, event_type: str, data: Any) -> None:
+        """Pushes an SSE event payload to all active subscriber queues."""
+        self.updated_at = datetime.now(timezone.utc).isoformat()
+        payload = {"event": event_type, "data": data}
+
+        def _deliver():
+            dead_queues = []
+            for q in self.subscribers:
+                try:
+                    q.put_nowait(payload)
+                except Exception:
+                    dead_queues.append(q)
+            for dead in dead_queues:
+                if dead in self.subscribers:
+                    self.subscribers.remove(dead)
+
+        if self._loop and self._loop.is_running():
+            self._loop.call_soon_threadsafe(_deliver)
+        else:
+            _deliver()
+
+    def update_progress(self, progress_dict: Dict[str, Any]) -> None:
+        self.progress = progress_dict
+        self.status = "running"
+        self.broadcast("progress", progress_dict)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "job_id": self.job_id,
+            "source_url": self.source_url,
+            "status": self.status,
+            "created_at": self.created_at,
+            "updated_at": self.updated_at,
+            "progress": self.progress,
+            "scorecard": self.scorecard.model_dump() if self.scorecard else None,
+            "error": self.error,
+        }
+
+
+class JobManager:
+    """Manages creation, execution, and real-time streaming of verification jobs."""
+
+    def __init__(self, pipeline: Optional[CredoPipeline] = None):
+        self.pipeline = pipeline or CredoPipeline()
+        self.jobs: Dict[str, VerificationJob] = {}
+
+    def create_job(
+        self, source_url: str, llm_config: Optional[Dict[str, Any]] = None
+    ) -> VerificationJob:
+        job_id = f"job_{uuid.uuid4().hex[:12]}"
+        job = VerificationJob(job_id=job_id, source_url=source_url, llm_config=llm_config)
+        self.jobs[job_id] = job
+        return job
+
+    def get_job(self, job_id: str) -> Optional[VerificationJob]:
+        return self.jobs.get(job_id)
+
+    def list_jobs(self) -> List[Dict[str, Any]]:
+        return [job.to_dict() for job in sorted(self.jobs.values(), key=lambda j: j.created_at, reverse=True)]
+
+    async def run_job(self, job_id: str) -> None:
+        """Executes a job in an asynchronous background thread pool."""
+        job = self.get_job(job_id)
+        if not job:
+            return
+
+        loop = asyncio.get_running_loop()
+        job.set_loop(loop)
+        job.status = "running"
+
+        def _execute():
+            llm_client = None
+            if job.llm_config and job.llm_config.get("provider"):
+                try:
+                    llm_client = create_llm_client(
+                        provider=job.llm_config.get("provider", "ollama"),
+                        model=job.llm_config.get("model"),
+                        base_url=job.llm_config.get("base_url"),
+                        api_key=job.llm_config.get("api_key"),
+                    )
+                except Exception as e:
+                    logger.warning(f"Failed to initialize custom LLM client ({e}), using default.")
+
+            def _progress_cb(data: Dict[str, Any]):
+                job.update_progress(data)
+
+            return self.pipeline.analyze(
+                url_or_path=job.source_url,
+                progress_callback=_progress_cb,
+                llm_client=llm_client,
+            )
+
+        try:
+            scorecard = await asyncio.to_thread(_execute)
+            job.scorecard = scorecard
+            job.status = "completed"
+            job.progress = {
+                "level": 3,
+                "stage": "completed",
+                "message": "Forensic verification successfully completed.",
+                "percent": 100,
+            }
+            job.broadcast("complete", scorecard.model_dump())
+        except Exception as e:
+            logger.exception(f"Verification job {job_id} failed: {e}")
+            job.status = "failed"
+            job.error = str(e)
+            job.broadcast("error", {"message": str(e)})
+
+    async def subscribe(self, job_id: str) -> AsyncGenerator[str, None]:
+        """Subscribes a client to job SSE progress events."""
+        job = self.get_job(job_id)
+        if not job:
+            yield f"event: error\ndata: {{\"message\": \"Job '{job_id}' not found.\"}}\n\n"
+            return
+
+        queue: asyncio.Queue = asyncio.Queue()
+        job.subscribers.append(queue)
+
+        import json
+
+        initial_event = {
+            "event": "status",
+            "data": {
+                "status": job.status,
+                "progress": job.progress,
+                "scorecard": job.scorecard.model_dump() if job.scorecard else None,
+                "error": job.error,
+            },
+        }
+        yield f"event: {initial_event['event']}\ndata: {json.dumps(initial_event['data'])}\n\n"
+
+        if job.status in ("completed", "failed"):
+            if queue in job.subscribers:
+                job.subscribers.remove(queue)
+            return
+
+        try:
+            while True:
+                msg = await queue.get()
+                ev = msg.get("event", "message")
+                data_str = json.dumps(msg.get("data", {}))
+                yield f"event: {ev}\ndata: {data_str}\n\n"
+                if ev in ("complete", "error"):
+                    break
+        finally:
+            if queue in job.subscribers:
+                job.subscribers.remove(queue)

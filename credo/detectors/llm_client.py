@@ -186,11 +186,17 @@ Respond ONLY with a valid JSON object matching this exact schema:
 
 
 class OpenAIClient(BaseLLMClient):
-    """Cloud LLM adapter for OpenAI (GPT-4o / GPT-4o-mini)."""
+    """Cloud LLM adapter for OpenAI (GPT-4o / GPT-4o-mini) and OpenAI-compatible endpoints."""
 
-    def __init__(self, api_key: str | None = None, model: str = "gpt-4o-mini"):
+    def __init__(
+        self,
+        api_key: str | None = None,
+        model: str = "gpt-4o-mini",
+        base_url: str | None = None,
+    ):
         self.api_key = api_key or getattr(settings, "openai_api_key", None)
         self.model = model
+        self.base_url = (base_url or "https://api.openai.com/v1").rstrip("/")
         self.fallback = RuleBasedClaimVerifier()
 
     def verify_claim(
@@ -199,7 +205,7 @@ class OpenAIClient(BaseLLMClient):
         if not self.api_key:
             return self.fallback.verify_claim(claim_text, context, upload_metadata)
 
-        endpoint = "https://api.openai.com/v1/chat/completions"
+        endpoint = f"{self.base_url}/chat/completions"
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
@@ -324,4 +330,21 @@ def get_llm_client() -> BaseLLMClient:
         return OpenAIClient()
     elif provider == "anthropic":
         return AnthropicClient()
+    return RuleBasedClaimVerifier()
+
+
+def create_llm_client(
+    provider: str = "ollama",
+    model: str | None = None,
+    base_url: str | None = None,
+    api_key: str | None = None,
+) -> BaseLLMClient:
+    """Factory creating an LLM client with explicit parameters."""
+    prov = (provider or "ollama").strip().lower()
+    if prov == "ollama":
+        return OllamaClient(base_url=base_url, model=model)
+    elif prov in ("openai", "custom_openai"):
+        return OpenAIClient(api_key=api_key, model=model or "gpt-4o-mini", base_url=base_url)
+    elif prov == "anthropic":
+        return AnthropicClient(api_key=api_key, model=model or "claude-3-5-sonnet-20241022")
     return RuleBasedClaimVerifier()

@@ -1,0 +1,129 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --font-display: 'Syne', 'Plus Jakarta Sans', sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+    /* Light Theme (Solid, Architectural, Crisp with Sage Undertones) */
+    --bg-app: #eef1ea;
+    --bg-surface: #ffffff;
+    --bg-card: #ffffff;
+    --bg-card-hover: #f7f9f4;
+    --bg-pill: #e1e6db;
+    --bg-pill-hover: #d5dcd0;
+    --bg-input: #f5f7f2;
+    --border-subtle: #dbe2d4;
+    --border-card: #e4eadf;
+    --border-hover: #c4cebc;
+    
+    --text-primary: #121820;
+    --text-secondary: #4b5568;
+    --text-muted: #788292;
+
+    --accent-lime: #4d7c0f;
+    --accent-lime-bg: #ecfccb;
+    --accent-orange: #c2410c;
+    --accent-orange-bg: #ffedd5;
+    --text-on-accent: #ffffff;
+
+    --bg-surface-acrylic: rgba(255, 255, 255, 0.88);
+    --bg-app-acrylic: rgba(238, 241, 234, 0.82);
+  }
+
+  html.dark, :root[class~="dark"] {
+    /* Dark Theme (Solid Matte Obsidian & Charcoal matching Reference UI) */
+    --bg-app: #090b0e;
+    --bg-surface: #101318;
+    --bg-card: #15181f;
+    --bg-card-hover: #1b1f27;
+    --bg-pill: #1e222a;
+    --bg-pill-hover: #262b35;
+    --bg-input: #111419;
+    --border-subtle: #20242e;
+    --border-card: #1a1e26;
+    --border-hover: #2a313e;
+
+    --text-primary: #f8fafc;
+    --text-secondary: #9aa2b1;
+    --text-muted: #616876;
+
+    --accent-lime: #a3e635;
+    --accent-lime-bg: #1c2712;
+    --accent-orange: #fb923c;
+    --accent-orange-bg: #2d180c;
+    --text-on-accent: #090b0e;
+
+    --bg-surface-acrylic: rgba(16, 19, 24, 0.85);
+    --bg-app-acrylic: rgba(9, 11, 14, 0.80);
+  }
+}
+
+body {
+  font-family: var(--font-sans);
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  margin: 0;
+  padding: 0;
+  overflow-x: hidden;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono {
+  font-family: var(--font-mono);
+}
+
+/* Custom sleek scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-subtle);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--border-hover);
+}
+
+/* Solid Bento Card */
+.bento-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-card);
+  border-radius: 1.75rem;
+  transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+}
+.bento-card:hover {
+  border-color: var(--border-hover);
+  background-color: var(--bg-card-hover);
+}
+
+/* Solid Capsule Pill */
+.pill-btn {
+  background-color: var(--bg-pill);
+  border: 1px solid var(--border-subtle);
+  border-radius: 9999px;
+  color: var(--text-primary);
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.pill-btn:hover {
+  background-color: var(--bg-pill-hover);
+}
+
+/* Theme-sensitive Accent Active utility */
+.text-on-accent {
+  color: var(--text-on-accent) !important;
+}
+
+.bg-accent-active {
+  background-color: var(--accent-lime) !important;
+  color: var(--text-on-accent) !important;
+}

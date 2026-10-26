@@ -1,6 +1,7 @@
 """Tests for Credo FastAPI REST API endpoints."""
 
-from unittest.mock import patch
+import io
+from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
 
@@ -49,3 +50,71 @@ def test_analyze_endpoint_with_mock_pipeline():
         assert data["credibility_score"] == 0.92
         assert data["verdict"] == "CREDIBLE"
         assert data["confidence_level"] == 0.95
+
+
+def test_jobs_api():
+    # Enqueue a job
+    resp = client.post("/api/v1/jobs", json={"source_url": "https://youtube.com/shorts/test_job_1"})
+    assert resp.status_code == 202
+    data = resp.json()
+    assert "job_id" in data
+    assert data["status"] in ("queued", "running")
+
+    job_id = data["job_id"]
+
+    # Check status
+    resp = client.get(f"/api/v1/jobs/{job_id}")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["job_id"] == job_id
+    assert "progress" in data
+
+    # List jobs
+    resp = client.get("/api/v1/jobs")
+    assert resp.status_code == 200
+    assert len(resp.json()["jobs"]) >= 1
+
+
+def test_upload_video():
+    dummy_video_bytes = b"fake video bytes for testing"
+    files = {"file": ("test_clip.mp4", io.BytesIO(dummy_video_bytes), "video/mp4")}
+
+    resp = client.post("/api/v1/upload?auto_verify=false", files=files)
+    assert resp.status_code == 201
+    data = resp.json()
+    assert data["status"] == "uploaded"
+    assert "local_path" in data
+
+
+def test_reports_api():
+    resp = client.get("/api/v1/reports")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "reports" in data
+    assert isinstance(data["reports"], list)
+
+
+def test_llm_settings_api():
+    resp = client.get("/api/v1/settings/llm")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "active_provider" in data
+    assert "available_providers" in data
+
+    # Test offline test
+    resp = client.post("/api/v1/settings/llm/test", json={"provider": "offline"})
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "ok"
+
+
+def test_ollama_models_api():
+    with patch("requests.get") as mock_get:
+        mock_get.return_value.status_code = 200
+        mock_get.return_value.json.return_value = {
+            "models": [{"name": "llama3:latest"}, {"name": "mistral:latest"}]
+        }
+        resp = client.get("/api/v1/settings/ollama/models?base_url=http://localhost:11434")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["status"] == "ok"
+        assert "llama3:latest" in data["models"]
