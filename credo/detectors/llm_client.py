@@ -132,10 +132,18 @@ OfflineClient = RuleBasedClaimVerifier
 class OllamaClient(BaseLLMClient):
     """Local LLM client integrating with Ollama (e.g. Llama 3, Mistral, Qwen 2.5, Phi 3)."""
 
-    def __init__(self, base_url: str | None = None, model: str | None = None):
+    def __init__(
+        self,
+        base_url: str | None = None,
+        model: str | None = None,
+        timeout: int | None = None,
+    ):
         raw_url = base_url or getattr(settings, "ollama_base_url", "http://localhost:11434") or "http://localhost:11434"
         self.base_url = str(raw_url).rstrip("/")
         self.model = str(model or getattr(settings, "ollama_model", "llama3") or "llama3")
+        # Local inference is CPU-bound on machines without a GPU, so a short read
+        # timeout silently defeats the whole point by always falling back to rules.
+        self.timeout = int(timeout or getattr(settings, "ollama_timeout", 300) or 300)
         self.fallback = RuleBasedClaimVerifier()
 
     def verify_claim(
@@ -161,7 +169,7 @@ Respond ONLY with a valid JSON object matching this exact schema:
         try:
             endpoint = f"{self.base_url}/api/generate"
             payload = {"model": self.model, "prompt": prompt, "stream": False, "format": "json"}
-            resp = requests.post(endpoint, json=payload, timeout=20)
+            resp = requests.post(endpoint, json=payload, timeout=self.timeout)
             if resp.status_code == 200:
                 data = resp.json()
                 raw_response = data.get("response", "{}")

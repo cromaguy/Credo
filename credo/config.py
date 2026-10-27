@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     llm_provider: str = "ollama"
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "llama3"
+    # Seconds to wait for a local generation. Local models without a GPU can take
+    # far longer than a cloud API, and a short timeout silently falls back to rules.
+    ollama_timeout: int = 300
     openai_api_key: str | None = None
     anthropic_api_key: str | None = None
     fact_check_api_key: str | None = None

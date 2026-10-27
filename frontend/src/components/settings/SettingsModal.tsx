@@ -16,10 +16,13 @@ import {
   Check,
   AlertTriangle,
   ArrowRight,
+  Sparkles,
+  Settings,
 } from 'lucide-react';
 import type { LLMConfig } from '../../types/credo';
 import type { ThemeMode } from '../../hooks/useTheme';
 import type { UserPreferences } from '../../hooks/usePreferences';
+import { OllamaModelManager } from './OllamaModelManager';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -35,6 +38,8 @@ interface SettingsModalProps {
   ) => void;
   historyCount?: number;
   onClearHistory?: () => Promise<void> | void;
+  /** Re-opens the full-screen first-run setup wizard. */
+  onRunOnboarding?: () => void;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -48,8 +53,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onUpdatePreference,
   historyCount = 0,
   onClearHistory,
+  onRunOnboarding,
 }) => {
-  const [activeTab, setActiveTab] = useState<'appearance' | 'developer' | 'productivity' | 'engine' | 'data'>('appearance');
+  const [activeTab, setActiveTab] = useState<'general' | 'appearance' | 'developer' | 'productivity' | 'engine' | 'data'>('general');
   const [localConfig, setLocalConfig] = useState<LLMConfig>(config);
   const [showApiKey, setShowApiKey] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
@@ -163,6 +169,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="flex flex-col sm:flex-row flex-1 overflow-hidden">
           <div className="w-full sm:w-52 p-4 border-r border-[var(--border-subtle)] bg-[var(--bg-app-acrylic)] backdrop-blur-xl flex sm:flex-col gap-1.5 overflow-x-auto shrink-0">
             {[
+              { id: 'general', label: 'General', icon: Settings },
               { id: 'appearance', label: 'Appearance', icon: Palette },
               { id: 'developer', label: 'Developer Mode', icon: Code2 },
               { id: 'productivity', label: 'Productivity', icon: Zap },
@@ -189,6 +196,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           <div className="flex-1 p-6 sm:p-7 overflow-y-auto space-y-6">
+            {activeTab === 'general' && (
+              <div className="space-y-4">
+                <div className="p-4 rounded-2xl bg-[var(--bg-app)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <h4 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-[var(--accent-lime)] stroke-[2.2]" />
+                      Guided Setup
+                    </h4>
+                    <p className="text-xs text-[var(--text-muted)] mt-1 max-w-md">
+                      Walk through first-run configuration again: check the engine, choose an AI
+                      provider, and download a model.
+                    </p>
+                  </div>
+                  {onRunOnboarding && (
+                    <button
+                      onClick={onRunOnboarding}
+                      className="px-5 py-2.5 rounded-full text-xs font-bold font-display uppercase tracking-wider bg-[var(--accent-lime)] text-black hover:opacity-95 transition-all cursor-pointer shrink-0 self-start sm:self-auto"
+                    >
+                      Run Setup Wizard
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
             {activeTab === 'appearance' && (
               <div className="space-y-6">
                 <div>
@@ -426,15 +458,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         className="w-full px-4 py-3 rounded-2xl bg-[var(--bg-app)] text-xs font-mono text-[var(--text-primary)] focus:outline-none"
                       />
                     </div>
-                    <div>
-                      <label className="text-xs text-[var(--text-muted)] block mb-1">Model Name</label>
-                      <input
-                        type="text"
-                        value={localConfig.model || 'llama3:latest'}
-                        onChange={(e) => setLocalConfig({ ...localConfig, model: e.target.value })}
-                        className="w-full px-4 py-3 rounded-2xl bg-[var(--bg-app)] text-xs font-mono text-[var(--text-primary)] focus:outline-none"
-                      />
-                    </div>
+                    <OllamaModelManager
+                      baseUrl={localConfig.base_url || 'http://localhost:11434'}
+                      selectedModel={localConfig.model || 'llama3:latest'}
+                      onSelectModel={(model) => setLocalConfig({ ...localConfig, model })}
+                    />
                   </div>
                 )}
 
@@ -500,7 +528,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 )}
 
-                <div className="flex items-center gap-3 pt-3">
+                <div className="flex flex-wrap items-center gap-3 pt-3">
                   <button
                     onClick={handleTestConnection}
                     disabled={isTesting}
@@ -509,6 +537,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <RefreshCw className={`w-3.5 h-3.5 ${isTesting ? 'animate-spin' : ''}`} />
                     <span>Test Connection</span>
                   </button>
+
 
                   <button
                     onClick={handleSaveEngine}

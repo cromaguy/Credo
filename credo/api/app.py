@@ -3,10 +3,13 @@ real-time SSE job streaming, media serving, and model configuration.
 """
 
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 import json
 import logging
 from pathlib import Path
+import re
 import shutil
+import threading
 import time
 from typing import Any, Dict, List, Optional
 import uuid
@@ -60,6 +63,11 @@ class LLMTestRequest(BaseModel):
     model: Optional[str] = None
     base_url: Optional[str] = None
     api_key: Optional[str] = None
+
+
+class OllamaPullRequest(BaseModel):
+    model: str
+    base_url: Optional[str] = None
 
 
 @app.get("/health", status_code=status.HTTP_200_OK)
@@ -478,6 +486,300 @@ def list_ollama_models(base_url: str = Query(default="http://localhost:11434")):
         return {"status": "error", "models": [], "message": f"Status {resp.status_code}"}
     except Exception as e:
         return {"status": "error", "models": [], "message": str(e)}
+
+
+@app.get("/api/v1/settings/ollama/status")
+def get_ollama_status(base_url: str = Query(default="http://localhost:11434")):
+    """Reports whether the local Ollama daemon is reachable, its version, and installed model names.
+
+    This is the single probe the UI needs to distinguish "Ollama is ready" from
+    "Ollama is not running or not installed", which the connectivity test alone cannot tell apart.
+    """
+    clean_url = (base_url or "http://localhost:11434").rstrip("/")
+
+    try:
+        version_resp = requests.get(f"{clean_url}/api/version", timeout=4)
+    except requests.exceptions.ConnectionError:
+        return {
+            "status": "stopped",
+            "running": False,
+            "base_url": clean_url,
+            "version": None,
+            "models": [],
+            "model_count": 0,
+            "message": (
+                "Ollama is not reachable. Start it with 'ollama serve' (or launch the Ollama "
+                "desktop app). If it is not installed yet, get it from https://ollama.com/download."
+            ),
+        }
+    except Exception as e:
+        return {
+            "status": "error",
+            "running": False,
+            "base_url": clean_url,
+            "version": None,
+            "models": [],
+            "model_count": 0,
+            "message": f"Ollama probe failed: {e!s}",
+        }
+
+    version = None
+    if version_resp.status_code == 200:
+        try:
+            version = version_resp.json().get("version")
+        except Exception:
+            version = None
+
+    models: List[str] = []
+    try:
+        tags_resp = requests.get(f"{clean_url}/api/tags", timeout=5)
+        if tags_resp.status_code == 200:
+            models = [
+                m.get("name") for m in tags_resp.json().get("models", []) if m.get("name")
+            ]
+    except Exception as e:
+        logger.warning(f"Could not list installed Ollama models: {e}")
+
+    return {
+        "status": "running",
+        "running": True,
+        "base_url": clean_url,
+        "version": version,
+        "models": models,
+        "model_count": len(models),
+        "message": f"Ollama {version or ''} is running with {len(models)} model(s) installed.".strip(),
+    }
+
+
+# --- Ollama model downloads -------------------------------------------------
+# Pulls run in a background thread and publish into this registry, so the UI can keep
+# showing download status after the browser navigates away or reloads the page.
+_pull_lock = threading.Lock()
+_pulls: Dict[str, Dict[str, Any]] = {}
+
+_LIBRARY_URL = "https://ollama.com/library"
+_LIBRARY_LINK_RE = re.compile(r'href="/library/([A-Za-z0-9._-]+)"')
+_LIBRARY_TTL_SECONDS = 1800
+_library_cache: Dict[str, Any] = {"fetched_at": 0.0, "models": []}
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _update_pull(model: str, **fields: Any) -> None:
+    with _pull_lock:
+        entry = _pulls.setdefault(model, {"model": model, "started_at": _now_iso()})
+        entry.update(fields)
+        entry["updated_at"] = _now_iso()
+
+
+def _run_ollama_pull(model_name: str, base_url: str) -> None:
+    """Downloads one model from Ollama, recording streamed progress as it goes."""
+    try:
+        with requests.post(
+            f"{base_url}/api/pull",
+            json={"model": model_name, "stream": True},
+            stream=True,
+            timeout=(10, None),
+        ) as resp:
+            if resp.status_code != 200:
+                _update_pull(
+                    model_name,
+                    state="error",
+                    percent=None,
+                    message=f"Ollama returned HTTP {resp.status_code}: {resp.text[:300]}",
+                )
+                return
+
+            # Decode explicitly: iter_lines(decode_unicode=True) raises
+            # "can't concat str to bytes" on some requests/urllib3 versions.
+            for raw_line in resp.iter_lines(decode_unicode=False):
+                if not raw_line:
+                    continue
+
+                # Serve cancellation without holding the lock across the update.
+                with _pull_lock:
+                    cancel_requested = bool(
+                        _pulls.get(model_name, {}).get("cancel_requested")
+                    )
+                if cancel_requested:
+                    _update_pull(
+                        model_name,
+                        state="cancelled",
+                        status="cancelled",
+                        percent=None,
+                        message="Download cancelled.",
+                    )
+                    return
+
+                try:
+                    event = json.loads(raw_line.decode("utf-8", errors="replace"))
+                except Exception:
+                    continue
+
+                if event.get("error"):
+                    _update_pull(
+                        model_name, state="error", percent=None, message=str(event["error"])
+                    )
+                    return
+                if event.get("status") == "success":
+                    _update_pull(
+                        model_name,
+                        state="success",
+                        status="success",
+                        percent=100,
+                        message=None,
+                    )
+                    return
+
+                total = event.get("total") or 0
+                completed = event.get("completed") or 0
+                _update_pull(
+                    model_name,
+                    state="pulling",
+                    status=event.get("status", "downloading"),
+                    completed=completed,
+                    total=total,
+                    percent=round(completed / total * 100) if total else None,
+                )
+
+        _update_pull(
+            model_name,
+            state="error",
+            percent=None,
+            message="Download ended unexpectedly. Check the Ollama log, then retry.",
+        )
+    except requests.exceptions.ConnectionError:
+        _update_pull(
+            model_name,
+            state="error",
+            percent=None,
+            message="Ollama is not reachable. Start it, then retry the download.",
+        )
+    except Exception as e:
+        _update_pull(
+            model_name, state="error", percent=None, message=f"Model download failed: {e!s}"
+        )
+
+
+@app.post("/api/v1/settings/ollama/pull", status_code=status.HTTP_202_ACCEPTED)
+def pull_ollama_model(req: OllamaPullRequest):
+    """Starts a model download in the background.
+
+    Progress is deliberately not tied to this response: poll
+    GET /api/v1/settings/ollama/pulls to observe the download, which keeps reporting
+    even after the browser navigates away or reloads mid-transfer.
+    """
+    model_name = (req.model or "").strip()
+    if not model_name:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="A model name is required."
+        )
+
+    clean_url = (
+        req.base_url or getattr(settings, "ollama_base_url", "http://localhost:11434")
+    ).rstrip("/")
+
+    with _pull_lock:
+        existing = _pulls.get(model_name)
+        if existing and existing.get("state") == "pulling":
+            return {
+                "status": "already_running",
+                "model": model_name,
+                "pull": dict(existing),
+            }
+
+    _update_pull(
+        model_name,
+        state="pulling",
+        status="starting…",
+        percent=None,
+        completed=0,
+        total=0,
+        message=None,
+    )
+    threading.Thread(
+        target=_run_ollama_pull, args=(model_name, clean_url), daemon=True
+    ).start()
+
+    with _pull_lock:
+        pull = dict(_pulls.get(model_name, {}))
+
+    return {"status": "started", "model": model_name, "pull": pull}
+
+
+@app.get("/api/v1/settings/ollama/pulls")
+def list_ollama_pulls():
+    """Reports every model download this backend has started, active and recently finished."""
+    with _pull_lock:
+        pulls = [dict(p) for p in _pulls.values()]
+    pulls.sort(key=lambda p: p.get("updated_at") or "", reverse=True)
+    return {
+        "pulls": pulls,
+        "active": sum(1 for p in pulls if p.get("state") == "pulling"),
+    }
+
+
+@app.post("/api/v1/settings/ollama/pulls/{model_name:path}/cancel")
+def cancel_ollama_pull(model_name: str):
+    """Requests cancellation of an in-flight download; the worker stops at the next chunk."""
+    with _pull_lock:
+        entry = _pulls.get(model_name)
+        if not entry:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"No download known for model '{model_name}'.",
+            )
+        if entry.get("state") != "pulling":
+            return {"status": "not_running", "model": model_name, "pull": dict(entry)}
+        entry["cancel_requested"] = True
+        entry["updated_at"] = _now_iso()
+        pull = dict(entry)
+    return {"status": "cancelling", "model": model_name, "pull": pull}
+
+
+@app.get("/api/v1/settings/ollama/catalog")
+def get_ollama_catalog(
+    q: str = Query(default="", description="Case-insensitive substring filter"),
+    limit: int = Query(default=40, ge=1, le=500),
+):
+    """Lists real models from the public Ollama library, briefly cached.
+
+    Ollama publishes no official catalog API, so this reads the library index page and
+    falls back to the last cached result (or an explanatory message) when unreachable.
+    """
+    now = time.time()
+    models: List[str] = _library_cache["models"]
+    error: Optional[str] = None
+
+    if not models or (now - _library_cache["fetched_at"]) > _LIBRARY_TTL_SECONDS:
+        try:
+            resp = requests.get(
+                _LIBRARY_URL, timeout=10, headers={"User-Agent": "credo-forensics"}
+            )
+            if resp.status_code == 200:
+                found = sorted(set(_LIBRARY_LINK_RE.findall(resp.text)))
+                if found:
+                    models = found
+                    _library_cache["models"] = found
+                    _library_cache["fetched_at"] = now
+            else:
+                error = f"ollama.com returned HTTP {resp.status_code}."
+        except Exception as e:
+            error = f"Could not reach ollama.com: {e!s}"
+
+    query = q.strip().lower()
+    matched = [m for m in models if query in m.lower()] if query else list(models)
+
+    return {
+        "status": "ok" if models else "error",
+        "models": matched[:limit],
+        "matched": len(matched),
+        "library_size": len(models),
+        "source": _LIBRARY_URL,
+        "message": error or f"{len(matched)} of {len(models)} library models match.",
+    }
 
 
 content_lake_path = Path(settings.content_lake_dir)

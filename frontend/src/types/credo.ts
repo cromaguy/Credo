@@ -96,3 +96,36 @@ export interface LLMConfig {
   api_key?: string;
   auto_fallback?: boolean;
 }
+
+export interface OllamaStatus {
+  status: 'running' | 'stopped' | 'error';
+  running: boolean;
+  base_url: string;
+  version: string | null;
+  models: string[];
+  model_count?: number;
+  message: string;
+}
+
+/** One background model download tracked by the backend. */
+export interface OllamaPull {
+  model: string;
+  state: 'pulling' | 'success' | 'error' | 'cancelled';
+  status?: string | null;
+  percent?: number | null;
+  completed?: number;
+  total?: number;
+  message?: string | null;
+  started_at?: string;
+  updated_at?: string;
+}
+
+/** Real model names from the public Ollama library. */
+export interface OllamaCatalog {
+  status: 'ok' | 'error';
+  models: string[];
+  matched: number;
+  library_size: number;
+  source: string;
+  message: string;
+}

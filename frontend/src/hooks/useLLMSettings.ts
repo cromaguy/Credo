@@ -4,7 +4,7 @@ import type { LLMConfig } from '../types/credo';
 const STORAGE_KEY = 'credo_llm_config_v1';
 
 export const DEFAULT_LLM_CONFIG: LLMConfig = {
-  provider: 'offline',
+  provider: 'ollama',
   model: 'llama3:latest',
   base_url: 'http://localhost:11434',
   api_key: '',

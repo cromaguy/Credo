@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { AlertCircle, Fingerprint } from 'lucide-react';
 import { DockNav, type NavView } from './components/layout/DockNav';
 import { TopBar, type ActiveTab } from './components/layout/TopBar';
@@ -14,13 +14,18 @@ import { ShapWaterfall } from './components/scorecard/ShapWaterfall';
 import { EvidenceTrail } from './components/scorecard/EvidenceTrail';
 import { ForensicInspectors } from './components/inspectors/ForensicInspectors';
 import { SettingsModal } from './components/settings/SettingsModal';
+import { OnboardingWizard } from './components/onboarding/OnboardingWizard';
 import { AuditDrawer } from './components/history/AuditDrawer';
 import { MonitoringView } from './components/views/MonitoringView';
 import { InsightsView } from './components/views/InsightsView';
 import { useTheme } from './hooks/useTheme';
 import { usePreferences } from './hooks/usePreferences';
 import { useLLMSettings } from './hooks/useLLMSettings';
+import { DEFAULT_OLLAMA_URL, isEngineBroken } from './utils/ollama';
 import type { JobProgress, ReportSummary, TrustScoreCard } from './types/credo';
+
+/** Marks that first-run engine setup has been shown at least once. */
+const ONBOARDING_SEEN_KEY = 'credo_onboarding_complete_v1';
 
 export function App() {
   const { theme, setTheme } = useTheme();
@@ -46,7 +51,10 @@ export function App() {
 
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
   const [reports, setReports] = useState<ReportSummary[]>([]);
+  // Guards the breakage probe so a dead engine opens setup at most once per session.
+  const engineCheckedRef = useRef(false);
 
   const handleReset = () => {
     setMode('idle');
@@ -85,6 +93,52 @@ export function App() {
     const interval = setInterval(checkHealth, 25000);
     return () => clearInterval(interval);
   }, []);
+
+  // Open engine setup on a first visit, or once per session when the configured
+  // engine is unusable (backend down, or Ollama stopped / missing the chosen model).
+  useEffect(() => {
+    if (engineCheckedRef.current || isOnboardingOpen) return;
+
+    if (!localStorage.getItem(ONBOARDING_SEEN_KEY)) {
+      engineCheckedRef.current = true;
+      setIsOnboardingOpen(true);
+      return;
+    }
+
+    if (apiOnline === false) {
+      engineCheckedRef.current = true;
+      setIsOnboardingOpen(true);
+      return;
+    }
+
+    if (apiOnline !== true || llmConfig.provider !== 'ollama') return;
+
+    engineCheckedRef.current = true;
+    let cancelled = false;
+    (async () => {
+      try {
+        const query = encodeURIComponent(llmConfig.base_url || DEFAULT_OLLAMA_URL);
+        const resp = await fetch(`/api/v1/settings/ollama/status?base_url=${query}`, {
+          cache: 'no-store',
+        });
+        const status = await resp.json();
+        if (!cancelled && isEngineBroken(llmConfig.provider, llmConfig.model, status)) {
+          setIsOnboardingOpen(true);
+        }
+      } catch {
+        // /health already answered, so a failed probe here is not worth interrupting for.
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [apiOnline, llmConfig.provider, llmConfig.model, llmConfig.base_url, isOnboardingOpen]);
+
+  const handleOnboardingComplete = () => {
+    localStorage.setItem(ONBOARDING_SEEN_KEY, new Date().toISOString());
+    setIsOnboardingOpen(false);
+  };
 
   const fetchReports = async (autoLoadLatest = false) => {
     try {
@@ -537,6 +591,14 @@ export function App() {
         </footer>
       </div>
 
+      <OnboardingWizard
+        isOpen={isOnboardingOpen}
+        apiOnline={apiOnline}
+        config={llmConfig}
+        onSaveConfig={(newCfg) => saveLLMConfig(newCfg)}
+        onComplete={handleOnboardingComplete}
+      />
+
       <SettingsModal
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
@@ -548,6 +610,10 @@ export function App() {
         onUpdatePreference={updatePreference}
         historyCount={reports.length}
         onClearHistory={handleClearHistory}
+        onRunOnboarding={() => {
+          setIsSettingsOpen(false);
+          setIsOnboardingOpen(true);
+        }}
       />
 
       <AuditDrawer

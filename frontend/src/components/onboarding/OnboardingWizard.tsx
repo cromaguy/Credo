@@ -1,0 +1,368 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { AlertTriangle, ArrowLeft, ArrowRight, Check, Cpu, RefreshCw, Zap } from 'lucide-react';
+import type { LLMConfig, OllamaStatus } from '../../types/credo';
+import { OllamaModelManager } from '../settings/OllamaModelManager';
+import { CredoLogo } from '../common/CredoLogo';
+import { DEFAULT_OLLAMA_URL, isModelInstalled } from '../../utils/ollama';
+
+interface OnboardingWizardProps {
+  isOpen: boolean;
+  /** Health of the Credo backend itself, from the app-level health poll. */
+  apiOnline: boolean | null;
+  config: LLMConfig;
+  onSaveConfig: (newConfig: LLMConfig) => void;
+  /** Persists the "seen it" flag and closes the wizard. */
+  onComplete: () => void;
+}
+
+/** Step 0 is the welcome hero; these describe steps 1-3. */
+const STEP_META = [
+  {
+    title: 'Engine check',
+    subtitle: 'Seeing what this machine already has.',
+  },
+  {
+    title: 'Choose your engine',
+    subtitle: 'Ollama runs a real model locally. The offline engine needs nothing at all.',
+  },
+  {
+    title: 'Ready to verify',
+    subtitle: 'Confirm which engine Credo should check spoken claims with.',
+  },
+];
+
+const LAST_STEP = 3;
+
+export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
+  isOpen,
+  apiOnline,
+  config,
+  onSaveConfig,
+  onComplete,
+}) => {
+  const [step, setStep] = useState(0);
+  const [direction, setDirection] = useState<'forward' | 'back'>('forward');
+  const [localConfig, setLocalConfig] = useState<LLMConfig>(config);
+  const [ollamaStatus, setOllamaStatus] = useState<OllamaStatus | null>(null);
+  const [isProbing, setIsProbing] = useState(false);
+
+  // Re-seed local edits whenever the wizard is (re)opened.
+  useEffect(() => {
+    if (isOpen) {
+      setLocalConfig(config);
+      setStep(0);
+      setDirection('forward');
+    }
+  }, [isOpen, config]);
+
+  const baseUrl = localConfig.base_url || DEFAULT_OLLAMA_URL;
+
+  const probeOllama = useCallback(async () => {
+    setIsProbing(true);
+    try {
+      const query = encodeURIComponent(baseUrl);
+      const resp = await fetch(`/api/v1/settings/ollama/status?base_url=${query}`, {
+        cache: 'no-store',
+      });
+      setOllamaStatus(await resp.json());
+    } catch {
+      setOllamaStatus(null);
+    } finally {
+      setIsProbing(false);
+    }
+  }, [baseUrl]);
+
+  // Only the diagnostics step needs a probe; step 2 gets its own via the model manager.
+  useEffect(() => {
+    if (isOpen && step === 1) {
+      probeOllama();
+    }
+  }, [isOpen, step, probeOllama]);
+
+  if (!isOpen) return null;
+
+  const backendReady = apiOnline === true;
+  const ollamaReady = Boolean(ollamaStatus?.running);
+  const modelReady = Boolean(
+    ollamaStatus?.running && isModelInstalled(localConfig.model || '', ollamaStatus.models)
+  );
+  const isOllamaSelected = localConfig.provider === 'ollama';
+  const canLeaveEngineStep = localConfig.provider === 'offline' ? backendReady : ollamaReady;
+  const activeEngineLabel =
+    localConfig.provider === 'offline'
+      ? 'Offline heuristics'
+      : `Ollama · ${localConfig.model || 'llama3:latest'}`;
+
+  const goTo = (next: number) => {
+    setDirection(next >= step ? 'forward' : 'back');
+    setStep(next);
+  };
+
+  const finish = () => {
+    onSaveConfig(localConfig);
+    onComplete();
+  };
+
+  const useOfflineEngine = () => {
+    const offlineConfig: LLMConfig = { ...localConfig, provider: 'offline' };
+    setLocalConfig(offlineConfig);
+    onSaveConfig(offlineConfig);
+    onComplete();
+  };
+
+  if (step === 0) {
+    return (
+      <div className="fixed inset-0 z-[60] flex flex-col items-center justify-center bg-[var(--bg-app)] px-6 text-center">
+        <div className="animate-fade-up flex flex-col items-center">
+          <CredoLogo size="lg" />
+          <p className="mt-6 max-w-xl text-sm sm:text-base text-[var(--text-secondary)] leading-relaxed">
+            Credo verifies the credibility of viral videos with four forensic detectors, and checks
+            what a video claims using a language model that runs on your own machine.
+          </p>
+          <button
+            onClick={() => goTo(1)}
+            className="mt-9 flex items-center gap-2 px-7 py-3.5 rounded-full text-xs font-bold font-display uppercase tracking-wider bg-[var(--accent-lime)] text-black hover:opacity-95 transition-all cursor-pointer"
+          >
+            <span>Start</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const meta = STEP_META[step - 1];
+
+  /** Alert-style status panel: translucent fill, no border. */
+  const statusCard = (ok: boolean, title: string, detail: string) => (
+    <div
+      className={`p-5 rounded-3xl ${
+        ok ? 'bg-[var(--accent-lime)]/10' : 'bg-[var(--accent-orange)]/10'
+      }`}
+    >
+      <div className="flex items-center gap-2 mb-2.5">
+        {ok ? (
+          <Check className="w-4 h-4 text-[var(--accent-lime)] stroke-[2.5]" />
+        ) : (
+          <AlertTriangle className="w-4 h-4 text-[var(--accent-orange)] stroke-[2.5]" />
+        )}
+        <span
+          className={`text-[10px] font-mono font-bold uppercase tracking-wider ${
+            ok ? 'text-[var(--accent-lime)]' : 'text-[var(--accent-orange)]'
+          }`}
+        >
+          {ok ? 'Ready' : 'Needs attention'}
+        </span>
+      </div>
+      <span className="text-sm font-bold text-[var(--text-primary)] block">{title}</span>
+      <p className="text-[11px] text-[var(--text-secondary)] mt-1.5 leading-relaxed break-words">
+        {detail}
+      </p>
+    </div>
+  );
+
+  return (
+    <div className="fixed inset-0 z-[60] flex flex-col bg-[var(--bg-app)] overflow-hidden">
+      <div
+        key={step}
+        className={`flex-1 flex flex-col overflow-hidden ${
+          direction === 'forward' ? 'animate-step-forward' : 'animate-step-back'
+        }`}
+      >
+        <header className="w-full shrink-0 px-6 sm:px-12 pt-10 pb-6">
+          <div className="w-full max-w-[1500px] mx-auto">
+            <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">
+              Step {step} of {LAST_STEP}
+            </span>
+            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold font-display text-[var(--text-primary)] mt-2 leading-tight">
+              {meta.title}
+            </h1>
+            <p className="text-xs text-[var(--text-secondary)] mt-1.5">{meta.subtitle}</p>
+          </div>
+        </header>
+
+        <main className="flex-1 overflow-y-auto px-6 sm:px-12">
+          <div className="w-full max-w-[1500px] mx-auto pb-10">
+            {step === 1 && (
+              <div className="space-y-5">
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                  {statusCard(
+                    backendReady,
+                    'Credo backend',
+                    backendReady
+                      ? 'Reachable on port 8000.'
+                      : 'Not reachable. Start it with: python -m uvicorn credo.api.app:app --port 8000'
+                  )}
+                  {statusCard(
+                    ollamaReady,
+                    'Ollama',
+                    ollamaReady
+                      ? `Running ${ollamaStatus?.version ?? ''} · ${ollamaStatus?.model_count ?? 0} model(s).`
+                      : ollamaStatus?.message ||
+                          'Not running. Install it from https://ollama.com/download, then start it.'
+                  )}
+                  {statusCard(
+                    modelReady,
+                    'Language model',
+                    modelReady
+                      ? `"${localConfig.model}" is installed.`
+                      : 'No usable model yet — you can download one on the next step.'
+                  )}
+                </div>
+
+                <button
+                  onClick={probeOllama}
+                  disabled={isProbing}
+                  className="flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-semibold bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[var(--text-primary)] transition-colors disabled:opacity-60 cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isProbing ? 'animate-spin' : ''}`} />
+                  <span>Re-check</span>
+                </button>
+              </div>
+            )}
+
+            {step === 2 && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <div className="lg:col-span-5 space-y-2.5">
+                  {[
+                    {
+                      id: 'offline',
+                      label: 'Offline Heuristics',
+                      desc: 'Built-in. Zero setup, instant, deterministic.',
+                      icon: Zap,
+                    },
+                    {
+                      id: 'ollama',
+                      label: 'Ollama (Local)',
+                      desc: 'A real LLM running on your own hardware.',
+                      icon: Cpu,
+                    },
+                  ].map((option) => {
+                    const Icon = option.icon;
+                    const isSelected = localConfig.provider === option.id;
+                    return (
+                      <button
+                        key={option.id}
+                        onClick={() =>
+                          setLocalConfig({
+                            ...localConfig,
+                            provider: option.id as LLMConfig['provider'],
+                          })
+                        }
+                        className={`w-full p-5 rounded-3xl text-left transition-all cursor-pointer ${
+                          isSelected
+                            ? 'bg-accent-active font-bold'
+                            : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill)]'
+                        }`}
+                      >
+                        <Icon className="w-5 h-5 mb-2 stroke-[2]" />
+                        <span className="text-sm font-bold block mb-1">{option.label}</span>
+                        <span
+                          className={`text-[11px] leading-snug ${
+                            isSelected ? 'opacity-85' : 'text-[var(--text-muted)]'
+                          }`}
+                        >
+                          {option.desc}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="lg:col-span-7">
+                  {isOllamaSelected ? (
+                    <OllamaModelManager
+                      baseUrl={baseUrl}
+                      selectedModel={localConfig.model || 'llama3:latest'}
+                      onSelectModel={(model) => setLocalConfig({ ...localConfig, model })}
+                      onStatusChange={setOllamaStatus}
+                    />
+                  ) : (
+                    <p className="text-xs text-[var(--text-muted)] leading-relaxed max-w-xl">
+                      The offline heuristic engine ships with Credo and is always available. It
+                      applies deterministic rules to the extracted transcript and metadata, so it
+                      needs no downloads and cannot fail to start. Pick Ollama if you want a real
+                      language model reading the claims.
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {step === 3 && (
+              <div className="space-y-4 max-w-2xl">
+                <div className="p-6 rounded-3xl bg-[var(--accent-lime)]/10">
+                  <div className="flex items-center gap-2.5">
+                    <Check className="w-5 h-5 text-[var(--accent-lime)] stroke-[2.5]" />
+                    <span className="text-sm font-bold text-[var(--text-primary)]">
+                      Credo is ready to verify
+                    </span>
+                  </div>
+                  <div className="text-sm text-[var(--text-secondary)] mt-2">
+                    Engine: <span className="font-mono text-[var(--text-primary)]">{activeEngineLabel}</span>
+                  </div>
+                </div>
+
+                {isOllamaSelected && !modelReady && (
+                  <div className="p-5 rounded-3xl bg-[var(--accent-orange)]/10 text-[11px] text-[var(--accent-orange)] flex items-start gap-2.5">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[var(--accent-orange)]" />
+                    <span className="leading-relaxed">
+                      No compatible model is installed under{' '}
+                      <span className="font-mono">{localConfig.model || 'llama3:latest'}</span>, so
+                      claim verification will quietly fall back to the built-in heuristics. Go back
+                      and download a model to use a real LLM.
+                    </span>
+                  </div>
+                )}
+
+                <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                  You can change any of this later under Settings → AI Engine.
+                </p>
+              </div>
+            )}
+          </div>
+        </main>
+      </div>
+
+      <footer className="w-full shrink-0 px-6 sm:px-12 py-5">
+        <div className="w-full max-w-[1500px] mx-auto flex items-center gap-4">
+          <button
+            onClick={() => goTo(step - 1)}
+            className="flex items-center gap-1.5 px-4 py-2.5 rounded-full text-xs font-semibold bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[var(--text-primary)] transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back</span>
+          </button>
+
+          <button
+            onClick={useOfflineEngine}
+            className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+          >
+            Skip — use offline engine
+          </button>
+
+          <div className="ml-auto">
+            {step < LAST_STEP ? (
+              <button
+                onClick={() => goTo(step + 1)}
+                disabled={step === 2 && !canLeaveEngineStep}
+                className="flex items-center gap-1.5 px-5 py-2.5 rounded-full text-xs font-bold font-display uppercase tracking-wider bg-[var(--accent-lime)] text-black hover:opacity-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <span>Continue</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            ) : (
+              <button
+                onClick={finish}
+                className="flex items-center gap-1.5 px-5 py-2.5 rounded-full text-xs font-bold font-display uppercase tracking-wider bg-[var(--accent-lime)] text-black hover:opacity-95 transition-all cursor-pointer"
+              >
+                <span>Start verifying</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+};
