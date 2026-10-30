@@ -16,10 +16,15 @@ logger = logging.getLogger(__name__)
 class MetaLearner:
     """Combines forensic scores using an ensemble classifier trained on labeled real/fake media."""
 
+    SATURATED_LOW = 0.05
+    SATURATED_HIGH = 0.95
+    MAX_RULE_DISAGREEMENT = 0.25
+
     def __init__(self, weights_path: str | None = None):
         self.weights_path = Path(weights_path or f"{settings.weights_dir}/fusion/meta_learner.json")
         self.model = None
         self.fallback = WeightedRuleCombiner()
+        self.last_used_model = False
         self._load_model()
 
     def _load_model(self):
@@ -54,10 +59,11 @@ class MetaLearner:
         Returns: (credibility_score, verdict, confidence_level, feature_vector)
         """
         features = self.extract_feature_vector(ingestion, results)
+        rule_score, rule_verdict, rule_conf = self.fallback.combine(results)
 
         if self.model is None:
-            credibility, verdict, conf = self.fallback.combine(results)
-            return credibility, verdict, conf, features
+            self.last_used_model = False
+            return rule_score, rule_verdict, rule_conf, features
 
         try:
             import xgboost as xgb
@@ -86,6 +92,16 @@ class MetaLearner:
             fake_prob = float(self.model.predict(dmatrix)[0])
             credibility = max(0.0, min(1.0, 1.0 - fake_prob))
 
+            saturated = fake_prob < self.SATURATED_LOW or fake_prob > self.SATURATED_HIGH
+            contradicts_detectors = abs(credibility - rule_score) > self.MAX_RULE_DISAGREEMENT
+            if saturated or contradicts_detectors:
+                logger.warning(
+                    f"Meta-learner output {credibility:.3f} is saturated or contradicts the "
+                    f"detectors; using the rule combiner score ({rule_score:.3f}) instead."
+                )
+                self.last_used_model = False
+                return rule_score, rule_verdict, rule_conf, features
+
             if credibility < 0.40:
                 verdict = CredibilityVerdict.HIGH_RISK_MANIPULATED
             elif credibility < 0.70:
@@ -93,8 +109,9 @@ class MetaLearner:
             else:
                 verdict = CredibilityVerdict.CREDIBLE
 
-            return credibility, verdict, 0.95, features
+            self.last_used_model = True
+            return credibility, verdict, rule_conf, features
         except Exception as e:
             logger.warning(f"XGBoost inference error: {e}. Using rule combiner fallback.")
-            credibility, verdict, conf = self.fallback.combine(results)
-            return credibility, verdict, conf, features
+            self.last_used_model = False
+            return rule_score, rule_verdict, rule_conf, features

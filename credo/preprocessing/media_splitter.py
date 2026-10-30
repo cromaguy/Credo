@@ -65,11 +65,41 @@ def generate_calibration_audio(
     return str(output_wav_path)
 
 
+def _extract_frames_across_duration(
+    ffmpeg_bin: str, video_file: Path, output_dir: Path, count: int, duration_s: float
+) -> List[str]:
+    """Seeks to evenly spaced timestamps so the samples cover the whole video."""
+    interval = duration_s / max(1, count)
+    for idx in range(count):
+        out_path = output_dir / f"frame_{idx + 1:04d}.png"
+        timestamp = min(max(0.0, idx * interval), max(0.0, duration_s - 0.05))
+        cmd = [
+            ffmpeg_bin,
+            "-y",
+            "-ss",
+            f"{timestamp:.3f}",
+            "-i",
+            str(video_file),
+            "-frames:v",
+            "1",
+            str(out_path),
+        ]
+        subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+
+    return [str(p) for p in sorted(output_dir.glob("frame_*.png"))]
+
+
 def extract_frames(
-    video_path: str, output_dir: Path, fps: float = 2.0, max_frames: int = 30
+    video_path: str,
+    output_dir: Path,
+    fps: float = 2.0,
+    max_frames: int = 30,
+    duration_s: float | None = None,
 ) -> List[str]:
     """
     Extracts timestamped PNG frames from a video file using FFmpeg or native calibration generator.
+    When ``duration_s`` is known the budget is spread evenly over the whole video, so a long
+    recording is not judged on its first few seconds alone.
     Returns list of saved frame file paths.
     """
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -78,20 +108,25 @@ def extract_frames(
     if video_file.exists() and video_file.stat().st_size > 1024:
         try:
             ffmpeg_bin = find_ffmpeg() or "ffmpeg"
-            output_pattern = str(output_dir / "frame_%04d.png")
-            cmd = [
-                ffmpeg_bin,
-                "-y",
-                "-i",
-                str(video_file),
-                "-vf",
-                f"fps={fps}",
-                "-vframes",
-                str(max_frames),
-                output_pattern,
-            ]
-            subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
-            extracted = sorted(list(output_dir.glob("frame_*.png")))
+            if duration_s and duration_s > 0:
+                extracted = _extract_frames_across_duration(
+                    ffmpeg_bin, video_file, output_dir, max_frames, duration_s
+                )
+            else:
+                output_pattern = str(output_dir / "frame_%04d.png")
+                cmd = [
+                    ffmpeg_bin,
+                    "-y",
+                    "-i",
+                    str(video_file),
+                    "-vf",
+                    f"fps={fps}",
+                    "-vframes",
+                    str(max_frames),
+                    output_pattern,
+                ]
+                subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+                extracted = sorted(list(output_dir.glob("frame_*.png")))
             if extracted:
                 return [str(p) for p in extracted]
         except Exception as e:

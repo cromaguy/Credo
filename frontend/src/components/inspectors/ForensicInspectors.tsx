@@ -62,7 +62,7 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
     {
       id: 'splice',
       label: 'Splice & A/V Sync',
-      badge: `${splice_detector.sync_offset_ms}ms Lag`,
+      badge: splice_detector.sync_measurable === false ? 'Sparse Sampling' : `${splice_detector.sync_offset_ms}ms Lag`,
       isAlert: splice_detector.ssim_drop_flag || splice_detector.sync_error_rate > 0.4,
       icon: Scissors,
     },
@@ -315,9 +315,13 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
                   A/V Synchronization Offset
                 </span>
                 <p className="text-lg font-bold text-[var(--accent-orange)] mt-1 font-mono">
-                  {splice_detector.sync_offset_ms} ms
+                  {splice_detector.sync_measurable === false ? 'not sampled' : `${splice_detector.sync_offset_ms} ms`}
                 </p>
-                <span className="text-xs text-[var(--text-muted)]">Acoustic envelope to lip motion</span>
+                <span className="text-xs text-[var(--text-muted)]">
+                  {splice_detector.sync_measurable === false
+                    ? 'Frames too sparse across this duration'
+                    : 'Acoustic envelope to lip motion'}
+                </span>
               </div>
 
               <div className="p-4 rounded-xl bg-[var(--bg-pill)] border border-[var(--border-subtle)]">

@@ -36,6 +36,7 @@ export interface AudioDetectorResult {
 export interface SpliceDetectorResult {
   sync_error_rate: number;
   sync_offset_ms: number;
+  sync_measurable?: boolean;
   ssim_drop_flag: boolean;
   cut_timestamps_seconds: number[];
 }

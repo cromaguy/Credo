@@ -15,6 +15,9 @@ from .base import BaseDetector
 
 logger = logging.getLogger(__name__)
 
+NORMAL_CUT_RATE = 1.0
+SYNC_MIN_SAMPLING_FPS = 2.0
+
 
 def compute_frame_ssim(arr1: np.ndarray, arr2: np.ndarray) -> float:
     """
@@ -75,24 +78,28 @@ def detect_frame_cuts_and_ssim(
     duration_s = max(1.0, len(frame_paths) / fps)
     cut_frequency = len(cut_timestamps) / duration_s
 
-    if cut_frequency > 0.45:
-        cut_anomaly = min(1.0, (cut_frequency - 0.45) * 2.0 + 0.20)
-    else:
+    if cut_frequency <= NORMAL_CUT_RATE:
         cut_anomaly = 0.10 if has_cuts else 0.05
+    else:
+        cut_anomaly = min(1.0, 0.10 + (cut_frequency - NORMAL_CUT_RATE) * 0.45)
 
     return has_cuts, cut_timestamps, round(cut_anomaly, 4)
 
 
 def estimate_av_sync_offset(
     wav_path: str, frame_paths_or_count: Union[List[str], int], fps: float = 2.0
-) -> Tuple[int, float]:
+) -> Tuple[int, float | None]:
     """
     Estimates audio-visual synchronization offset via visual motion and acoustic envelope correlation.
-    Returns: (sync_offset_ms, sync_error_rate)
+    Returns: (sync_offset_ms, sync_error_rate), or a None error when the frames are too sparse
+    to resolve a lag (sampled sparsely across a long video, one frame can cover minutes).
     """
+    if fps < SYNC_MIN_SAMPLING_FPS:
+        return 0, None
+
     path = Path(wav_path)
     if not path.exists() or path.stat().st_size == 0:
-        return 0, 0.10
+        return 0, None
 
     motion_series: List[float] = []
     if isinstance(frame_paths_or_count, list):
@@ -114,7 +121,7 @@ def estimate_av_sync_offset(
         motion_series = [1.0] * max(1, frame_paths_or_count - 1)
 
     if len(motion_series) < 2:
-        return 0, 0.10
+        return 0, None
 
     try:
         sample_rate, audio = wavfile.read(str(path))
@@ -125,7 +132,7 @@ def estimate_av_sync_offset(
         samples_per_frame = int(sample_rate / fps)
         num_windows = min(len(motion_series), len(audio) // samples_per_frame)
         if num_windows < 2:
-            return 0, 0.10
+            return 0, None
 
         audio_env = np.array(
             [
@@ -163,7 +170,7 @@ def estimate_av_sync_offset(
         return sync_offset_ms, round(sync_error_rate, 3)
     except Exception as e:
         logger.debug(f"A/V sync estimation error: {e}")
-        return 0, 0.10
+        return 0, None
 
 
 class SpliceDetector(BaseDetector):
@@ -184,11 +191,15 @@ class SpliceDetector(BaseDetector):
             wav_path=wav_path, frame_paths_or_count=frame_paths, fps=sampling_fps
         )
 
-        combined_error = max(0.0, min(1.0, 0.6 * sync_error_rate + 0.4 * cut_anomaly))
+        if sync_error_rate is None:
+            combined_error = cut_anomaly
+        else:
+            combined_error = 0.6 * sync_error_rate + 0.4 * cut_anomaly
 
         return SpliceDetectorResult(
-            sync_error_rate=round(combined_error, 3),
+            sync_error_rate=round(max(0.0, min(1.0, combined_error)), 3),
             sync_offset_ms=sync_offset_ms,
+            sync_measurable=sync_error_rate is not None,
             ssim_drop_flag=has_cuts,
             cut_timestamps_seconds=cut_timestamps,
         )

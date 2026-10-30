@@ -87,7 +87,9 @@ class CredoPipeline:
             ingestion, detector_results
         )
 
-        shap_attributions = self.explainer.explain(feature_vector)
+        shap_attributions = self.explainer.explain(
+            feature_vector, use_tree=self.meta_learner.last_used_model
+        )
 
         logger.info("Generating Final Trust Score Card & Exporting Evidence...")
         notify(3, "reporting", "Generating Trust Score Card and audit reports...", 95)

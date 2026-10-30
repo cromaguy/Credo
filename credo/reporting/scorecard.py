@@ -153,6 +153,13 @@ class ReportGenerator:
 
         shap_lines = "\n".join(f"| `{k}` | {v:+.4f} |" for k, v in card.shap_attributions.items())
 
+        splice_breakdown = card.detector_breakdown["splice_detector"]
+        sync_lag_line = (
+            "not sampled (frames too sparse)"
+            if splice_breakdown.get("sync_measurable") is False
+            else f"{splice_breakdown['sync_offset_ms']} ms"
+        )
+
         return f"""# Credo Forensic Audit Report: {card.video_id}
 
 **Generated At**: {card.generated_at}  
@@ -198,5 +205,5 @@ Positive attributions push towards manipulated/fake; negative values corroborate
   - Voice Cloned: `{bool(card.detector_breakdown["audio_detector"]["voice_clone_label"])}` (Score: {card.detector_breakdown["audio_detector"]["audio_fake_score"]:.2f})
 - **Temporal & Spatial Splice Detector**:
   - Cuts Flagged: `{card.detector_breakdown["splice_detector"]["ssim_drop_flag"]}`
-  - A/V Sync Lag: `{card.detector_breakdown["splice_detector"]["sync_offset_ms"]} ms`
+  - A/V Sync Lag: `{sync_lag_line}`
 """

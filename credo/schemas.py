@@ -113,6 +113,9 @@ class SpliceDetectorResult(BaseModel):
     sync_offset_ms: int = Field(
         default=0, description="Measured temporal lag between audio and visual speech"
     )
+    sync_measurable: bool = Field(
+        default=True, description="False when frame sampling is too sparse to resolve a lag"
+    )
     ssim_drop_flag: bool = Field(
         default=False, description="True if sharp spatial cuts were detected"
     )

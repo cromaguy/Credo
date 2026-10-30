@@ -32,11 +32,16 @@ class PreprocessingPipeline:
         from credo.preprocessing.media_splitter import extract_conditioned_audio, extract_frames
         from credo.preprocessing.spectrogram import compute_stft_spectrogram
 
+        frame_budget = 30
+        duration_s = float(ingestion.duration_seconds or 0.0)
+        sampling_fps = min(2.0, frame_budget / duration_s) if duration_s > 0 else 2.0
+
         enhanced_frames = extract_frames(
             video_path=ingestion.local_video_path,
             output_dir=frames_dir,
-            fps=2.0,
-            max_frames=30,
+            fps=sampling_fps,
+            max_frames=frame_budget,
+            duration_s=duration_s or None,
         )
 
         extract_conditioned_audio(
@@ -86,5 +91,5 @@ class PreprocessingPipeline:
             full_transcript_text=full_text,
             frame_count=len(enhanced_frames),
             fps=ingestion.fps,
-            sampling_fps=2.0,
+            sampling_fps=round(sampling_fps, 6),
         )

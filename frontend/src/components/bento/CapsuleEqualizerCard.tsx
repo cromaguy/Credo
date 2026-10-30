@@ -69,7 +69,10 @@ export const CapsuleEqualizerCard: React.FC<CapsuleEqualizerCardProps> = ({
       {
         label: 'Detected Cuts',
         top: { val: cutsCount, color: cutsCount > 0 ? 'orange' : 'green', tall: cutsCount > 0 },
-        bottom: { val: `${Math.min(999, syncLagMs)}ms`, color: syncLagMs > 200 ? 'orange' : 'neutral' },
+        bottom: {
+          val: splice?.sync_measurable === false ? 'n/a' : `${Math.min(999, syncLagMs)}ms`,
+          color: splice?.sync_measurable === false ? 'neutral' : syncLagMs > 200 ? 'orange' : 'neutral',
+        },
       },
       {
         label: 'A/V Sync',

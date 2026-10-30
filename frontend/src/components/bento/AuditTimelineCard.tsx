@@ -76,12 +76,13 @@ export const AuditTimelineCard: React.FC<AuditTimelineCardProps> = ({
     });
 
     const syncOffset = splice?.sync_offset_ms || 0;
-    const isDesync = syncOffset > 150 || (splice?.sync_error_rate || 0) > 0.35;
+    const syncSampled = splice?.sync_measurable !== false;
+    const isDesync = syncSampled && (syncOffset > 150 || (splice?.sync_error_rate || 0) > 0.35);
     rows.push({
       timeLabel: `${(totalDuration * 0.25).toFixed(1)}s`,
       label: 'A/V Cross-Modal Sync',
-      color: isDesync ? 'orange' : 'green',
-      badge: `${syncOffset}ms offset`,
+      color: isDesync ? 'orange' : syncSampled ? 'green' : 'neutral',
+      badge: syncSampled ? `${syncOffset}ms offset` : 'not sampled',
       offsetPercent: 25,
       widthPercent: 50,
     });
