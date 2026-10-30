@@ -47,6 +47,15 @@ interface SettingsModalProps {
 
 const MODAL_EXIT_MS = 200;
 
+interface MediaSettings {
+  speech_enabled: boolean;
+  asr_model: string;
+  frame_sample_count: number;
+  available_asr_models?: string[];
+}
+
+const FRAME_SAMPLE_OPTIONS = [12, 30, 60];
+
 const TABS = [
   { id: 'general', label: 'General', icon: Settings },
   { id: 'appearance', label: 'Appearance', icon: Palette },
@@ -96,6 +105,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     suggest_offline?: boolean;
   }>({ status: null, message: '' });
   const [savedNotice, setSavedNotice] = useState(false);
+  const [media, setMedia] = useState<MediaSettings>({
+    speech_enabled: true,
+    asr_model: 'base',
+    frame_sample_count: 30,
+    available_asr_models: ['tiny', 'base', 'small', 'medium'],
+  });
+  const [mediaNotice, setMediaNotice] = useState<string | null>(null);
 
   useEffect(() => {
     setLocalConfig(config);
@@ -105,6 +121,40 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   useEffect(() => {
     if (isOpen && openTab) setActiveTab(openTab);
   }, [isOpen, openTab]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    fetch('/api/v1/settings/media')
+      .then((resp) => (resp.ok ? resp.json() : null))
+      .then((data) => {
+        if (data) setMedia(data);
+      })
+      .catch(() => {});
+  }, [isOpen]);
+
+  const saveMedia = async (next: MediaSettings) => {
+    setMedia(next);
+    try {
+      const resp = await fetch('/api/v1/settings/media', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          speech_enabled: next.speech_enabled,
+          asr_model: next.asr_model,
+          frame_sample_count: next.frame_sample_count,
+        }),
+      });
+      if (!resp.ok) {
+        setMediaNotice('Could not save media settings.');
+        return;
+      }
+      setMedia(await resp.json());
+      setMediaNotice('Saved for new scans.');
+      window.setTimeout(() => setMediaNotice(null), 2400);
+    } catch {
+      setMediaNotice('Backend offline — settings not saved.');
+    }
+  };
 
   const [isMounted, setIsMounted] = useState(isOpen);
   const [phase, setPhase] = useState<'in' | 'out'>('in');
@@ -532,6 +582,82 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       Runtime & Recovery
                     </label>
                     <EngineRecoveryPanel ollamaBaseUrl={localConfig.base_url} />
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-bold text-[var(--text-muted)] uppercase tracking-wider font-mono block mb-2.5">
+                      Media Analysis
+                    </label>
+                    <div className="p-4 rounded-2xl bg-[var(--bg-app)] space-y-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <span className="text-xs font-bold text-[var(--text-primary)] block">
+                            Local speech-to-text
+                          </span>
+                          <span className="text-[11px] text-[var(--text-muted)]">
+                            Transcribes the full audio track with faster-whisper instead of describing it from metadata.
+                          </span>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={media.speech_enabled}
+                          onChange={(e) => saveMedia({ ...media, speech_enabled: e.target.checked })}
+                          className="w-4 h-4 accent-[var(--accent-lime)] rounded cursor-pointer shrink-0 mt-0.5"
+                        />
+                      </div>
+
+                      <div className={media.speech_enabled ? '' : 'opacity-40 pointer-events-none' }>
+                        <span className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-2">
+                          Transcription model (larger is slower, first use downloads)
+                        </span>
+                        <div className="grid grid-cols-4 gap-2">
+                          {(media.available_asr_models ?? []).map((model) => {
+                            const isSelected = media.asr_model === model;
+                            return (
+                              <button
+                                key={model}
+                                onClick={() => saveMedia({ ...media, asr_model: model })}
+                                className={`py-2 rounded-xl text-xs font-semibold capitalize transition-all cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-accent-active font-bold'
+                                    : 'bg-[var(--bg-pill)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill-hover)]'
+                                }`}
+                              >
+                                {model}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div>
+                        <span className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-2">
+                          Video frame samples per audit
+                        </span>
+                        <div className="grid grid-cols-3 gap-2">
+                          {FRAME_SAMPLE_OPTIONS.map((count) => {
+                            const isSelected = media.frame_sample_count === count;
+                            return (
+                              <button
+                                key={count}
+                                onClick={() => saveMedia({ ...media, frame_sample_count: count })}
+                                className={`py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-accent-active font-bold'
+                                    : 'bg-[var(--bg-pill)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill-hover)]'
+                                }`}
+                              >
+                                {count}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {mediaNotice && (
+                        <span className="text-[11px] font-mono text-[var(--accent-lime)]">{mediaNotice}</span>
+                      )}
+                    </div>
                   </div>
 
                   <div>

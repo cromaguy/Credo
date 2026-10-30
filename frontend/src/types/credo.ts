@@ -97,6 +97,7 @@ export interface TrustScoreCard {
 
 export interface ReportSummary {
   video_id: string;
+  title?: string | null;
   source_url: string;
   platform: PlatformSource;
   credibility_score: number;

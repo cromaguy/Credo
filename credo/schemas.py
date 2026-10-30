@@ -61,6 +61,7 @@ class PreprocessedFeatures(BaseModel):
     mel_spectrogram_path: str | None = None
     transcript_segments: list[TranscriptSegment] = Field(default_factory=list)
     full_transcript_text: str = ""
+    transcript_source: str = "asr"
     clip_embeddings_path: str | None = None
     frame_count: int = 0
     fps: float = 30.0

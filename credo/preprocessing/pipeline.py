@@ -3,6 +3,7 @@
 import json
 import logging
 
+from credo.config import settings
 from credo.ingestion.content_lake import ContentLake
 from credo.schemas import (
     IngestionResult,
@@ -32,7 +33,7 @@ class PreprocessingPipeline:
         from credo.preprocessing.media_splitter import extract_conditioned_audio, extract_frames
         from credo.preprocessing.spectrogram import compute_stft_spectrogram
 
-        frame_budget = 30
+        frame_budget = max(6, min(120, settings.frame_sample_count))
         duration_s = float(ingestion.duration_seconds or 0.0)
         sampling_fps = min(2.0, frame_budget / duration_s) if duration_s > 0 else 2.0
 
@@ -59,7 +60,7 @@ class PreprocessingPipeline:
 
         from credo.preprocessing.transcriber import extract_transcript
 
-        transcript_segments, full_text = extract_transcript(
+        transcript_segments, full_text, transcript_source = extract_transcript(
             wav_path=str(audio_wav_path),
             video_dir=video_dir,
             title=ingestion.title or "",
@@ -71,7 +72,7 @@ class PreprocessingPipeline:
             (video_dir / "transcript.json").write_text(
                 json.dumps(
                     {
-                        "source": "vtt" if list(video_dir.glob("*.vtt")) else "asr",
+                        "source": transcript_source,
                         "full_text": full_text,
                         "segments": [segment.model_dump() for segment in transcript_segments],
                     },
@@ -89,6 +90,7 @@ class PreprocessingPipeline:
             mel_spectrogram_path=str(mel_spec_path),
             transcript_segments=transcript_segments,
             full_transcript_text=full_text,
+            transcript_source=transcript_source,
             frame_count=len(enhanced_frames),
             fps=ingestion.fps,
             sampling_fps=round(sampling_fps, 6),

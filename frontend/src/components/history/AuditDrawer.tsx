@@ -58,6 +58,7 @@ export const AuditDrawer: React.FC<AuditDrawerProps> = ({
   const filtered = reports.filter((r) => {
     const q = searchQuery.toLowerCase();
     return (
+      (r.title || '').toLowerCase().includes(q) ||
       (r.video_id || '').toLowerCase().includes(q) ||
       (r.source_url || '').toLowerCase().includes(q) ||
       (r.verdict || '').toLowerCase().includes(q)
@@ -151,7 +152,7 @@ export const AuditDrawer: React.FC<AuditDrawerProps> = ({
               ref={searchRef}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by ID, URL or Verdict..."
+              placeholder="Search by name, ID, URL or Verdict..."
               className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[var(--bg-surface)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
             />
           </div>
@@ -192,13 +193,16 @@ export const AuditDrawer: React.FC<AuditDrawerProps> = ({
                   <div className="overflow-hidden space-y-1 flex-1 min-w-0">
                     <div className="flex items-center gap-2">
                       <PlatformBadge urlOrPath={item.source_url} platform={item.platform} size="sm" />
-                      <span className="font-mono text-[10px] text-[var(--text-muted)] truncate">
-                        {item.video_id}
+                      <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                        {item.title || item.video_id}
                       </span>
                     </div>
-                    <p className="text-xs text-[var(--text-secondary)] truncate">
+                    <p className="text-[11px] text-[var(--text-secondary)] truncate">
                       {item.source_url}
                     </p>
+                    <span className="font-mono text-[10px] text-[var(--text-muted)] truncate block">
+                      {item.video_id}
+                    </span>
                   </div>
 
                   <div className="text-right shrink-0 flex items-center gap-2">

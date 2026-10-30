@@ -76,6 +76,15 @@ class LLMTestRequest(BaseModel):
     api_key: Optional[str] = None
 
 
+ASR_MODELS = ["tiny", "base", "small", "medium"]
+
+
+class MediaSettingsRequest(BaseModel):
+    speech_enabled: bool = True
+    asr_model: str = "base"
+    frame_sample_count: int = 30
+
+
 class OllamaPullRequest(BaseModel):
     model: str
     base_url: Optional[str] = None
@@ -210,15 +219,22 @@ def list_reports(response: Response):
         try:
             with open(json_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
-            summaries.append({
-                "video_id": data.get("video_id"),
-                "source_url": data.get("source_url"),
-                "platform": data.get("platform", "unknown"),
-                "credibility_score": data.get("credibility_score"),
-                "verdict": data.get("verdict"),
-                "confidence_level": data.get("confidence_level"),
-                "generated_at": data.get("generated_at"),
-            })
+            title = (data.get("content") or {}).get("title")
+            if not title:
+                title = _read_lake_metadata(data.get("video_id") or "").get("title")
+
+            summaries.append(
+                {
+                    "video_id": data.get("video_id"),
+                    "title": title,
+                    "source_url": data.get("source_url"),
+                    "platform": data.get("platform", "unknown"),
+                    "credibility_score": data.get("credibility_score"),
+                    "verdict": data.get("verdict"),
+                    "confidence_level": data.get("confidence_level"),
+                    "generated_at": data.get("generated_at"),
+                }
+            )
         except Exception as e:
             logger.warning(f"Failed to parse report {json_file.name}: {e}")
 
@@ -461,6 +477,37 @@ def get_report_markdown(video_id: str):
 
     with open(md_path, "r", encoding="utf-8") as f:
         return f.read()
+
+
+@app.get("/api/v1/settings/media")
+def get_media_settings():
+    """Returns how much of a video's speech and frames a scan analyses."""
+    return {
+        "speech_enabled": bool(settings.asr_enabled),
+        "asr_model": settings.asr_model,
+        "available_asr_models": ASR_MODELS,
+        "frame_sample_count": int(settings.frame_sample_count),
+    }
+
+
+@app.post("/api/v1/settings/media")
+def update_media_settings(req: MediaSettingsRequest):
+    """Applies media analysis depth for subsequent scans in this backend process."""
+    if req.asr_model not in ASR_MODELS:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Unsupported ASR model '{req.asr_model}'.",
+        )
+    if not 6 <= req.frame_sample_count <= 120:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="frame_sample_count must be between 6 and 120.",
+        )
+
+    settings.asr_enabled = req.speech_enabled
+    settings.asr_model = req.asr_model
+    settings.frame_sample_count = req.frame_sample_count
+    return get_media_settings()
 
 
 @app.get("/api/v1/settings/llm")

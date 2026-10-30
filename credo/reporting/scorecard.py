@@ -91,7 +91,7 @@ class ReportGenerator:
         segments = list(features.transcript_segments) if features else []
         full_text = (features.full_transcript_text if features else "") or ""
         transcript = TranscriptPayload(
-            source="vtt" if (ingestion.raw_metadata or {}).get("subtitles") else "asr",
+            source=features.transcript_source if features else "asr",
             segments=segments,
             full_text=full_text,
             word_count=len(full_text.split()),

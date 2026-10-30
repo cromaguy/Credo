@@ -18,6 +18,11 @@ class Settings(BaseSettings):
     weights_dir: str = "./configs/weights"
     reports_dir: str = "./reports"
 
+    asr_enabled: bool = True
+    asr_model: str = "base"
+    asr_compute_type: str = "int8"
+    frame_sample_count: int = 30
+
     llm_provider: str = "ollama"
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "llama3"

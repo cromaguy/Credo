@@ -1,13 +1,16 @@
-"""Real transcription engine supporting Whisper, WhisperX, VTT subtitles, and metadata parsing."""
+"""Real transcription engine supporting faster-whisper, Whisper, VTT subtitles, and metadata parsing."""
 
 import logging
 import re
 from pathlib import Path
-from typing import List, Tuple
+from typing import Any, List, Tuple
 
+from credo.config import settings
 from credo.schemas import TranscriptSegment, TranscriptWord
 
 logger = logging.getLogger(__name__)
+
+_MODEL_CACHE: dict[tuple[str, str, str], Any] = {}
 
 
 def parse_vtt_subtitles(vtt_path: Path) -> List[TranscriptSegment]:
@@ -108,25 +111,95 @@ def synthesize_transcript(
     return segments, full_text
 
 
+def _load_faster_whisper(model_size: str, compute_type: str, device: str) -> Any:
+    """Loads one CTranslate2 model per process and reuses it across scans."""
+    key = (model_size, compute_type, device)
+    if key not in _MODEL_CACHE:
+        from faster_whisper import WhisperModel
+
+        logger.info(f"Loading faster-whisper model '{model_size}' ({compute_type} on {device})...")
+        _MODEL_CACHE[key] = WhisperModel(model_size, device=device, compute_type=compute_type)
+    return _MODEL_CACHE[key]
+
+
+def transcribe_with_faster_whisper(
+    wav_path: str, model_size: str = "base", compute_type: str = "int8", device: str = "cpu"
+) -> List[TranscriptSegment]:
+    """Transcribes 16kHz speech with a local faster-whisper model, including word timings."""
+    import numpy as np
+    import scipy.io.wavfile as wavfile
+
+    sample_rate, audio = wavfile.read(str(wav_path))
+    if audio.ndim > 1:
+        audio = audio.mean(axis=1)
+    audio = audio.astype(np.float32) / 32768.0
+
+    model = _load_faster_whisper(model_size, compute_type, device)
+    segment_iter, _info = model.transcribe(
+        audio, beam_size=1, vad_filter=True, word_timestamps=True
+    )
+
+    segments: List[TranscriptSegment] = []
+    for segment in segment_iter:
+        text = segment.text.strip()
+        if not text:
+            continue
+        words = [
+            TranscriptWord(
+                word=word.word.strip(),
+                start_ms=int(word.start * 1000),
+                end_ms=int(word.end * 1000),
+                score=round(float(word.probability), 3),
+            )
+            for word in (segment.words or [])
+            if word.word.strip()
+        ]
+        segments.append(
+            TranscriptSegment(
+                text=text,
+                start_ms=int(segment.start * 1000),
+                end_ms=int(segment.end * 1000),
+                words=words,
+            )
+        )
+
+    return segments
+
+
 def extract_transcript(
     wav_path: str, video_dir: Path, title: str = "", description: str = "", duration_s: float = 30.0
-) -> Tuple[List[TranscriptSegment], str]:
+) -> Tuple[List[TranscriptSegment], str, str]:
     """
-    Extracts real speech transcripts using Whisper/WhisperX, local VTT subtitles,
-    or segmented metadata statements.
+    Extracts speech transcripts from local VTT subtitles, a local faster-whisper model,
+    or metadata statements, returning the segments, full text and the source used.
     """
     vtt_files = list(video_dir.glob("*.vtt"))
     if vtt_files:
         segments = parse_vtt_subtitles(vtt_files[0])
         if segments:
             full_text = " ".join(s.text for s in segments)
-            return segments, full_text
+            return segments, full_text, "vtt"
+
+    if not settings.asr_enabled:
+        segments, full_text = synthesize_transcript(title, description, duration_s)
+        return segments, full_text, "metadata"
+
+    try:
+        logger.info(f"Running local ASR on {wav_path} ({settings.asr_model})...")
+        segments = transcribe_with_faster_whisper(
+            wav_path, model_size=settings.asr_model, compute_type=settings.asr_compute_type
+        )
+        if segments:
+            full_text = " ".join(s.text for s in segments)
+            return segments, full_text, "asr"
+        logger.warning(f"No speech detected by local ASR in {wav_path}.")
+    except Exception as e:
+        logger.warning(f"faster-whisper ASR unavailable ({e}). Trying openai-whisper.")
 
     try:
         import whisper
 
-        logger.info(f"Running Whisper speech recognition on {wav_path}...")
-        model = whisper.load_model("tiny")
+        model = whisper.load_model(settings.asr_model)
         result = model.transcribe(wav_path)
         segments = []
         for s in result.get("segments", []):
@@ -139,8 +212,9 @@ def extract_transcript(
             )
         if segments:
             full_text = " ".join(s.text for s in segments)
-            return segments, full_text
+            return segments, full_text, "asr"
     except Exception as e:
-        logger.debug(f"Whisper ASR not initialized ({e}). Using metadata claim extractor.")
+        logger.warning(f"openai-whisper ASR unavailable ({e}). Using metadata statements.")
 
-    return synthesize_transcript(title, description, duration_s)
+    segments, full_text = synthesize_transcript(title, description, duration_s)
+    return segments, full_text, "metadata"
