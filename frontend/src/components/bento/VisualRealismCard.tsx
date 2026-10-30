@@ -1,5 +1,5 @@
 import React from 'react';
-import { MoreHorizontal, ArrowUp, ArrowDown, Activity } from 'lucide-react';
+import { Eye, ArrowUp, ArrowDown, Activity } from 'lucide-react';
 import type { TrustScoreCard } from '../../types/credo';
 
 interface VisualRealismCardProps {
@@ -31,21 +31,20 @@ export const VisualRealismCard: React.FC<VisualRealismCardProps> = ({
   const orangePath = `M 0 ${orangeY1} Q 50 ${orangeY2}, 140 ${orangeY1} T 230 ${orangeY3} T 300 ${orangeY1}`;
 
   return (
-    <div className="bento-card p-6 sm:p-7 flex flex-col justify-between select-none">
-      <div className="flex items-center justify-between mb-4">
-        <span className="text-[11px] font-bold tracking-wider uppercase text-[var(--text-muted)] font-mono">
-          {developerMode ? 'GAN & ELA SPECTRUM' : 'VISUAL REALISM'}
+    <div className="flex flex-col justify-between flex-1 select-none">
+      <div className="flex items-center justify-between gap-3 mb-6">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <Eye className="w-4 h-4 text-[var(--accent-lime)] shrink-0" />
+          <h3 className="text-base font-bold font-display tracking-tight text-[var(--text-primary)] truncate">
+            {developerMode ? 'GAN & ELA Spectrum' : 'Visual Realism'}
+          </h3>
+        </div>
+        <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] shrink-0">
+          {developerMode ? 'SPECTRAL' : 'VISUAL'}
         </span>
-        <button
-          className="text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
-          title="More details"
-          aria-label="Options"
-        >
-          <MoreHorizontal className="w-4 h-4" />
-        </button>
       </div>
 
-      <div className="grid grid-cols-2 gap-4 my-3">
+      <div className="grid grid-cols-2 gap-5">
         <div>
           <div className="flex items-center gap-1.5 text-xs text-[var(--accent-lime)] font-semibold mb-1">
             <ArrowUp className="w-3.5 h-3.5 fill-current" />
@@ -71,7 +70,7 @@ export const VisualRealismCard: React.FC<VisualRealismCardProps> = ({
         </div>
       </div>
 
-      <div className="relative h-28 w-full mt-3">
+      <div className="relative h-28 w-full mt-6">
         <svg
           viewBox="0 0 300 100"
           preserveAspectRatio="none"

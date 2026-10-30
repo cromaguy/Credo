@@ -1,5 +1,6 @@
 """Level 1: Preprocessing & Feature Engineering Pipeline."""
 
+import json
 import logging
 
 from credo.ingestion.content_lake import ContentLake
@@ -60,6 +61,21 @@ class PreprocessingPipeline:
             description=ingestion.description or "",
             duration_s=ingestion.duration_seconds or 30.0,
         )
+
+        try:
+            (video_dir / "transcript.json").write_text(
+                json.dumps(
+                    {
+                        "source": "vtt" if list(video_dir.glob("*.vtt")) else "asr",
+                        "full_text": full_text,
+                        "segments": [segment.model_dump() for segment in transcript_segments],
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+        except Exception as e:
+            logger.warning(f"Could not persist transcript for {ingestion.video_id}: {e}")
 
         return PreprocessedFeatures(
             video_id=ingestion.video_id,

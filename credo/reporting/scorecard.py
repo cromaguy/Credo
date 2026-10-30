@@ -6,10 +6,13 @@ from pathlib import Path
 
 from credo.config import settings
 from credo.schemas import (
+    ContentMetadata,
     CredibilityVerdict,
     DetectorResults,
     EvidenceItem,
     IngestionResult,
+    PreprocessedFeatures,
+    TranscriptPayload,
     TrustScoreCard,
 )
 
@@ -80,9 +83,28 @@ class ReportGenerator:
         verdict: CredibilityVerdict,
         confidence_level: float,
         shap_attributions: dict[str, float],
+        features: PreprocessedFeatures | None = None,
     ) -> TrustScoreCard:
         """Assembles the TrustScoreCard data object."""
         evidence_trail = self.build_evidence_trail(results)
+
+        segments = list(features.transcript_segments) if features else []
+        full_text = (features.full_transcript_text if features else "") or ""
+        transcript = TranscriptPayload(
+            source="vtt" if (ingestion.raw_metadata or {}).get("subtitles") else "asr",
+            segments=segments,
+            full_text=full_text,
+            word_count=len(full_text.split()),
+        )
+        content = ContentMetadata(
+            title=ingestion.title,
+            uploader=ingestion.uploader,
+            description=ingestion.description,
+            duration_seconds=ingestion.duration_seconds,
+            resolution=ingestion.resolution,
+            fps=ingestion.fps,
+            platform=ingestion.platform,
+        )
 
         return TrustScoreCard(
             video_id=ingestion.video_id,
@@ -99,6 +121,8 @@ class ReportGenerator:
             },
             evidence_trail=evidence_trail,
             platform=ingestion.platform,
+            content=content,
+            transcript=transcript,
             generated_at=datetime.now(timezone.utc).isoformat(),
         )
 

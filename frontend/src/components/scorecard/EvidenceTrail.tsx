@@ -14,9 +14,9 @@ export const EvidenceTrail: React.FC<EvidenceTrailProps> = ({ evidence }) => {
       case 'audio':
         return <Volume2 className="w-4 h-4 text-[var(--accent-lime)]" />;
       case 'temporal_splice':
-        return <Scissors className="w-4 h-4 text-amber-500" />;
+        return <Scissors className="w-4 h-4 text-[var(--accent-danger)]" />;
       case 'text_claim':
-        return <MessageSquare className="w-4 h-4 text-indigo-400" />;
+        return <MessageSquare className="w-4 h-4 text-[var(--text-secondary)]" />;
       default:
         return <ShieldAlert className="w-4 h-4 text-[var(--accent-orange)]" />;
     }
@@ -29,23 +29,25 @@ export const EvidenceTrail: React.FC<EvidenceTrailProps> = ({ evidence }) => {
       case 'audio':
         return 'bg-[var(--accent-lime-bg)] text-[var(--accent-lime)]';
       case 'temporal_splice':
-        return 'bg-[var(--bg-pill)] text-[var(--text-primary)]';
+        return 'bg-[var(--accent-danger-bg)] text-[var(--accent-danger)]';
       case 'text_claim':
-        return 'bg-[var(--bg-pill)] text-[var(--text-primary)]';
+        return 'bg-[var(--bg-pill)] text-[var(--text-secondary)]';
       default:
         return 'bg-[var(--bg-pill)] text-[var(--text-muted)]';
     }
   };
 
   return (
-    <div className="bento-card p-6 space-y-4 select-none">
-      <div className="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)]">
-        <h3 className="text-sm font-semibold text-[var(--text-primary)] tracking-tight flex items-center gap-2">
-          <ShieldAlert className="w-4 h-4 text-[var(--accent-lime)]" />
-          Itemized Forensic Evidence Trail
-        </h3>
-        <span className="text-xs text-[var(--text-muted)] font-mono">
-          {evidence.length} {evidence.length === 1 ? 'anomaly' : 'anomalies'} identified
+    <div className="flex flex-col flex-1 select-none">
+      <div className="flex items-center justify-between gap-3 mb-6">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <ShieldAlert className="w-4 h-4 text-[var(--accent-lime)] shrink-0" />
+          <h3 className="text-base font-bold font-display tracking-tight text-[var(--text-primary)] truncate">
+            Forensic Evidence Trail
+          </h3>
+        </div>
+        <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] shrink-0">
+          {evidence.length} {evidence.length === 1 ? 'ANOMALY' : 'ANOMALIES'}
         </span>
       </div>
 
@@ -58,7 +60,7 @@ export const EvidenceTrail: React.FC<EvidenceTrailProps> = ({ evidence }) => {
           </p>
         </div>
       ) : (
-        <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
+        <div className="space-y-3.5 max-h-72 overflow-y-auto pr-1">
           {evidence.map((item, idx) => (
             <div
               key={idx}

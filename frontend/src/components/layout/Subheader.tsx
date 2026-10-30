@@ -3,6 +3,7 @@ import { ChevronDown, RefreshCw } from 'lucide-react';
 
 interface SubheaderProps {
   title?: string;
+  devTitle?: string;
   onRefresh?: () => void;
   developerMode: boolean;
   platformFilter: string;
@@ -12,7 +13,8 @@ interface SubheaderProps {
 }
 
 export const Subheader: React.FC<SubheaderProps> = ({
-  title = 'CHECK BOX',
+  title = 'VERIFICATION',
+  devTitle = 'FORENSIC AUDIT',
   onRefresh,
   developerMode,
   platformFilter,
@@ -43,7 +45,7 @@ export const Subheader: React.FC<SubheaderProps> = ({
     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 py-2 select-none">
       <div>
         <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight font-display uppercase text-[var(--text-primary)]">
-          {developerMode ? 'FORENSIC AUDIT BOX' : title}
+          {developerMode ? devTitle : title}
         </h1>
       </div>
 
@@ -62,7 +64,7 @@ export const Subheader: React.FC<SubheaderProps> = ({
           </button>
 
           {showDateMenu && (
-            <div className="absolute right-0 mt-2 w-36 py-1.5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-xl z-40">
+            <div className="absolute right-0 mt-2 w-36 p-1.5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-xl z-40 animate-menu-in">
               {dates.map((d) => (
                 <button
                   key={d.id}
@@ -70,7 +72,7 @@ export const Subheader: React.FC<SubheaderProps> = ({
                     onSelectDateRange(d.id);
                     setShowDateMenu(false);
                   }}
-                  className={`w-full px-3.5 py-2 text-left text-xs transition-colors flex items-center justify-between rounded-xl ${
+                  className={`w-full px-3 py-2 text-left text-xs transition-colors flex items-center justify-between rounded-xl ${
                     dateRange === d.id
                       ? 'bg-accent-active font-bold'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill-hover)]'
@@ -97,7 +99,7 @@ export const Subheader: React.FC<SubheaderProps> = ({
           </button>
 
           {showPlatformMenu && (
-            <div className="absolute right-0 mt-2 w-44 py-1.5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-xl z-40">
+            <div className="absolute right-0 mt-2 w-44 p-1.5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-xl z-40 animate-menu-in">
               {platforms.map((p) => (
                 <button
                   key={p.id}
@@ -105,7 +107,7 @@ export const Subheader: React.FC<SubheaderProps> = ({
                     onSelectPlatformFilter(p.id);
                     setShowPlatformMenu(false);
                   }}
-                  className={`w-full px-3.5 py-2 text-left text-xs transition-colors flex items-center justify-between rounded-xl ${
+                  className={`w-full px-3 py-2 text-left text-xs transition-colors flex items-center justify-between rounded-xl ${
                     platformFilter === p.id
                       ? 'bg-accent-active font-bold'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill-hover)]'

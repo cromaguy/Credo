@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Eye,
   Volume2,
@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Sparkles,
   ZoomIn,
+  Fingerprint,
 } from 'lucide-react';
 import type { TrustScoreCard } from '../../types/credo';
 
@@ -17,9 +18,31 @@ interface ForensicInspectorsProps {
 export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecard }) => {
   const [activeTab, setActiveTab] = useState<'visual' | 'audio' | 'splice' | 'claim'>('visual');
   const [selectedFrame, setSelectedFrame] = useState<string | null>(null);
+  const [frames, setFrames] = useState<string[]>([]);
 
   const { detector_breakdown, video_id } = scorecard;
   const { visual_detector, audio_detector, splice_detector, claim_verifier } = detector_breakdown;
+
+  useEffect(() => {
+    let cancelled = false;
+    setFrames([]);
+
+    (async () => {
+      try {
+        const resp = await fetch(`/api/v1/reports/${video_id}/frames?_t=${Date.now()}`, {
+          cache: 'no-store',
+        });
+        const data = await resp.json();
+        if (!cancelled) setFrames(Array.isArray(data?.frames) ? data.frames : []);
+      } catch {
+        if (!cancelled) setFrames([]);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [video_id]);
 
   const tabs = [
     {
@@ -53,8 +76,20 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
   ];
 
   return (
-    <div className="bento-card overflow-hidden shadow-sm select-none">
-      <div className="flex border-b border-[var(--border-subtle)] bg-[var(--bg-app)] overflow-x-auto">
+    <div className="flex flex-col select-none">
+      <div className="flex items-center justify-between gap-3 mb-6">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <Fingerprint className="w-4 h-4 text-[var(--accent-lime)] shrink-0" />
+          <h3 className="text-base font-bold font-display tracking-tight text-[var(--text-primary)] truncate">
+            Modality Inspectors
+          </h3>
+        </div>
+        <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] shrink-0">
+          DEEP DIVE
+        </span>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 mb-6 overflow-x-auto">
         {tabs.map((t) => {
           const isActive = activeTab === t.id;
           const IconComp = t.icon;
@@ -62,19 +97,25 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
             <button
               key={t.id}
               onClick={() => setActiveTab(t.id as any)}
-              className={`flex items-center gap-2 px-5 py-4 text-xs font-semibold whitespace-nowrap transition-all border-b-2 cursor-pointer ${
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
                 isActive
-                  ? 'border-[var(--accent-lime)] text-[var(--text-primary)] bg-[var(--bg-card)]'
-                  : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-card-hover)]'
+                  ? 'bg-accent-active font-bold'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill)]'
               }`}
             >
-              <IconComp className={`w-4 h-4 ${isActive ? 'text-[var(--accent-lime)]' : 'text-[var(--text-muted)]'}`} />
+              <IconComp
+                className={`w-4 h-4 ${isActive ? 'text-on-accent' : 'text-[var(--text-muted)]'}`}
+              />
               <span>{t.label}</span>
               <span
                 className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
-                  t.isAlert
-                    ? 'bg-[var(--accent-orange-bg)] text-[var(--accent-orange)]'
-                    : 'bg-[var(--bg-pill)] text-[var(--text-secondary)]'
+                  isActive
+                    ? t.isAlert
+                      ? 'bg-[var(--bg-surface)] text-[var(--accent-orange)]'
+                      : 'bg-[var(--bg-surface)] text-[var(--text-primary)]'
+                    : t.isAlert
+                      ? 'bg-[var(--accent-orange-bg)] text-[var(--accent-orange)]'
+                      : 'bg-[var(--bg-pill)] text-[var(--text-secondary)]'
                 }`}
               >
                 {t.badge}
@@ -84,11 +125,11 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
         })}
       </div>
 
-      <div className="p-6">
+      <div className="flex-1">
         {activeTab === 'visual' && (
           <div className="space-y-6 animate-fade-in">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="p-4 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)]">
+              <div className="p-4 rounded-xl bg-[var(--bg-pill)] border border-[var(--border-subtle)]">
                 <span className="text-[11px] text-[var(--text-muted)] uppercase tracking-wider font-semibold">
                   Detected Forgery Type
                 </span>
@@ -98,7 +139,7 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
                 <span className="text-xs text-[var(--text-muted)]">Radial FFT 2D deconvolution grid</span>
               </div>
 
-              <div className="p-4 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)]">
+              <div className="p-4 rounded-xl bg-[var(--bg-pill)] border border-[var(--border-subtle)]">
                 <span className="text-[11px] text-[var(--text-muted)] uppercase tracking-wider font-semibold">
                   Synthesis Probability
                 </span>
@@ -112,7 +153,7 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
                 <span className="text-xs text-[var(--text-muted)]">Error Level Analysis (ELA q=90)</span>
               </div>
 
-              <div className="p-4 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)]">
+              <div className="p-4 rounded-xl bg-[var(--bg-pill)] border border-[var(--border-subtle)]">
                 <span className="text-[11px] text-[var(--text-muted)] uppercase tracking-wider font-semibold">
                   Compression Differential
                 </span>
@@ -126,22 +167,28 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-semibold text-[var(--text-primary)] uppercase tracking-wider">
-                  Analyzed Keyframes ({visual_detector.suspicious_frame_indices.length} flagged)
+                  Analyzed Keyframes ({frames.length} extracted ·{' '}
+                  {visual_detector.suspicious_frame_indices.length} flagged)
                 </h4>
-                <span className="text-xs text-[var(--text-muted)] font-mono">Real-ESRGAN Enhanced</span>
+                <span className="text-xs text-[var(--text-muted)] font-mono">Content Lake Frames</span>
               </div>
 
+              {frames.length === 0 ? (
+                <div className="p-5 rounded-xl bg-[var(--bg-pill)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)] leading-relaxed">
+                  No keyframes are cached for this audit, so there is nothing to inspect. Re-run the
+                  verification to extract frames again.
+                </div>
+              ) : (
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                {[0, 1, 2, 3, 4].map((idx) => {
-                  const frameName = `enhanced_frame_${idx.toString().padStart(3, '0')}.png`;
+                {frames.slice(0, 10).map((frameName, idx) => {
                   const frameUrl = `/lake/${video_id}/frames/${frameName}`;
                   const isFlagged = visual_detector.suspicious_frame_indices.includes(idx);
 
                   return (
                     <div
-                      key={idx}
+                      key={frameName}
                       onClick={() => setSelectedFrame(frameUrl)}
-                      className="group relative rounded-xl overflow-hidden bg-[var(--bg-app)] border border-[var(--border-subtle)] hover:border-[var(--accent-lime)] transition-all cursor-pointer aspect-video flex items-center justify-center"
+                      className="group relative rounded-xl overflow-hidden bg-[var(--bg-pill)] border border-[var(--border-subtle)] hover:border-[var(--accent-lime)] transition-all cursor-pointer aspect-video flex items-center justify-center"
                     >
                       <img
                         src={frameUrl}
@@ -155,7 +202,7 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
                         #{idx}
                       </div>
                       {isFlagged && (
-                        <div className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-rose-500/80 text-[10px] font-bold text-white uppercase tracking-wider">
+                        <div className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-[var(--accent-danger)] text-[10px] font-bold text-white uppercase tracking-wider">
                           Flagged
                         </div>
                       )}
@@ -166,6 +213,7 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
                   );
                 })}
               </div>
+              )}
             </div>
           </div>
         )}
@@ -173,7 +221,7 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
         {activeTab === 'audio' && (
           <div className="space-y-6 animate-fade-in">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="p-4 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)]">
+              <div className="p-4 rounded-xl bg-[var(--bg-pill)] border border-[var(--border-subtle)]">
                 <span className="text-[11px] text-[var(--text-muted)] uppercase tracking-wider font-semibold">
                   Voice Synthesis Status
                 </span>
@@ -187,7 +235,7 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
                 <span className="text-xs text-[var(--text-muted)]">Spectral Flux dynamic analysis</span>
               </div>
 
-              <div className="p-4 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)]">
+              <div className="p-4 rounded-xl bg-[var(--bg-pill)] border border-[var(--border-subtle)]">
                 <span className="text-[11px] text-[var(--text-muted)] uppercase tracking-wider font-semibold">
                   Identified Vocoder Type
                 </span>
@@ -197,7 +245,7 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
                 <span className="text-xs text-[var(--text-muted)]">Neural synthesis architecture</span>
               </div>
 
-              <div className="p-4 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)]">
+              <div className="p-4 rounded-xl bg-[var(--bg-pill)] border border-[var(--border-subtle)]">
                 <span className="text-[11px] text-[var(--text-muted)] uppercase tracking-wider font-semibold">
                   Spectral Anomaly Cutoff
                 </span>
@@ -218,7 +266,7 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
                 <span className="text-xs text-[var(--text-muted)] font-mono">16kHz Demucs Isolate</span>
               </div>
 
-              <div className="p-4 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)] space-y-4">
+              <div className="p-4 rounded-xl bg-[var(--bg-pill)] border border-[var(--border-subtle)] space-y-4">
                 <div className="relative rounded-lg overflow-hidden bg-[var(--bg-card)] border border-[var(--border-subtle)] flex items-center justify-center max-h-48">
                   <img
                     src={`/lake/${video_id}/audio/mel_spectrogram.png`}
@@ -248,7 +296,7 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
         {activeTab === 'splice' && (
           <div className="space-y-6 animate-fade-in">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="p-4 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)]">
+              <div className="p-4 rounded-xl bg-[var(--bg-pill)] border border-[var(--border-subtle)]">
                 <span className="text-[11px] text-[var(--text-muted)] uppercase tracking-wider font-semibold">
                   Splice Cuts Detected
                 </span>
@@ -262,7 +310,7 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
                 <span className="text-xs text-[var(--text-muted)]">SSIM frame-to-frame drop metric</span>
               </div>
 
-              <div className="p-4 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)]">
+              <div className="p-4 rounded-xl bg-[var(--bg-pill)] border border-[var(--border-subtle)]">
                 <span className="text-[11px] text-[var(--text-muted)] uppercase tracking-wider font-semibold">
                   A/V Synchronization Offset
                 </span>
@@ -272,7 +320,7 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
                 <span className="text-xs text-[var(--text-muted)]">Acoustic envelope to lip motion</span>
               </div>
 
-              <div className="p-4 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)]">
+              <div className="p-4 rounded-xl bg-[var(--bg-pill)] border border-[var(--border-subtle)]">
                 <span className="text-[11px] text-[var(--text-muted)] uppercase tracking-wider font-semibold">
                   Desynchronization Severity
                 </span>
@@ -295,7 +343,7 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
                 )}
               </div>
 
-              <div className="p-4 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)] flex justify-center">
+              <div className="p-4 rounded-xl bg-[var(--bg-pill)] border border-[var(--border-subtle)] flex justify-center">
                 <video
                   controls
                   className="rounded-lg max-h-72 w-auto border border-[var(--border-subtle)] shadow-lg"
@@ -309,17 +357,17 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
         {activeTab === 'claim' && (
           <div className="space-y-6 animate-fade-in">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="p-4 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)]">
+              <div className="p-4 rounded-xl bg-[var(--bg-pill)] border border-[var(--border-subtle)]">
                 <span className="text-[11px] text-[var(--text-muted)] uppercase tracking-wider font-semibold">
                   Claim Veracity Status
                 </span>
                 <p
                   className={`text-lg font-bold mt-1 font-mono ${
                     claim_verifier.veracity_label === 'Refuted'
-                      ? 'text-rose-400'
+                      ? 'text-[var(--accent-danger)]'
                       : claim_verifier.veracity_label === 'Supported'
-                      ? 'text-emerald-400'
-                      : 'text-amber-400'
+                      ? 'text-[var(--accent-lime)]'
+                      : 'text-[var(--accent-orange)]'
                   }`}
                 >
                   {claim_verifier.veracity_label}
@@ -327,7 +375,7 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
                 <span className="text-xs text-[var(--text-muted)]">Fact-checking registry cross-reference</span>
               </div>
 
-              <div className="p-4 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)]">
+              <div className="p-4 rounded-xl bg-[var(--bg-pill)] border border-[var(--border-subtle)]">
                 <span className="text-[11px] text-[var(--text-muted)] uppercase tracking-wider font-semibold">
                   Claim Verification Confidence
                 </span>
@@ -339,7 +387,7 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
             </div>
 
             {claim_verifier.reasoning_trace && (
-              <div className="p-4 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)] space-y-2">
+              <div className="p-4 rounded-xl bg-[var(--bg-pill)] border border-[var(--border-subtle)] space-y-2">
                 <span className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 text-[var(--accent-lime)]" />
                   Forensic Reasoning Trace
@@ -359,7 +407,7 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
                   {claim_verifier.retrieved_evidence.map((snippet, idx) => (
                     <div
                       key={idx}
-                      className="p-3.5 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] flex items-start gap-2"
+                      className="p-3.5 rounded-xl bg-[var(--bg-pill)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] flex items-start gap-2"
                     >
                       <CheckCircle2 className="w-4 h-4 text-[var(--accent-lime)] mt-0.5 shrink-0" />
                       <span>{snippet}</span>

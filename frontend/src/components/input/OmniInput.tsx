@@ -144,17 +144,25 @@ export const OmniInput: React.FC<OmniInputProps> = ({
         </form>
       </div>
 
-      <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 pt-1 text-[11px] font-mono text-[var(--text-muted)]">
-        <span className="font-semibold text-[var(--text-secondary)]">Supported Formats:</span>
-        <span>YouTube</span>
-        <span>•</span>
-        <span>Instagram Reels</span>
-        <span>•</span>
-        <span>TikTok</span>
-        <span>•</span>
-        <span>X (Twitter)</span>
-        <span>•</span>
-        <span>MP4 & WebM</span>
+      <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+        <span className="text-[11px] font-mono font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+          Supported
+        </span>
+        {[
+          { key: 'youtube', label: 'YouTube', sample: 'https://youtube.com/watch?v=0' },
+          { key: 'instagram', label: 'Instagram Reels', sample: 'https://instagram.com/reel/0' },
+          { key: 'tiktok', label: 'TikTok', sample: 'https://tiktok.com/@0/video/0' },
+          { key: 'x', label: 'X', sample: 'https://x.com/0/status/0' },
+          { key: 'local', label: 'MP4 & WebM', sample: 'clip.mp4' },
+        ].map((platform) => (
+          <span
+            key={platform.key}
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--bg-pill)] text-xs font-semibold text-[var(--text-secondary)]"
+          >
+            <PlatformBadge urlOrPath={platform.sample} size="sm" />
+            <span>{platform.label}</span>
+          </span>
+        ))}
       </div>
     </div>
   );

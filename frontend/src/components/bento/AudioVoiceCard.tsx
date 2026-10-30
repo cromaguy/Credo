@@ -1,5 +1,5 @@
 import React from 'react';
-import { MoreHorizontal, ArrowUp, ArrowDown, Activity } from 'lucide-react';
+import { Volume2, ArrowUp, ArrowDown, Activity } from 'lucide-react';
 import type { TrustScoreCard } from '../../types/credo';
 
 interface AudioVoiceCardProps {
@@ -59,21 +59,20 @@ export const AudioVoiceCard: React.FC<AudioVoiceCardProps> = ({
   }
 
   return (
-    <div className="bento-card p-6 sm:p-7 flex flex-col justify-between select-none">
-      <div className="flex items-center justify-between mb-4">
-        <span className="text-[11px] font-bold tracking-wider uppercase text-[var(--text-muted)] font-mono">
-          {developerMode ? 'VOCODER & STFT SPECTRUM' : 'VOICE & AUDIO'}
+    <div className="flex flex-col justify-between flex-1 select-none">
+      <div className="flex items-center justify-between gap-3 mb-6">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <Volume2 className="w-4 h-4 text-[var(--accent-lime)] shrink-0" />
+          <h3 className="text-base font-bold font-display tracking-tight text-[var(--text-primary)] truncate">
+            {developerMode ? 'Vocoder & STFT Spectrum' : 'Voice & Audio'}
+          </h3>
+        </div>
+        <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] shrink-0">
+          {developerMode ? 'SPECTRAL' : 'AUDIO'}
         </span>
-        <button
-          className="text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
-          title="More details"
-          aria-label="Options"
-        >
-          <MoreHorizontal className="w-4 h-4" />
-        </button>
       </div>
 
-      <div className="grid grid-cols-2 gap-4 my-3">
+      <div className="grid grid-cols-2 gap-5">
         <div>
           <div className="flex items-center gap-1.5 text-xs text-[var(--accent-lime)] font-semibold mb-1">
             <ArrowUp className="w-3.5 h-3.5 fill-current" />
@@ -99,7 +98,7 @@ export const AudioVoiceCard: React.FC<AudioVoiceCardProps> = ({
         </div>
       </div>
 
-      <div className="py-2 flex flex-col items-center justify-center">
+      <div className="flex flex-col items-center justify-center">
         <div className="grid grid-rows-7 gap-1.5 w-full">
           {dotMatrix.map((row, rIdx) => (
             <div key={rIdx} className="flex items-center justify-between gap-1 w-full">
@@ -126,7 +125,7 @@ export const AudioVoiceCard: React.FC<AudioVoiceCardProps> = ({
           ))}
         </div>
 
-        <div className="w-full flex items-center justify-between mt-3 pt-2.5 border-t border-[var(--border-subtle)] text-[10px] text-[var(--text-muted)] font-mono">
+        <div className="w-full flex items-center justify-between mt-4 text-[10px] text-[var(--text-muted)] font-mono">
           <span>{hasData ? `${cutoffKhz.toFixed(1)}kHz Spectral Envelope` : '16kHz Demucs Audio Isolate'}</span>
           <span className={`font-semibold flex items-center gap-1.5 ${hasData && isClone ? 'text-[var(--accent-orange)]' : 'text-[var(--accent-lime)]'}`}>
             <Activity className="w-3 h-3" />

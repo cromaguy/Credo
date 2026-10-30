@@ -138,6 +138,28 @@ class EvidenceItem(BaseModel):
     description: str
 
 
+class ContentMetadata(BaseModel):
+    """Source content details captured during ingestion."""
+
+    title: str | None = None
+    uploader: str | None = None
+    description: str | None = None
+    duration_seconds: float = 0.0
+    resolution: str | None = None
+    fps: float = 30.0
+    platform: PlatformSource = PlatformSource.UNKNOWN
+
+
+class TranscriptPayload(BaseModel):
+    """Speech transcript produced for the audited video."""
+
+    language: str | None = None
+    source: str = "asr"
+    segments: list[TranscriptSegment] = Field(default_factory=list)
+    full_text: str = ""
+    word_count: int = 0
+
+
 class TrustScoreCard(BaseModel):
     """Level 3: Final Synthesis & Interpretation Report."""
 
@@ -153,3 +175,5 @@ class TrustScoreCard(BaseModel):
     evidence_trail: list[EvidenceItem] = Field(default_factory=list)
     platform: PlatformSource = PlatformSource.UNKNOWN
     generated_at: str
+    content: ContentMetadata | None = None
+    transcript: TranscriptPayload | None = None

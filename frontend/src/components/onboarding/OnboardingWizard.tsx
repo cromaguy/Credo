@@ -115,7 +115,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     return (
       <div className="fixed inset-0 z-[60] flex flex-col items-center justify-center bg-[var(--bg-app)] px-6 text-center">
         <div className="animate-fade-up flex flex-col items-center">
-          <CredoLogo size="lg" />
+          <CredoLogo size="xl" />
           <p className="mt-6 max-w-xl text-sm sm:text-base text-[var(--text-secondary)] leading-relaxed">
             Credo verifies the credibility of viral videos with four forensic detectors, and checks
             what a video claims using a language model that runs on your own machine.

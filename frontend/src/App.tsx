@@ -1,10 +1,11 @@
-import { useState, useEffect, useRef } from 'react';
-import { AlertCircle, Fingerprint } from 'lucide-react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { AlertCircle } from 'lucide-react';
 import { DockNav, type NavView } from './components/layout/DockNav';
 import { TopBar, type ActiveTab } from './components/layout/TopBar';
 import { Subheader } from './components/layout/Subheader';
 import { OmniInput } from './components/input/OmniInput';
 import { PipelineTracker } from './components/pipeline/PipelineTracker';
+import { ScanDock } from './components/pipeline/ScanDock';
 import { ScorecardHero } from './components/scorecard/ScorecardHero';
 import { VisualRealismCard } from './components/bento/VisualRealismCard';
 import { AudioVoiceCard } from './components/bento/AudioVoiceCard';
@@ -12,6 +13,7 @@ import { CapsuleEqualizerCard } from './components/bento/CapsuleEqualizerCard';
 import { AuditTimelineCard } from './components/bento/AuditTimelineCard';
 import { ShapWaterfall } from './components/scorecard/ShapWaterfall';
 import { EvidenceTrail } from './components/scorecard/EvidenceTrail';
+import { ContentTranscript } from './components/scorecard/ContentTranscript';
 import { ForensicInspectors } from './components/inspectors/ForensicInspectors';
 import { SettingsModal, type SettingsTab } from './components/settings/SettingsModal';
 import { OnboardingWizard } from './components/onboarding/OnboardingWizard';
@@ -28,6 +30,8 @@ import type { JobProgress, ReportSummary, TrustScoreCard } from './types/credo';
 /** Marks that first-run engine setup has been shown at least once. */
 const ONBOARDING_SEEN_KEY = 'credo_onboarding_complete_v1';
 
+const TAB_ORDER: ActiveTab[] = ['verify', 'monitoring', 'support'];
+
 export function App() {
   const { theme, setTheme, accent, setAccent } = useTheme();
   const { preferences, updatePreference, toggleDeveloperMode } = usePreferences();
@@ -35,6 +39,7 @@ export function App() {
 
   const [mode, setMode] = useState<'idle' | 'analyzing' | 'report'>('idle');
   const [activeTab, setActiveTab] = useState<ActiveTab>('verify');
+  const [tabDirection, setTabDirection] = useState<'forward' | 'back'>('forward');
   const [activeNavView, setActiveNavView] = useState<NavView>('dashboard');
   const [activeUrl, setActiveUrl] = useState('');
   const [platformFilter, setPlatformFilter] = useState('all');
@@ -53,16 +58,45 @@ export function App() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [searchToken, setSearchToken] = useState(0);
+  const [shellToken, setShellToken] = useState(0);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
   const [reports, setReports] = useState<ReportSummary[]>([]);
   // Guards the breakage probe so a dead engine opens setup at most once per session.
   const engineCheckedRef = useRef(false);
+  const streamRef = useRef<EventSource | null>(null);
+  const jobIdRef = useRef<string | null>(null);
 
   const handleReset = () => {
+    streamRef.current?.close();
+    streamRef.current = null;
+    jobIdRef.current = null;
     setMode('idle');
     setScorecard(null);
     setActiveUrl('');
     setErrorMsg(null);
+  };
+
+  const handleCancelScan = () => {
+    const jobId = jobIdRef.current;
+
+    streamRef.current?.close();
+    streamRef.current = null;
+    jobIdRef.current = null;
+
+    if (jobId) {
+      fetch(`/api/v1/jobs/${jobId}`, { method: 'DELETE' }).catch(() => {});
+    }
+
+    setMode('idle');
+    setScorecard(null);
+    setActiveUrl('');
+    setProgress({
+      level: 0,
+      stage: 'queued',
+      message: 'Initiating verification pipeline...',
+      percent: 5,
+    });
   };
 
   const handleSelectReport = async (videoId: string) => {
@@ -140,6 +174,7 @@ export function App() {
   const handleOnboardingComplete = () => {
     localStorage.setItem(ONBOARDING_SEEN_KEY, new Date().toISOString());
     setIsOnboardingOpen(false);
+    setShellToken((prev) => prev + 1);
   };
 
   const fetchReports = async (autoLoadLatest = false) => {
@@ -190,6 +225,26 @@ export function App() {
     }
   };
 
+  const selectTab = (next: ActiveTab) => {
+    if (next === activeTab) return;
+    const from = TAB_ORDER.indexOf(activeTab);
+    const to = TAB_ORDER.indexOf(next);
+    setTabDirection(to > from ? 'forward' : 'back');
+    setActiveTab(next);
+  };
+
+  const openSearch = useCallback(() => {
+    if (reports.length > 0) {
+      setIsHistoryOpen(true);
+      setSearchToken((prev) => prev + 1);
+      return;
+    }
+
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    const input = document.querySelector('input[type="text"]') as HTMLInputElement;
+    input?.focus();
+  }, [reports.length]);
+
   useEffect(() => {
     if (!preferences.shortcutsEnabled) return;
 
@@ -206,9 +261,7 @@ export function App() {
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        const input = document.querySelector('input[type="text"]') as HTMLInputElement;
-        input?.focus();
+        openSearch();
       } else if (e.key.toLowerCase() === 'd') {
         e.preventDefault();
         toggleDeveloperMode();
@@ -226,10 +279,14 @@ export function App() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [preferences.shortcutsEnabled, toggleDeveloperMode]);
+  }, [preferences.shortcutsEnabled, toggleDeveloperMode, openSearch]);
 
   const subscribeToJobStream = (jobId: string) => {
+    streamRef.current?.close();
+    jobIdRef.current = jobId;
+
     const eventSource = new EventSource(`/api/v1/jobs/${jobId}/stream`);
+    streamRef.current = eventSource;
 
     eventSource.addEventListener('status', (e: MessageEvent) => {
       try {
@@ -240,6 +297,8 @@ export function App() {
           setMode('report');
           fetchReports();
           eventSource.close();
+          streamRef.current = null;
+          jobIdRef.current = null;
         }
       } catch (err) {
         console.error('Error parsing SSE status:', err);
@@ -248,8 +307,7 @@ export function App() {
 
     eventSource.addEventListener('progress', (e: MessageEvent) => {
       try {
-        const data = JSON.parse(e.data);
-        setProgress(data);
+        setProgress(JSON.parse(e.data));
       } catch (err) {
         console.error('Error parsing SSE progress:', err);
       }
@@ -257,14 +315,22 @@ export function App() {
 
     eventSource.addEventListener('complete', (e: MessageEvent) => {
       try {
-        const data = JSON.parse(e.data);
-        setScorecard(data);
+        setScorecard(JSON.parse(e.data));
         setMode('report');
         fetchReports();
         eventSource.close();
+        streamRef.current = null;
+        jobIdRef.current = null;
       } catch (err) {
         console.error('Error parsing SSE complete payload:', err);
       }
+    });
+
+    eventSource.addEventListener('cancel', () => {
+      eventSource.close();
+      streamRef.current = null;
+      jobIdRef.current = null;
+      setMode('idle');
     });
 
     eventSource.addEventListener('error', (e: any) => {
@@ -272,14 +338,14 @@ export function App() {
         if (e.data) {
           const data = JSON.parse(e.data);
           setErrorMsg(data.message || 'Verification job failed.');
-        } else {
-          console.warn('SSE stream closed');
+          setMode('idle');
         }
       } catch (err) {
         console.warn('SSE parse error:', err);
       }
-      setMode('idle');
       eventSource.close();
+      streamRef.current = null;
+      jobIdRef.current = null;
     });
   };
 
@@ -367,14 +433,14 @@ export function App() {
       openSettings('general');
     } else if (view === 'history') {
       setIsHistoryOpen(true);
-    } else if (view === 'inspectors') {
-      setActiveNavView('inspectors');
-      if (mode !== 'report' && reports.length > 0) {
-        handleSelectReport(reports[0].video_id);
-      }
-    } else if (view === 'dashboard') {
-      setActiveNavView('dashboard');
     }
+  };
+
+  const handleNewScan = () => {
+    setActiveTab('verify');
+    setActiveNavView('dashboard');
+    setIsHistoryOpen(false);
+    handleReset();
   };
 
   return (
@@ -382,20 +448,20 @@ export function App() {
       <DockNav
         activeView={activeNavView}
         onSelectView={handleNavSelect}
+        onNewScan={handleNewScan}
         onOpenEngine={() => openSettings('engine')}
         historyCount={reports.length}
-        developerMode={preferences.developerMode}
         apiOnline={apiOnline}
       />
 
-      <div className="flex-1 flex flex-col min-w-0 min-h-screen pl-20 sm:pl-28">
+      <div
+        key={shellToken}
+        className="flex-1 flex flex-col min-w-0 min-h-screen pl-20 sm:pl-28 animate-view-in"
+      >
         <TopBar
           activeTab={activeTab}
-          onSelectTab={setActiveTab}
-          onOpenSearch={() => {
-            const input = document.querySelector('input[type="text"]') as HTMLInputElement;
-            input?.focus();
-          }}
+          onSelectTab={selectTab}
+          onOpenSearch={openSearch}
           developerMode={preferences.developerMode}
           onToggleDeveloperMode={toggleDeveloperMode}
           theme={theme}
@@ -406,7 +472,20 @@ export function App() {
 
         <main className="flex-1 px-6 sm:px-12 py-6 sm:py-8 max-w-[1500px] w-full mx-auto flex flex-col gap-8">
           <Subheader
-            title={activeTab === 'monitoring' ? 'TELEMETRY' : activeTab === 'support' ? 'METHODOLOGY' : 'CHECK BOX'}
+            title={
+              activeTab === 'monitoring'
+                ? 'SYSTEM HEALTH'
+                : activeTab === 'support'
+                  ? 'HOW CREDO WORKS'
+                  : 'VERIFICATION'
+            }
+            devTitle={
+              activeTab === 'monitoring'
+                ? 'ENGINE TELEMETRY'
+                : activeTab === 'support'
+                  ? 'METHODOLOGY & SIGNALS'
+                  : 'FORENSIC AUDIT'
+            }
             onRefresh={handleReset}
             developerMode={preferences.developerMode}
             platformFilter={platformFilter}
@@ -433,6 +512,12 @@ export function App() {
             </div>
           )}
 
+          <div
+            key={activeTab}
+            className={`flex-1 flex flex-col gap-8 ${
+              tabDirection === 'forward' ? 'animate-view-forward' : 'animate-view-back'
+            }`}
+          >
           {activeTab === 'monitoring' && (
             <MonitoringView onClearHistory={handleClearHistory} />
           )}
@@ -459,49 +544,9 @@ export function App() {
                 </div>
               )}
 
-              {activeNavView === 'inspectors' ? (
-                <div className="space-y-6 animate-fade-in">
-                  {scorecard ? (
-                    <>
-                      <ScorecardHero
-                        scorecard={scorecard}
-                        onReset={handleReset}
-                        developerMode={true}
-                      />
-
-                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                        <ShapWaterfall attributions={scorecard.shap_attributions} />
-                        <EvidenceTrail evidence={scorecard.evidence_trail} />
-                      </div>
-
-                      <ForensicInspectors scorecard={scorecard} />
-                    </>
-                  ) : (
-                    <div className="bento-card p-12 text-center space-y-4">
-                      <Fingerprint className="w-12 h-12 text-[var(--accent-lime)] mx-auto stroke-[1.5]" />
-                      <h3 className="text-lg font-bold font-display text-[var(--text-primary)]">
-                        Forensic Inspectors Suite
-                      </h3>
-                      <p className="text-xs text-[var(--text-muted)] max-w-md mx-auto">
-                        Inspect 2D Laplacian ELA, Mel-spectrogram frequency cutoffs, and SSIM temporal splice frames. Run a new verification from Dashboard or select a verified audit from history to begin.
-                      </p>
-                      {reports.length > 0 && (
-                        <div className="pt-2">
-                          <button
-                            onClick={() => handleSelectReport(reports[0].video_id)}
-                            className="px-5 py-2.5 rounded-full text-xs font-bold bg-accent-active cursor-pointer"
-                          >
-                            Inspect Latest Audit ({reports[0].video_id})
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <>
+              <>
                   {mode === 'idle' && (
-                    <div className="flex-1 flex items-center justify-center animate-fade-in">
+                    <div key={mode} className="flex-1 flex items-center justify-center animate-view-in">
                       <OmniInput
                         onAnalyzeUrl={handleAnalyzeUrl}
                         onUploadFile={handleUploadFile}
@@ -512,7 +557,7 @@ export function App() {
                   )}
 
                   {mode === 'analyzing' && (
-                    <div className="w-full my-auto animate-fade-in">
+                    <div key={mode} className="w-full my-auto animate-view-in">
                       <PipelineTracker
                         sourceUrl={activeUrl}
                         progress={progress}
@@ -522,32 +567,41 @@ export function App() {
                   )}
 
                   {mode === 'report' && scorecard && (
-                    <div className="space-y-6 animate-fade-in">
+                    <div key={mode} className="space-y-10 animate-view-in">
                       <ScorecardHero
                         scorecard={scorecard}
                         onReset={handleReset}
                         developerMode={preferences.developerMode}
                       />
 
-                      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
-                        <div className="lg:col-span-5 flex flex-col">
+                      <ContentTranscript
+                        scorecard={scorecard}
+                        developerMode={preferences.developerMode}
+                      />
+
+                      <div className="grid grid-cols-1 lg:grid-cols-12 gap-x-12 gap-y-14 items-stretch">
+                        <div className="lg:col-span-7 flex flex-col animate-card-in">
                           <AuditTimelineCard
                             scorecard={scorecard}
                             developerMode={preferences.developerMode}
                           />
                         </div>
 
-                        <div className="lg:col-span-7 space-y-5 sm:space-y-6 flex flex-col justify-between">
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 sm:gap-6">
-                            <VisualRealismCard
-                              scorecard={scorecard}
-                              developerMode={preferences.developerMode}
-                            />
-                            <AudioVoiceCard
-                              scorecard={scorecard}
-                              developerMode={preferences.developerMode}
-                            />
-                          </div>
+                        <div className="lg:col-span-5 flex flex-col animate-card-in stagger-1">
+                          <VisualRealismCard
+                            scorecard={scorecard}
+                            developerMode={preferences.developerMode}
+                          />
+                        </div>
+
+                        <div className="lg:col-span-5 flex flex-col animate-card-in stagger-2">
+                          <AudioVoiceCard
+                            scorecard={scorecard}
+                            developerMode={preferences.developerMode}
+                          />
+                        </div>
+
+                        <div className="lg:col-span-7 flex flex-col animate-card-in stagger-3">
                           <CapsuleEqualizerCard
                             scorecard={scorecard}
                             developerMode={preferences.developerMode}
@@ -556,27 +610,37 @@ export function App() {
                       </div>
 
                       {preferences.developerMode && (
-                        <div className="space-y-6 pt-6 border-t border-white/5 animate-fade-in">
-                          <div>
-                            <h3 className="text-base font-bold font-display text-[var(--text-primary)]">
-                              Deep Forensic Attribution & Inspectors
+                        <div className="space-y-10 pt-8 border-t border-[var(--border-subtle)] animate-fade-in">
+                          <div className="space-y-2">
+                            <span className="text-[11px] font-bold tracking-wider uppercase text-[var(--text-muted)] font-mono">
+                              Deep Forensic Attribution
+                            </span>
+                            <h3 className="text-lg font-bold font-display text-[var(--text-primary)]">
+                              Inspectors & Attribution
                             </h3>
                           </div>
 
-                          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                            <ShapWaterfall attributions={scorecard.shap_attributions} />
-                            <EvidenceTrail evidence={scorecard.evidence_trail} />
-                          </div>
+                          <div className="grid grid-cols-1 lg:grid-cols-12 gap-x-12 gap-y-14 items-stretch">
+                            <div className="lg:col-span-6 flex flex-col">
+                              <ShapWaterfall attributions={scorecard.shap_attributions} />
+                            </div>
 
-                          <ForensicInspectors scorecard={scorecard} />
+                            <div className="lg:col-span-6 flex flex-col">
+                              <EvidenceTrail evidence={scorecard.evidence_trail} />
+                            </div>
+
+                            <div className="lg:col-span-12 flex flex-col">
+                              <ForensicInspectors scorecard={scorecard} />
+                            </div>
+                          </div>
                         </div>
                       )}
                     </div>
                   )}
-                </>
-              )}
+              </>
             </>
           )}
+          </div>
         </main>
 
         <footer className="mt-auto py-6 px-6 sm:px-12 text-center text-xs text-[var(--text-muted)] flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-[var(--border-subtle)]">
@@ -587,6 +651,21 @@ export function App() {
           </div>
         </footer>
       </div>
+
+      {mode === 'analyzing' &&
+        (activeTab !== 'verify' || isSettingsOpen || isHistoryOpen || isOnboardingOpen) && (
+        <ScanDock
+          sourceUrl={activeUrl}
+          progress={progress}
+          developerMode={preferences.developerMode}
+          onRestore={() => {
+            setIsSettingsOpen(false);
+            setIsHistoryOpen(false);
+            setActiveTab('verify');
+          }}
+          onCancel={handleCancelScan}
+        />
+      )}
 
       <OnboardingWizard
         isOpen={isOnboardingOpen}
@@ -626,6 +705,7 @@ export function App() {
         onSelectReport={handleSelectReport}
         onDeleteReport={handleDeleteSingleReport}
         onClearHistory={handleClearHistory}
+        focusSearchToken={searchToken}
       />
     </div>
   );

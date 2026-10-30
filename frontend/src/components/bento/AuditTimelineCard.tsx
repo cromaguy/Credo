@@ -1,5 +1,5 @@
 import React from 'react';
-import { MoreHorizontal, Check, AlertTriangle, Clock } from 'lucide-react';
+import { Check, AlertTriangle, Clock } from 'lucide-react';
 import type { TrustScoreCard } from '../../types/credo';
 
 interface AuditTimelineCardProps {
@@ -116,18 +116,17 @@ export const AuditTimelineCard: React.FC<AuditTimelineCardProps> = ({
   }
 
   return (
-    <div className="bento-card p-6 sm:p-7 flex flex-col justify-between h-full select-none">
-      <div className="flex items-center justify-between mb-4">
-        <span className="text-[11px] font-bold tracking-wider uppercase text-[var(--text-muted)] font-mono">
-          {developerMode ? 'TEMPORAL SPLICE & A/V SYNC TIMELINE' : 'VERIFICATION TIMELINE'}
+    <div className="flex flex-col justify-between flex-1 select-none">
+      <div className="flex items-center justify-between gap-3 mb-6">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <Clock className="w-4 h-4 text-[var(--accent-lime)] shrink-0" />
+          <h3 className="text-base font-bold font-display tracking-tight text-[var(--text-primary)] truncate">
+            {developerMode ? 'Temporal Splice & A/V Sync' : 'Verification Timeline'}
+          </h3>
+        </div>
+        <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] shrink-0">
+          {developerMode ? 'TEMPORAL' : 'TIMELINE'}
         </span>
-        <button
-          className="text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
-          title="More details"
-          aria-label="Options"
-        >
-          <MoreHorizontal className="w-4 h-4" />
-        </button>
       </div>
 
       {!hasData ? (
@@ -151,7 +150,7 @@ export const AuditTimelineCard: React.FC<AuditTimelineCardProps> = ({
             ))}
           </div>
 
-          <div className="space-y-3.5 relative z-10 my-auto">
+          <div className="space-y-4 relative z-10 my-auto">
             {rows.map((row, idx) => {
               const isGreen = row.color === 'green';
               const isOrange = row.color === 'orange';
@@ -194,7 +193,7 @@ export const AuditTimelineCard: React.FC<AuditTimelineCardProps> = ({
             })}
           </div>
 
-          <div className="flex items-center justify-between pl-12 pr-1 pt-3 border-t border-[var(--border-subtle)] text-[10px] font-mono text-[var(--text-muted)]">
+          <div className="flex items-center justify-between pl-12 pr-1 pt-3 text-[10px] font-mono text-[var(--text-muted)]">
             <span>0s</span>
             <span>{Math.round(totalDuration * 0.16)}s</span>
             <span>{Math.round(totalDuration * 0.33)}s</span>
@@ -206,7 +205,7 @@ export const AuditTimelineCard: React.FC<AuditTimelineCardProps> = ({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]">
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-4 mt-6 text-xs text-[var(--text-secondary)]">
         <div className="flex items-center gap-5">
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent-lime)]" />

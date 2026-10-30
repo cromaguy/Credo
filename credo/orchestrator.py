@@ -98,6 +98,7 @@ class CredoPipeline:
             verdict=verdict,
             confidence_level=confidence,
             shap_attributions=shap_attributions,
+            features=features,
         )
 
         md_report_path = self.report_generator.export_report(card)

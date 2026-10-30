@@ -1,10 +1,10 @@
 """In-memory Job Manager for asynchronous video verification and SSE progress streaming."""
 
 import asyncio
-from datetime import datetime, timezone
 import logging
-from typing import Any, AsyncGenerator, Dict, List, Optional
 import uuid
+from datetime import datetime, timezone
+from typing import Any, AsyncGenerator, Dict, List, Optional
 
 from credo.detectors.llm_client import create_llm_client
 from credo.orchestrator import CredoPipeline
@@ -20,7 +20,8 @@ class VerificationJob:
         self.job_id = job_id
         self.source_url = source_url
         self.llm_config = llm_config or {}
-        self.status = "queued"  # queued, running, completed, failed
+        self.status = "queued"  # queued, running, completed, failed, cancelled
+        self.cancel_requested = False
         self.created_at = datetime.now(timezone.utc).isoformat()
         self.updated_at = self.created_at
         self.progress: Dict[str, Any] = {
@@ -94,6 +95,18 @@ class JobManager:
     def get_job(self, job_id: str) -> Optional[VerificationJob]:
         return self.jobs.get(job_id)
 
+    def cancel_job(self, job_id: str) -> bool:
+        """Flags an in-flight job as cancelled and notifies its subscribers."""
+        job = self.get_job(job_id)
+        if not job or job.status in ("completed", "failed", "cancelled"):
+            return False
+
+        job.cancel_requested = True
+        job.status = "cancelled"
+        job.progress = {**job.progress, "stage": "cancelled", "message": "Scan cancelled."}
+        job.broadcast("cancel", {"message": "Scan cancelled."})
+        return True
+
     def list_jobs(self) -> List[Dict[str, Any]]:
         return [job.to_dict() for job in sorted(self.jobs.values(), key=lambda j: j.created_at, reverse=True)]
 
@@ -131,6 +144,9 @@ class JobManager:
 
         try:
             scorecard = await asyncio.to_thread(_execute)
+            if job.cancel_requested:
+                job.status = "cancelled"
+                return
             job.scorecard = scorecard
             job.status = "completed"
             job.progress = {
@@ -180,7 +196,7 @@ class JobManager:
                 ev = msg.get("event", "message")
                 data_str = json.dumps(msg.get("data", {}))
                 yield f"event: {ev}\ndata: {data_str}\n\n"
-                if ev in ("complete", "error"):
+                if ev in ("complete", "error", "cancel"):
                     break
         finally:
             if queue in job.subscribers:

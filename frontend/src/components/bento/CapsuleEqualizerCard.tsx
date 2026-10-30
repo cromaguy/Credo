@@ -1,5 +1,5 @@
 import React from 'react';
-import { MoreHorizontal, Activity } from 'lucide-react';
+import { Activity } from 'lucide-react';
 import type { TrustScoreCard } from '../../types/credo';
 
 interface CapsuleEqualizerCardProps {
@@ -94,18 +94,17 @@ export const CapsuleEqualizerCard: React.FC<CapsuleEqualizerCardProps> = ({
   }
 
   return (
-    <div className="bento-card p-6 sm:p-7 flex flex-col justify-between select-none">
-      <div className="flex items-center justify-between mb-4">
-        <span className="text-[11px] font-bold tracking-wider uppercase text-[var(--text-muted)] font-mono">
-          {developerMode ? 'MODALITY SIGNAL FREQUENCIES' : 'FORENSIC SIGNALS'}
+    <div className="flex flex-col justify-between flex-1 select-none">
+      <div className="flex items-center justify-between gap-3 mb-6">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <Activity className="w-4 h-4 text-[var(--accent-lime)] shrink-0" />
+          <h3 className="text-base font-bold font-display tracking-tight text-[var(--text-primary)] truncate">
+            {developerMode ? 'Modality Signal Frequencies' : 'Forensic Signals'}
+          </h3>
+        </div>
+        <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] shrink-0">
+          {developerMode ? 'MODALITIES' : 'SIGNALS'}
         </span>
-        <button
-          className="text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
-          title="More details"
-          aria-label="Options"
-        >
-          <MoreHorizontal className="w-4 h-4" />
-        </button>
       </div>
 
       {!hasData ? (
@@ -119,7 +118,7 @@ export const CapsuleEqualizerCard: React.FC<CapsuleEqualizerCardProps> = ({
           </p>
         </div>
       ) : (
-        <div className="relative py-4 flex items-center justify-between gap-2 h-44 px-2">
+        <div className="relative flex items-center justify-between gap-2 h-44">
           {columns.map((col, idx) => {
             const getPillStyle = (item: { color: string; tall?: boolean }) => {
               const isGreen = item.color === 'green';
@@ -163,7 +162,7 @@ export const CapsuleEqualizerCard: React.FC<CapsuleEqualizerCardProps> = ({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-4 mt-2 border-t border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]">
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-4 mt-6 text-xs text-[var(--text-secondary)]">
         <div className="flex items-center gap-5">
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-[var(--bg-pill)]" />

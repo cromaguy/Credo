@@ -95,6 +95,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     latency?: number;
     suggest_offline?: boolean;
   }>({ status: null, message: '' });
+  const [savedNotice, setSavedNotice] = useState(false);
 
   useEffect(() => {
     setLocalConfig(config);
@@ -191,7 +192,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleSaveEngine = () => {
     onSaveConfig(localConfig);
+    setSavedNotice(true);
+    window.setTimeout(() => setSavedNotice(false), 2400);
   };
+
+  const activeEngineSummary =
+    config.provider === 'offline'
+      ? 'Offline heuristics'
+      : config.provider === 'ollama'
+        ? `Ollama · ${config.model || 'llama3:latest'}`
+        : `${config.provider} · ${config.model || 'default'}`;
 
   return (
     <div
@@ -303,7 +313,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       {[
                         { id: 'system' as ThemeMode, label: 'System Default', icon: Laptop },
                         { id: 'dark' as ThemeMode, label: 'Obsidian Dark', icon: Moon },
-                        { id: 'light' as ThemeMode, label: 'Sage Light', icon: Sun },
+                        { id: 'light' as ThemeMode, label: 'Crisp Light', icon: Sun },
                       ].map((m) => {
                         const Icon = m.icon;
                         const isSelected = theme === m.id;
@@ -650,11 +660,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </button>
 
 
+                    <span className="ml-auto text-[11px] font-mono text-[var(--text-muted)]">
+                      Active: {activeEngineSummary}
+                    </span>
+
                     <button
                       onClick={handleSaveEngine}
-                      className="px-6 py-2.5 rounded-full text-xs font-bold font-display uppercase tracking-wider bg-[var(--accent-lime)] text-on-accent hover:opacity-95 transition-all cursor-pointer ml-auto"
+                      className={`px-6 py-2.5 rounded-full text-xs font-bold font-display uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer ${
+                        savedNotice
+                          ? 'bg-[var(--accent-lime-bg)] text-[var(--accent-lime)]'
+                          : 'bg-[var(--accent-lime)] text-on-accent hover:opacity-95'
+                      }`}
                     >
-                      Save Engine Config
+                      {savedNotice && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+                      <span>{savedNotice ? 'Saved' : 'Save Engine Config'}</span>
                     </button>
                   </div>
                 </div>

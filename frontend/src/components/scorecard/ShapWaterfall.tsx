@@ -30,19 +30,16 @@ export const ShapWaterfall: React.FC<ShapWaterfallProps> = ({ attributions }) =>
   };
 
   return (
-    <div className="bento-card p-6 space-y-4 select-none">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[var(--border-subtle)]">
-        <div>
-          <h3 className="text-sm font-semibold text-[var(--text-primary)] tracking-tight flex items-center gap-2">
-            <Layers className="w-4 h-4 text-[var(--accent-lime)]" />
-            Explainable Meta-Learning (SHAP Feature Contributions)
+    <div className="flex flex-col flex-1 select-none">
+      <div className="flex items-center justify-between gap-3 mb-6">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <Layers className="w-4 h-4 text-[var(--accent-lime)] shrink-0" />
+          <h3 className="text-base font-bold font-display tracking-tight text-[var(--text-primary)] truncate">
+            SHAP Feature Contributions
           </h3>
-          <p className="text-xs text-[var(--text-muted)] mt-0.5">
-            Positive impacts push toward manipulated; negative values corroborate authenticity.
-          </p>
         </div>
 
-        <div className="flex items-center gap-3 text-xs font-mono">
+        <div className="flex items-center gap-3 text-[10px] font-mono">
           <div className="flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-sm bg-[var(--accent-lime)]" />
             <span className="text-[var(--text-muted)]">Authentic (-SHAP)</span>
@@ -54,7 +51,7 @@ export const ShapWaterfall: React.FC<ShapWaterfallProps> = ({ attributions }) =>
         </div>
       </div>
 
-      <div className="space-y-3.5 pt-2">
+      <div className="space-y-4">
         {entries.map(([key, val]) => {
           const isPositive = val > 0;
           const absPct = Math.min(100, Math.round((Math.abs(val) / maxAbs) * 50));

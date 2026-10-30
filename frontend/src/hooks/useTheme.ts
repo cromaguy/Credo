@@ -9,8 +9,8 @@ export type AccentId = 'sage' | 'emerald' | 'ocean' | 'violet' | 'amber' | 'rose
  * `.swatch-<id>` class there that renders the palette's own colour in the active theme.
  */
 export const ACCENTS: { id: AccentId; label: string }[] = [
-  { id: 'sage', label: 'Sage' },
   { id: 'emerald', label: 'Emerald' },
+  { id: 'sage', label: 'Sage' },
   { id: 'ocean', label: 'Ocean' },
   { id: 'violet', label: 'Violet' },
   { id: 'amber', label: 'Amber' },
@@ -21,7 +21,7 @@ const ACCENT_STORAGE_KEY = 'credo_accent';
 
 const readStoredAccent = (): AccentId => {
   const saved = localStorage.getItem(ACCENT_STORAGE_KEY);
-  return ACCENTS.some((accent) => accent.id === saved) ? (saved as AccentId) : 'sage';
+  return ACCENTS.some((accent) => accent.id === saved) ? (saved as AccentId) : 'emerald';
 };
 
 export function useTheme() {
@@ -66,7 +66,7 @@ export function useTheme() {
   // The default palette lives in :root, so it needs no attribute of its own.
   useEffect(() => {
     const root = document.documentElement;
-    if (accent === 'sage') {
+    if (accent === 'emerald') {
       root.removeAttribute('data-accent');
     } else {
       root.setAttribute('data-accent', accent);

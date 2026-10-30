@@ -2,9 +2,9 @@
 
 @layer base {
   :root {
-    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    --font-display: 'Syne', 'Plus Jakarta Sans', sans-serif;
-    --font-mono: 'Source Code Pro', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --font-sans: 'Instrument Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --font-display: 'Space Grotesk', 'Instrument Sans', sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
     /* Light Theme (Solid, Architectural, Crisp with Sage Undertones) */
     --bg-app: #eef1ea;
@@ -22,8 +22,8 @@
     --text-secondary: #4b5568;
     --text-muted: #788292;
 
-    --accent-lime: #4d7c0f;
-    --accent-lime-bg: #ecfccb;
+    --accent-lime: #047857;
+    --accent-lime-bg: #d1fae5;
     --accent-orange: #c2410c;
     --accent-orange-bg: #ffedd5;
     --accent-danger: #be123c;
@@ -51,8 +51,8 @@
     --text-secondary: #9aa2b1;
     --text-muted: #616876;
 
-    --accent-lime: #a3e635;
-    --accent-lime-bg: #1c2712;
+    --accent-lime: #34d399;
+    --accent-lime-bg: #052e26;
     --accent-orange: #fb923c;
     --accent-orange-bg: #2d180c;
     --accent-danger: #fb7185;
@@ -69,9 +69,9 @@
    primary accent and its tint. The light blocks exclude .dark so they cannot leak into
    the dark theme, while the dark blocks out-specify the dark defaults. Warning (orange)
    and danger (rose) stay fixed so they keep their meaning in every palette. */
-:root[data-accent='emerald']:not(.dark) {
-  --accent-lime: #047857;
-  --accent-lime-bg: #d1fae5;
+:root[data-accent='sage']:not(.dark) {
+  --accent-lime: #4d7c0f;
+  --accent-lime-bg: #ecfccb;
 }
 
 :root[data-accent='ocean']:not(.dark) {
@@ -94,9 +94,9 @@
   --accent-lime-bg: #ffe4e6;
 }
 
-html.dark[data-accent='emerald'] {
-  --accent-lime: #34d399;
-  --accent-lime-bg: #052e26;
+html.dark[data-accent='sage'] {
+  --accent-lime: #a3e635;
+  --accent-lime-bg: #1c2712;
 }
 
 html.dark[data-accent='ocean'] {
@@ -490,11 +490,136 @@ body {
   animation: credo-scrim-out 200ms ease-in both;
 }
 
+@keyframes credo-view-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes credo-view-forward {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes credo-view-back {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes credo-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes credo-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes credo-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-view-in {
+  animation: credo-view-in 320ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.animate-view-forward {
+  animation: credo-view-forward 340ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.animate-view-back {
+  animation: credo-view-back 340ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.animate-card-in {
+  animation: credo-card-in 460ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.animate-row-in {
+  animation: credo-row-in 280ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.animate-menu-in {
+  animation: credo-menu-in 160ms ease-out backwards;
+  transform-origin: top right;
+}
+
+.stagger-1 {
+  animation-delay: 60ms;
+}
+
+.stagger-2 {
+  animation-delay: 110ms;
+}
+
+.stagger-3 {
+  animation-delay: 160ms;
+}
+
+@keyframes credo-dock-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-dock-in {
+  animation: credo-dock-in 280ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .animate-dock-in,
   .animate-step-forward,
   .animate-step-back,
   .animate-fade-in,
   .animate-fade-up,
+  .animate-view-in,
+  .animate-view-forward,
+  .animate-view-back,
+  .animate-card-in,
+  .animate-row-in,
+  .animate-menu-in,
   .animate-modal-overlay-in,
   .animate-modal-overlay-out,
   .animate-modal-panel-in,

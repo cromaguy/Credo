@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { X, Search, History, ArrowRight, Trash2, Loader2 } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { X, Search, History, ArrowRight, Trash2, Loader2, Inbox } from 'lucide-react';
 import type { ReportSummary } from '../../types/credo';
 import { PlatformBadge } from '../common/PlatformBadge';
 
@@ -10,6 +10,8 @@ interface AuditDrawerProps {
   onSelectReport: (videoId: string) => void;
   onDeleteReport?: (videoId: string) => Promise<void> | void;
   onClearHistory?: () => Promise<void> | void;
+  /** Bumped by the shell's search action so the search field takes focus. */
+  focusSearchToken?: number;
 }
 
 const DRAWER_EXIT_MS = 200;
@@ -21,8 +23,10 @@ export const AuditDrawer: React.FC<AuditDrawerProps> = ({
   onSelectReport,
   onDeleteReport,
   onClearHistory,
+  focusSearchToken = 0,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
   const [isClearing, setIsClearing] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
@@ -40,6 +44,12 @@ export const AuditDrawer: React.FC<AuditDrawerProps> = ({
     const timer = setTimeout(() => setIsMounted(false), DRAWER_EXIT_MS);
     return () => clearTimeout(timer);
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || !focusSearchToken) return;
+    const frame = requestAnimationFrame(() => searchRef.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [isOpen, focusSearchToken]);
 
   if (!isMounted) return null;
 
@@ -112,7 +122,7 @@ export const AuditDrawer: React.FC<AuditDrawerProps> = ({
                 onClick={handleClearAll}
                 disabled={isClearing}
                 title="Clear all audit records"
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 transition-colors cursor-pointer"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-[var(--accent-danger-bg)] text-[var(--accent-danger)] hover:opacity-80 transition-all cursor-pointer"
               >
                 {isClearing ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -126,7 +136,7 @@ export const AuditDrawer: React.FC<AuditDrawerProps> = ({
             <button
               onClick={onClose}
               aria-label="Close history"
-              className="w-8 h-8 rounded-full flex items-center justify-center bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer ml-1"
+              className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill)] transition-colors cursor-pointer ml-1"
             >
               <X className="w-4 h-4 stroke-[2]" />
             </button>
@@ -138,6 +148,7 @@ export const AuditDrawer: React.FC<AuditDrawerProps> = ({
             <Search className="w-4 h-4 absolute left-3.5 text-[var(--text-muted)] stroke-[2]" />
             <input
               type="text"
+              ref={searchRef}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search by ID, URL or Verdict..."
@@ -148,12 +159,21 @@ export const AuditDrawer: React.FC<AuditDrawerProps> = ({
 
         <div className="flex-1 overflow-y-auto p-4 space-y-2.5 bg-[var(--bg-surface)] rounded-t-[2rem]">
           {filtered.length === 0 ? (
-            <div className="text-center py-16 text-[var(--text-muted)] text-xs space-y-1">
-              <p className="font-semibold text-[var(--text-primary)]">No audit records in cache</p>
-              <p className="text-[11px]">Analyzed videos will appear here automatically.</p>
+            <div className="h-full flex flex-col items-center justify-center text-center px-6 gap-2.5">
+              <div className="w-12 h-12 rounded-2xl bg-[var(--bg-pill)] flex items-center justify-center">
+                <Inbox className="w-5 h-5 text-[var(--text-muted)] stroke-[1.8]" />
+              </div>
+              <p className="text-xs font-semibold text-[var(--text-primary)]">
+                {searchQuery ? 'No matching audits' : 'No audit records in cache'}
+              </p>
+              <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                {searchQuery
+                  ? 'Try a different ID, URL or verdict.'
+                  : 'Analyzed videos will appear here automatically.'}
+              </p>
             </div>
           ) : (
-            filtered.map((item) => {
+            filtered.map((item, index) => {
               const isCredible = item.verdict === 'CREDIBLE';
               const isSuspicious = item.verdict === 'SUSPICIOUS';
               const scorePct = Math.round(item.credibility_score * 100);
@@ -166,7 +186,8 @@ export const AuditDrawer: React.FC<AuditDrawerProps> = ({
                     onSelectReport(item.video_id);
                     onClose();
                   }}
-                  className="p-3.5 rounded-2xl bg-[var(--bg-app)] hover:bg-[var(--bg-pill)] flex items-center justify-between gap-3 cursor-pointer group transition-colors relative"
+                  style={{ animationDelay: `${Math.min(index * 28, 250)}ms` }}
+                  className="p-3.5 rounded-2xl bg-[var(--bg-app)] hover:bg-[var(--bg-pill)] flex items-center justify-between gap-3 cursor-pointer group transition-colors relative animate-row-in"
                 >
                   <div className="overflow-hidden space-y-1 flex-1 min-w-0">
                     <div className="flex items-center gap-2">

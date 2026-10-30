@@ -47,6 +47,38 @@ export interface DetectorBreakdown {
   splice_detector: SpliceDetectorResult;
 }
 
+export interface ContentMetadata {
+  title?: string | null;
+  uploader?: string | null;
+  description?: string | null;
+  duration_seconds?: number;
+  resolution?: string | null;
+  fps?: number;
+  platform?: PlatformSource;
+}
+
+export interface TranscriptWord {
+  word: string;
+  start_ms: number;
+  end_ms: number;
+  score?: number;
+}
+
+export interface TranscriptSegment {
+  text: string;
+  start_ms: number;
+  end_ms: number;
+  words?: TranscriptWord[];
+}
+
+export interface TranscriptPayload {
+  language?: string | null;
+  source?: string;
+  segments: TranscriptSegment[];
+  full_text?: string;
+  word_count?: number;
+}
+
 export interface TrustScoreCard {
   video_id: string;
   source_url: string;
@@ -58,6 +90,8 @@ export interface TrustScoreCard {
   evidence_trail: EvidenceItem[];
   platform: PlatformSource;
   generated_at: string;
+  content?: ContentMetadata | null;
+  transcript?: TranscriptPayload | null;
 }
 
 export interface ReportSummary {

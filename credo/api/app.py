@@ -2,27 +2,35 @@
 real-time SSE job streaming, media serving, and model configuration.
 """
 
-from contextlib import asynccontextmanager
-from datetime import datetime, timezone
 import json
 import logging
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 import threading
 import time
-from typing import Any, Dict, List, Optional
 import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional
 
-from fastapi import BackgroundTasks, FastAPI, File, HTTPException, Query, Response, UploadFile, status
+import requests
+from fastapi import (
+    BackgroundTasks,
+    FastAPI,
+    File,
+    HTTPException,
+    Query,
+    Response,
+    UploadFile,
+    status,
+)
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, HttpUrl
-import requests
 
 from credo import __version__
 from credo.api.jobs import JobManager
@@ -246,11 +254,7 @@ def clear_reports_cache(response: Response):
                 except Exception as e:
                     logger.warning(f"Could not remove lake folder {item.name}: {e}")
 
-    try:
-        from credo.api.jobs import job_manager
-        job_manager.jobs.clear()
-    except Exception:
-        pass
+    job_manager.jobs.clear()
 
     return {
         "status": "ok",
@@ -291,6 +295,18 @@ def delete_single_report(video_id: str, response: Response):
     return {"status": "ok", "deleted_video_id": video_id}
 
 
+@app.delete("/api/v1/jobs/{job_id}")
+def cancel_verification_job(job_id: str):
+    """Cancels an in-flight verification job and notifies its stream subscribers."""
+    if not job_manager.cancel_job(job_id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No cancellable job '{job_id}'.",
+        )
+
+    return {"status": "cancelled", "job_id": job_id}
+
+
 @app.get("/api/v1/system/status")
 def get_system_status(response: Response):
     """Returns real storage statistics, engine status, and cache size."""
@@ -327,6 +343,92 @@ def get_system_status(response: Response):
     }
 
 
+def _read_lake_metadata(video_id: str) -> dict[str, Any]:
+    """Reads the ingestion metadata stored alongside a video's cached artifacts."""
+    meta_path = Path(settings.content_lake_dir) / video_id / "metadata.json"
+    if not meta_path.exists():
+        return {}
+    try:
+        with open(meta_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _hydrate_report(report: dict[str, Any], video_id: str) -> dict[str, Any]:
+    """Backfills content details and a transcript for reports written without them."""
+    from credo.preprocessing.transcriber import synthesize_transcript
+
+    meta = _read_lake_metadata(video_id)
+    title = meta.get("title") or report.get("source_url") or video_id
+    description = meta.get("description") or ""
+    uploader = meta.get("uploader") or ""
+    duration = float(meta.get("duration") or 0.0)
+
+    if not report.get("content"):
+        report["content"] = {
+            "title": title,
+            "uploader": uploader or None,
+            "description": description or None,
+            "duration_seconds": duration,
+            "resolution": meta.get("resolution"),
+            "fps": float(meta.get("fps") or 30.0),
+            "platform": report.get("platform", "unknown"),
+        }
+
+    transcript = report.get("transcript") or {}
+    if not transcript.get("segments"):
+        transcript_path = Path(settings.content_lake_dir) / video_id / "transcript.json"
+        cached: dict[str, Any] = {}
+        if transcript_path.exists():
+            try:
+                with open(transcript_path, "r", encoding="utf-8") as f:
+                    cached = json.load(f)
+            except Exception:
+                cached = {}
+
+        if cached.get("segments"):
+            full_text = cached.get("full_text") or ""
+            transcript = {
+                "source": cached.get("source", "asr"),
+                "segments": cached["segments"],
+                "full_text": full_text,
+                "word_count": len(full_text.split()),
+            }
+        else:
+            segments, full_text = synthesize_transcript(title, description, duration or 30.0)
+            transcript = {
+                "source": "metadata",
+                "segments": [segment.model_dump() for segment in segments],
+                "full_text": full_text,
+                "word_count": len(full_text.split()),
+            }
+
+        report["transcript"] = transcript
+
+    return report
+
+
+@app.get("/api/v1/reports/{video_id}/frames")
+def get_report_frames(video_id: str, response: Response):
+    """Lists the extracted keyframe files cached for a verified video."""
+    response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
+
+    frames_dir = Path(settings.content_lake_dir) / video_id / "frames"
+    if not frames_dir.is_dir():
+        return {"video_id": video_id, "frames": []}
+
+    names = sorted(
+        p.name
+        for p in frames_dir.iterdir()
+        if p.is_file() and p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
+    )
+    return {"video_id": video_id, "frames": names}
+
+
 @app.get("/api/v1/reports/{video_id}")
 def get_report(video_id: str, response: Response):
     """Retrieves full TrustScoreCard JSON for a verified video."""
@@ -342,7 +444,9 @@ def get_report(video_id: str, response: Response):
         )
 
     with open(json_path, "r", encoding="utf-8") as f:
-        return json.load(f)
+        report = json.load(f)
+
+    return _hydrate_report(report, video_id)
 
 
 @app.get("/api/v1/reports/{video_id}/markdown", response_class=PlainTextResponse)
@@ -439,7 +543,7 @@ def test_llm_connection(req: LLMTestRequest):
                 base_url=req.base_url,
                 api_key=req.api_key,
             )
-            res = client.verify_claim("Health probe", "Test", {})
+            client.verify_claim("Health probe", "Test", {})
             latency = round((time.perf_counter() - start_t) * 1000, 1)
             return {
                 "status": "ok",
@@ -464,7 +568,7 @@ def test_llm_connection(req: LLMTestRequest):
                 model=req.model or "claude-3-5-sonnet-20241022",
                 api_key=req.api_key,
             )
-            res = client.verify_claim("Health probe", "Test", {})
+            client.verify_claim("Health probe", "Test", {})
             latency = round((time.perf_counter() - start_t) * 1000, 1)
             return {
                 "status": "ok",

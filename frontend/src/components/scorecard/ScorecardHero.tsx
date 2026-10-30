@@ -61,8 +61,8 @@ export const ScorecardHero: React.FC<ScorecardHeroProps> = ({
           subtitle: developerMode
             ? 'Synthetic GAN frequency peak, neural vocoder signature, or SSIM cut splice'
             : 'Evidence of AI generation, synthetic voice cloning, or hidden frame splices.',
-          badgeBg: 'bg-rose-500/15 text-rose-500',
-          strokeColor: '#f43f5e',
+          badgeBg: 'bg-[var(--accent-danger-bg)] text-[var(--accent-danger)]',
+          strokeColor: 'var(--accent-danger)',
           advice: 'High likelihood of misleading synthetic media.',
           icon: ShieldAlert,
         };
@@ -100,8 +100,8 @@ Source: ${source_url}`;
   };
 
   return (
-    <div className="bento-card p-6 sm:p-8 space-y-6 select-none shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-[var(--border-subtle)]">
+    <div className="space-y-6 select-none">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-2">
         <div className="flex flex-wrap items-center gap-3">
           <PlatformBadge urlOrPath={source_url} platform={scorecard.platform} size="md" />
           <span className="font-mono text-xs text-[var(--text-primary)] font-semibold">
