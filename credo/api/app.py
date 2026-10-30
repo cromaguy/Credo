@@ -6,9 +6,12 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import json
 import logging
+import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
+import sys
 import threading
 import time
 from typing import Any, Dict, List, Optional
@@ -68,6 +71,12 @@ class LLMTestRequest(BaseModel):
 class OllamaPullRequest(BaseModel):
     model: str
     base_url: Optional[str] = None
+
+
+class OllamaStartRequest(BaseModel):
+    base_url: Optional[str] = None
+    """Seconds to wait for the freshly started daemon to answer."""
+    timeout_s: float = 25.0
 
 
 @app.get("/health", status_code=status.HTTP_200_OK)
@@ -548,6 +557,125 @@ def get_ollama_status(base_url: str = Query(default="http://localhost:11434")):
         "models": models,
         "model_count": len(models),
         "message": f"Ollama {version or ''} is running with {len(models)} model(s) installed.".strip(),
+    }
+
+
+# --- Ollama daemon lifecycle ------------------------------------------------
+def _ollama_binary() -> Optional[str]:
+    """Locates the ollama executable, including the default Windows/macOS install paths.
+
+    The API process often runs from a virtualenv whose PATH omits the Ollama install
+    directory, so guessing the usual locations matters more than PATH lookup alone.
+    """
+    override = os.environ.get("OLLAMA_BIN")
+    if override and Path(override).exists():
+        return override
+
+    found = shutil.which("ollama")
+    if found:
+        return found
+
+    candidates = [
+        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe",
+        Path(os.environ.get("PROGRAMFILES", "")) / "Ollama" / "ollama.exe",
+        Path("/Applications/Ollama.app/Contents/Resources/ollama"),
+        Path("/usr/local/bin/ollama"),
+        Path("/usr/bin/ollama"),
+        Path("/opt/homebrew/bin/ollama"),
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
+def _ollama_version(base_url: str, timeout: float = 2.0) -> Optional[str]:
+    """Returns the daemon version when it answers, else None."""
+    try:
+        resp = requests.get(f"{base_url.rstrip('/')}/api/version", timeout=timeout)
+    except requests.exceptions.RequestException:
+        return None
+    if resp.status_code != 200:
+        return None
+    try:
+        return resp.json().get("version") or ""
+    except Exception:
+        return ""
+
+
+@app.post("/api/v1/system/ollama/start", status_code=status.HTTP_200_OK)
+def start_ollama_daemon(req: OllamaStartRequest):
+    """Starts the local Ollama daemon when it is installed but not running.
+
+    Ollama is a separate program from Credo, so recovering it means spawning its own
+    `serve` process instead of switching Credo's inference backend.
+    """
+    clean_url = (req.base_url or getattr(settings, "ollama_base_url", "http://localhost:11434")).rstrip("/")
+
+    version = _ollama_version(clean_url)
+    if version is not None:
+        return {
+            "status": "already_running",
+            "running": True,
+            "base_url": clean_url,
+            "version": version or None,
+            "message": "Ollama was already running.",
+        }
+
+    binary = _ollama_binary()
+    if not binary:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=(
+                "The ollama executable was not found. Install it from "
+                "https://ollama.com/download, or set OLLAMA_BIN to its full path."
+            ),
+        )
+
+    try:
+        kwargs: Dict[str, Any] = {
+            "stdout": subprocess.DEVNULL,
+            "stderr": subprocess.DEVNULL,
+            "stdin": subprocess.DEVNULL,
+            "cwd": str(Path.home()),
+        }
+        if sys.platform == "win32":
+            # Detach from the API process tree so the daemon survives a backend restart.
+            kwargs["creationflags"] = (
+                subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+            )
+        else:
+            kwargs["start_new_session"] = True
+        subprocess.Popen([binary, "serve"], **kwargs)
+    except Exception as e:
+        logger.exception("Failed to launch the Ollama daemon")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Could not launch '{binary} serve': {e!s}",
+        )
+
+    deadline = time.time() + max(3.0, min(req.timeout_s, 120.0))
+    while time.time() < deadline:
+        version = _ollama_version(clean_url)
+        if version is not None:
+            return {
+                "status": "started",
+                "running": True,
+                "base_url": clean_url,
+                "version": version or None,
+                "message": f"Ollama {version or ''} started.".strip(),
+            }
+        time.sleep(1.0)
+
+    return {
+        "status": "timeout",
+        "running": False,
+        "base_url": clean_url,
+        "version": None,
+        "message": (
+            f"Launched '{binary} serve' but it did not answer at {clean_url} within "
+            f"{int(req.timeout_s)}s. Check the Ollama log for a startup error."
+        ),
     }
 
 

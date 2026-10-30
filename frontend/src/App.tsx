@@ -13,8 +13,9 @@ import { AuditTimelineCard } from './components/bento/AuditTimelineCard';
 import { ShapWaterfall } from './components/scorecard/ShapWaterfall';
 import { EvidenceTrail } from './components/scorecard/EvidenceTrail';
 import { ForensicInspectors } from './components/inspectors/ForensicInspectors';
-import { SettingsModal } from './components/settings/SettingsModal';
+import { SettingsModal, type SettingsTab } from './components/settings/SettingsModal';
 import { OnboardingWizard } from './components/onboarding/OnboardingWizard';
+import { EngineRecoveryPanel } from './components/system/EngineRecoveryPanel';
 import { AuditDrawer } from './components/history/AuditDrawer';
 import { MonitoringView } from './components/views/MonitoringView';
 import { InsightsView } from './components/views/InsightsView';
@@ -28,7 +29,7 @@ import type { JobProgress, ReportSummary, TrustScoreCard } from './types/credo';
 const ONBOARDING_SEEN_KEY = 'credo_onboarding_complete_v1';
 
 export function App() {
-  const { theme, setTheme } = useTheme();
+  const { theme, setTheme, accent, setAccent } = useTheme();
   const { preferences, updatePreference, toggleDeveloperMode } = usePreferences();
   const { config: llmConfig, saveConfig: saveLLMConfig } = useLLMSettings();
 
@@ -50,6 +51,7 @@ export function App() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
   const [reports, setReports] = useState<ReportSummary[]>([]);
@@ -354,10 +356,15 @@ export function App() {
 
 
 
+  const openSettings = (tab: SettingsTab) => {
+    setSettingsTab(tab);
+    setIsSettingsOpen(true);
+  };
+
   const handleNavSelect = (view: NavView) => {
     setActiveNavView(view);
     if (view === 'settings') {
-      setIsSettingsOpen(true);
+      openSettings('general');
     } else if (view === 'history') {
       setIsHistoryOpen(true);
     } else if (view === 'inspectors') {
@@ -375,9 +382,10 @@ export function App() {
       <DockNav
         activeView={activeNavView}
         onSelectView={handleNavSelect}
-        onNewScan={handleReset}
+        onOpenEngine={() => openSettings('engine')}
         historyCount={reports.length}
         developerMode={preferences.developerMode}
+        apiOnline={apiOnline}
       />
 
       <div className="flex-1 flex flex-col min-w-0 min-h-screen pl-20 sm:pl-28">
@@ -392,13 +400,11 @@ export function App() {
           onToggleDeveloperMode={toggleDeveloperMode}
           theme={theme}
           onSelectTheme={setTheme}
-          apiOnline={apiOnline}
-          onOpenSettings={() => setIsSettingsOpen(true)}
           isRunning={mode === 'analyzing'}
           runningProgress={progress.percent}
         />
 
-        <main className="flex-1 px-6 sm:px-12 py-6 sm:py-8 max-w-[1500px] w-full mx-auto space-y-8">
+        <main className="flex-1 px-6 sm:px-12 py-6 sm:py-8 max-w-[1500px] w-full mx-auto flex flex-col gap-8">
           <Subheader
             title={activeTab === 'monitoring' ? 'TELEMETRY' : activeTab === 'support' ? 'METHODOLOGY' : 'CHECK BOX'}
             onRefresh={handleReset}
@@ -408,6 +414,24 @@ export function App() {
             dateRange={dateRange}
             onSelectDateRange={setDateRange}
           />
+
+          {apiOnline === false && (
+            <div className="bento-card p-5 space-y-3">
+              <div>
+                <h3 className="text-sm font-bold font-display text-[var(--text-primary)]">
+                  Credo backend is offline
+                </h3>
+                <p className="text-[11px] text-[var(--text-muted)] mt-1">
+                  Verification cannot run until the backend is up. Start it here, or start
+                  the Ollama daemon as well if you use a local model.
+                </p>
+              </div>
+              <EngineRecoveryPanel
+                ollamaBaseUrl={llmConfig.base_url}
+                onStatusChange={(backendOnline) => setApiOnline(backendOnline)}
+              />
+            </div>
+          )}
 
           {activeTab === 'monitoring' && (
             <MonitoringView onClearHistory={handleClearHistory} />
@@ -436,7 +460,7 @@ export function App() {
               )}
 
               {activeNavView === 'inspectors' ? (
-                <div className="space-y-6 animate-in fade-in duration-300">
+                <div className="space-y-6 animate-fade-in">
                   {scorecard ? (
                     <>
                       <ScorecardHero
@@ -477,45 +501,18 @@ export function App() {
               ) : (
                 <>
                   {mode === 'idle' && (
-                    <div className="space-y-8 animate-in fade-in duration-300">
+                    <div className="flex-1 flex items-center justify-center animate-fade-in">
                       <OmniInput
                         onAnalyzeUrl={handleAnalyzeUrl}
                         onUploadFile={handleUploadFile}
                         isAnalyzing={false}
                         autoAnalyzeOnPaste={preferences.autoAnalyzeOnPaste}
                       />
-
-                      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 pt-2">
-                        <div className="lg:col-span-5 flex flex-col">
-                          <AuditTimelineCard
-                            scorecard={null}
-                            developerMode={preferences.developerMode}
-                          />
-                        </div>
-
-                        <div className="lg:col-span-7 space-y-5 sm:space-y-6 flex flex-col justify-between">
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 sm:gap-6">
-                            <VisualRealismCard
-                              scorecard={null}
-                              developerMode={preferences.developerMode}
-                            />
-                            <AudioVoiceCard
-                              scorecard={null}
-                              developerMode={preferences.developerMode}
-                            />
-                          </div>
-
-                          <CapsuleEqualizerCard
-                            scorecard={null}
-                            developerMode={preferences.developerMode}
-                          />
-                        </div>
-                      </div>
                     </div>
                   )}
 
                   {mode === 'analyzing' && (
-                    <div className="w-full my-auto animate-in fade-in duration-300">
+                    <div className="w-full my-auto animate-fade-in">
                       <PipelineTracker
                         sourceUrl={activeUrl}
                         progress={progress}
@@ -525,7 +522,7 @@ export function App() {
                   )}
 
                   {mode === 'report' && scorecard && (
-                    <div className="space-y-6 animate-in fade-in duration-300">
+                    <div className="space-y-6 animate-fade-in">
                       <ScorecardHero
                         scorecard={scorecard}
                         onReset={handleReset}
@@ -559,7 +556,7 @@ export function App() {
                       </div>
 
                       {preferences.developerMode && (
-                        <div className="space-y-6 pt-6 border-t border-white/5 animate-in fade-in duration-300">
+                        <div className="space-y-6 pt-6 border-t border-white/5 animate-fade-in">
                           <div>
                             <h3 className="text-base font-bold font-display text-[var(--text-primary)]">
                               Deep Forensic Attribution & Inspectors
@@ -601,11 +598,14 @@ export function App() {
 
       <SettingsModal
         isOpen={isSettingsOpen}
+        openTab={settingsTab}
         onClose={() => setIsSettingsOpen(false)}
         config={llmConfig}
         onSaveConfig={(newCfg) => saveLLMConfig(newCfg)}
         theme={theme}
         onSelectTheme={setTheme}
+        accent={accent}
+        onSelectAccent={setAccent}
         preferences={preferences}
         onUpdatePreference={updatePreference}
         historyCount={reports.length}
@@ -618,7 +618,10 @@ export function App() {
 
       <AuditDrawer
         isOpen={isHistoryOpen}
-        onClose={() => setIsHistoryOpen(false)}
+        onClose={() => {
+          setIsHistoryOpen(false);
+          setActiveNavView('dashboard');
+        }}
         reports={reports}
         onSelectReport={handleSelectReport}
         onDeleteReport={handleDeleteSingleReport}

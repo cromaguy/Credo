@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, Search, History, ArrowRight, Trash2, Loader2 } from 'lucide-react';
 import type { ReportSummary } from '../../types/credo';
 import { PlatformBadge } from '../common/PlatformBadge';
@@ -12,6 +12,8 @@ interface AuditDrawerProps {
   onClearHistory?: () => Promise<void> | void;
 }
 
+const DRAWER_EXIT_MS = 200;
+
 export const AuditDrawer: React.FC<AuditDrawerProps> = ({
   isOpen,
   onClose,
@@ -24,7 +26,24 @@ export const AuditDrawer: React.FC<AuditDrawerProps> = ({
   const [isClearing, setIsClearing] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  if (!isOpen) return null;
+  const [isMounted, setIsMounted] = useState(isOpen);
+  const [phase, setPhase] = useState<'in' | 'out'>('in');
+
+  useEffect(() => {
+    if (isOpen) {
+      setIsMounted(true);
+      setPhase('in');
+      return;
+    }
+
+    setPhase('out');
+    const timer = setTimeout(() => setIsMounted(false), DRAWER_EXIT_MS);
+    return () => clearTimeout(timer);
+  }, [isOpen]);
+
+  if (!isMounted) return null;
+
+  const entering = phase === 'in';
 
   const filtered = reports.filter((r) => {
     const q = searchQuery.toLowerCase();
@@ -62,15 +81,19 @@ export const AuditDrawer: React.FC<AuditDrawerProps> = ({
   return (
     <>
       <div
-        className="fixed inset-0 z-40 bg-black/10 select-none animate-in fade-in duration-150"
+        className={`fixed inset-0 z-40 bg-black/10 select-none ${
+          entering ? 'animate-scrim-in' : 'animate-scrim-out'
+        }`}
         onClick={onClose}
       />
 
       <aside
-        className="fixed right-4 sm:right-6 top-5 bottom-5 w-80 sm:w-96 rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-2xl z-50 flex flex-col overflow-hidden select-none animate-in slide-in-from-right duration-300 ease-out max-h-[calc(100vh-2.5rem)]"
+        className={`fixed right-4 sm:right-6 top-5 bottom-5 w-80 sm:w-96 rounded-3xl bg-[var(--bg-app-acrylic)] backdrop-blur-xl shadow-2xl z-50 flex flex-col overflow-hidden select-none max-h-[calc(100vh-2.5rem)] will-change-transform ${
+          entering ? 'animate-drawer-in' : 'animate-drawer-out'
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between p-5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+        <div className="flex items-center justify-between px-5 pt-5">
           <div className="flex items-center gap-2.5">
             <History className="w-5 h-5 text-[var(--accent-lime)] stroke-[2.2]" />
             <h3 className="text-base font-bold text-[var(--text-primary)] font-display tracking-tight">
@@ -110,7 +133,7 @@ export const AuditDrawer: React.FC<AuditDrawerProps> = ({
           </div>
         </div>
 
-        <div className="p-4 border-b border-[var(--border-subtle)]">
+        <div className="px-5 pb-4 pt-3">
           <div className="relative flex items-center">
             <Search className="w-4 h-4 absolute left-3.5 text-[var(--text-muted)] stroke-[2]" />
             <input
@@ -118,12 +141,12 @@ export const AuditDrawer: React.FC<AuditDrawerProps> = ({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search by ID, URL or Verdict..."
-              className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[var(--bg-app)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+              className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[var(--bg-surface)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
             />
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
+        <div className="flex-1 overflow-y-auto p-4 space-y-2.5 bg-[var(--bg-surface)] rounded-t-[2rem]">
           {filtered.length === 0 ? (
             <div className="text-center py-16 text-[var(--text-muted)] text-xs space-y-1">
               <p className="font-semibold text-[var(--text-primary)]">No audit records in cache</p>
@@ -143,7 +166,7 @@ export const AuditDrawer: React.FC<AuditDrawerProps> = ({
                     onSelectReport(item.video_id);
                     onClose();
                   }}
-                  className="p-3.5 rounded-2xl bg-[var(--bg-app)] hover:bg-[var(--bg-pill)] flex items-center justify-between gap-3 cursor-pointer group transition-colors relative border border-transparent hover:border-[var(--border-subtle)]"
+                  className="p-3.5 rounded-2xl bg-[var(--bg-app)] hover:bg-[var(--bg-pill)] flex items-center justify-between gap-3 cursor-pointer group transition-colors relative"
                 >
                   <div className="overflow-hidden space-y-1 flex-1 min-w-0">
                     <div className="flex items-center gap-2">

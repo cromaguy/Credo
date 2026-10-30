@@ -86,7 +86,7 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
 
       <div className="p-6">
         {activeTab === 'visual' && (
-          <div className="space-y-6 animate-in fade-in duration-200">
+          <div className="space-y-6 animate-fade-in">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="p-4 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)]">
                 <span className="text-[11px] text-[var(--text-muted)] uppercase tracking-wider font-semibold">
@@ -171,7 +171,7 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
         )}
 
         {activeTab === 'audio' && (
-          <div className="space-y-6 animate-in fade-in duration-200">
+          <div className="space-y-6 animate-fade-in">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="p-4 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)]">
                 <span className="text-[11px] text-[var(--text-muted)] uppercase tracking-wider font-semibold">
@@ -246,7 +246,7 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
         )}
 
         {activeTab === 'splice' && (
-          <div className="space-y-6 animate-in fade-in duration-200">
+          <div className="space-y-6 animate-fade-in">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="p-4 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)]">
                 <span className="text-[11px] text-[var(--text-muted)] uppercase tracking-wider font-semibold">
@@ -307,7 +307,7 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
         )}
 
         {activeTab === 'claim' && (
-          <div className="space-y-6 animate-in fade-in duration-200">
+          <div className="space-y-6 animate-fade-in">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="p-4 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)]">
                 <span className="text-[11px] text-[var(--text-muted)] uppercase tracking-wider font-semibold">
@@ -375,7 +375,7 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
       {selectedFrame && (
         <div
           onClick={() => setSelectedFrame(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md cursor-pointer animate-in fade-in"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md cursor-pointer animate-fade-in"
         >
           <div className="max-w-4xl max-h-[90vh] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 shadow-2xl">
             <img src={selectedFrame} alt="Keyframe Zoom" className="w-full h-auto max-h-[80vh] object-contain" />

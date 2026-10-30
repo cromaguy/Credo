@@ -81,7 +81,7 @@ export const PipelineTracker: React.FC<PipelineTrackerProps> = ({
   const strokeDashoffset = circumference - (Math.max(5, Math.min(100, progress.percent)) / 100) * circumference;
 
   return (
-    <div className="w-full min-h-[65vh] flex flex-col justify-center py-6 select-none animate-in fade-in duration-300">
+    <div className="w-full min-h-[65vh] flex flex-col justify-center py-6 select-none animate-fade-in">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-16 items-center w-full">
         <div className="lg:col-span-5 flex flex-col items-center justify-center text-center space-y-6">
           <div className="relative flex items-center justify-center">

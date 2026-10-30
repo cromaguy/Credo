@@ -64,6 +64,100 @@
   }
 }
 
+/* Accent palettes.
+   Sage is the default and lives in :root above; every other palette only replaces the
+   primary accent and its tint. The light blocks exclude .dark so they cannot leak into
+   the dark theme, while the dark blocks out-specify the dark defaults. Warning (orange)
+   and danger (rose) stay fixed so they keep their meaning in every palette. */
+:root[data-accent='emerald']:not(.dark) {
+  --accent-lime: #047857;
+  --accent-lime-bg: #d1fae5;
+}
+
+:root[data-accent='ocean']:not(.dark) {
+  --accent-lime: #0369a1;
+  --accent-lime-bg: #e0f2fe;
+}
+
+:root[data-accent='violet']:not(.dark) {
+  --accent-lime: #6d28d9;
+  --accent-lime-bg: #ede9fe;
+}
+
+:root[data-accent='amber']:not(.dark) {
+  --accent-lime: #b45309;
+  --accent-lime-bg: #fef3c7;
+}
+
+:root[data-accent='rose']:not(.dark) {
+  --accent-lime: #be123c;
+  --accent-lime-bg: #ffe4e6;
+}
+
+html.dark[data-accent='emerald'] {
+  --accent-lime: #34d399;
+  --accent-lime-bg: #052e26;
+}
+
+html.dark[data-accent='ocean'] {
+  --accent-lime: #38bdf8;
+  --accent-lime-bg: #082f49;
+}
+
+html.dark[data-accent='violet'] {
+  --accent-lime: #a78bfa;
+  --accent-lime-bg: #2e1065;
+}
+
+html.dark[data-accent='amber'] {
+  --accent-lime: #fbbf24;
+  --accent-lime-bg: #3b2408;
+}
+
+html.dark[data-accent='rose'] {
+  --accent-lime: #fb7185;
+  --accent-lime-bg: #3f1220;
+}
+
+/* Palette preview dots for the Appearance tab, always in the current theme's tone. */
+.swatch-sage {
+  background: #4d7c0f;
+}
+.swatch-emerald {
+  background: #047857;
+}
+.swatch-ocean {
+  background: #0369a1;
+}
+.swatch-violet {
+  background: #6d28d9;
+}
+.swatch-amber {
+  background: #b45309;
+}
+.swatch-rose {
+  background: #be123c;
+}
+
+html.dark .swatch-sage {
+  background: #a3e635;
+}
+html.dark .swatch-emerald {
+  background: #34d399;
+}
+html.dark .swatch-ocean {
+  background: #38bdf8;
+}
+html.dark .swatch-violet {
+  background: #a78bfa;
+}
+html.dark .swatch-amber {
+  background: #fbbf24;
+}
+html.dark .swatch-rose {
+  background: #fb7185;
+}
+
 body {
   font-family: var(--font-sans);
   background-color: var(--bg-app);
@@ -132,9 +226,15 @@ body {
   color: var(--text-on-accent) !important;
 }
 
-/* Step transitions and reveal animations.
-   Note: the `animate-in`/`fade-in` classes used elsewhere in this app are inert,
-   since no animation plugin is installed — these are real, defined keyframes. */
+@keyframes credo-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 @keyframes credo-step-forward {
   from {
     opacity: 0;
@@ -168,22 +268,246 @@ body {
   }
 }
 
+.animate-fade-in {
+  animation: credo-fade-in 240ms ease-out backwards;
+}
+
 .animate-step-forward {
-  animation: credo-step-forward 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: credo-step-forward 340ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .animate-step-back {
-  animation: credo-step-back 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: credo-step-back 340ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .animate-fade-up {
-  animation: credo-fade-up 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: credo-fade-up 460ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+@keyframes credo-modal-overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes credo-modal-overlay-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes credo-modal-panel-in {
+  0% {
+    opacity: 0;
+    transform: translateY(28px) scale(0.93);
+  }
+  55% {
+    opacity: 1;
+    transform: translateY(-6px) scale(1.012);
+  }
+  78% {
+    transform: translateY(2px) scale(0.999);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes credo-modal-panel-out {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.975);
+  }
+}
+
+@keyframes credo-modal-sheen {
+  0% {
+    opacity: 0;
+    transform: scaleX(0.2);
+  }
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scaleX(1);
+  }
+}
+
+@keyframes credo-modal-content-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-modal-overlay-in {
+  animation: credo-modal-overlay-in 220ms ease-out backwards;
+}
+
+.animate-modal-overlay-out {
+  animation: credo-modal-overlay-out 180ms ease-in both;
+}
+
+.animate-modal-panel-in {
+  animation: credo-modal-panel-in 430ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.animate-modal-panel-out {
+  animation: credo-modal-panel-out 180ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+.animate-modal-content-in {
+  animation: credo-modal-content-in 340ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.animate-modal-sheen {
+  animation: credo-modal-sheen 620ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.modal-stagger-1 {
+  animation-delay: 70ms;
+}
+
+.modal-stagger-2 {
+  animation-delay: 130ms;
+}
+
+@keyframes credo-settings-forward {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes credo-settings-back {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes credo-nav-select {
+  0% {
+    transform: scale(0.96);
+  }
+  60% {
+    transform: scale(1.02);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.animate-settings-forward {
+  animation: credo-settings-forward 260ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.animate-settings-back {
+  animation: credo-settings-back 260ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.animate-nav-select {
+  animation: credo-nav-select 240ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+@keyframes credo-drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(56px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes credo-drawer-out {
+  from {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(56px) scale(0.98);
+  }
+}
+
+@keyframes credo-scrim-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes credo-scrim-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.animate-drawer-in {
+  animation: credo-drawer-in 320ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.animate-drawer-out {
+  animation: credo-drawer-out 200ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+.animate-scrim-in {
+  animation: credo-scrim-in 200ms ease-out backwards;
+}
+
+.animate-scrim-out {
+  animation: credo-scrim-out 200ms ease-in both;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .animate-step-forward,
   .animate-step-back,
-  .animate-fade-up {
+  .animate-fade-in,
+  .animate-fade-up,
+  .animate-modal-overlay-in,
+  .animate-modal-overlay-out,
+  .animate-modal-panel-in,
+  .animate-modal-panel-out,
+  .animate-modal-content-in,
+  .animate-modal-sheen,
+  .animate-settings-forward,
+  .animate-settings-back,
+  .animate-nav-select,
+  .animate-drawer-in,
+  .animate-drawer-out,
+  .animate-scrim-in,
+  .animate-scrim-out {
     animation: none;
   }
 }

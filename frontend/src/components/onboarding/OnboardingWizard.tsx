@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, ArrowLeft, ArrowRight, Check, Cpu, RefreshCw, Zap } from 'lucide-react';
 import type { LLMConfig, OllamaStatus } from '../../types/credo';
 import { OllamaModelManager } from '../settings/OllamaModelManager';
+import { EngineRecoveryPanel } from '../system/EngineRecoveryPanel';
 import { CredoLogo } from '../common/CredoLogo';
 import { DEFAULT_OLLAMA_URL, isModelInstalled } from '../../utils/ollama';
 
@@ -121,7 +122,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
           </p>
           <button
             onClick={() => goTo(1)}
-            className="mt-9 flex items-center gap-2 px-7 py-3.5 rounded-full text-xs font-bold font-display uppercase tracking-wider bg-[var(--accent-lime)] text-black hover:opacity-95 transition-all cursor-pointer"
+            className="mt-9 flex items-center gap-2 px-7 py-3.5 rounded-full text-xs font-bold font-display uppercase tracking-wider bg-[var(--accent-lime)] text-on-accent hover:opacity-95 transition-all cursor-pointer"
           >
             <span>Start</span>
             <ArrowRight className="w-4 h-4" />
@@ -182,7 +183,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         </header>
 
         <main className="flex-1 overflow-y-auto px-6 sm:px-12">
-          <div className="w-full max-w-[1500px] mx-auto pb-10">
+          <div className="w-full max-w-[1500px] mx-auto min-h-full flex flex-col justify-center pb-10">
             {step === 1 && (
               <div className="space-y-5">
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -191,7 +192,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                     'Credo backend',
                     backendReady
                       ? 'Reachable on port 8000.'
-                      : 'Not reachable. Start it with: python -m uvicorn credo.api.app:app --port 8000'
+                      : 'Not reachable. Start it with the controls below, or run: python -m uvicorn credo.api.app:app --port 8000'
                   )}
                   {statusCard(
                     ollamaReady,
@@ -218,6 +219,12 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                   <RefreshCw className={`w-3.5 h-3.5 ${isProbing ? 'animate-spin' : ''}`} />
                   <span>Re-check</span>
                 </button>
+
+                <EngineRecoveryPanel
+                  variant="page"
+                  ollamaBaseUrl={baseUrl}
+                  onStatusChange={() => probeOllama()}
+                />
               </div>
             )}
 
@@ -269,7 +276,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                   })}
                 </div>
 
-                <div className="lg:col-span-7">
+                <div className="lg:col-span-7 p-5 sm:p-6 rounded-3xl bg-[var(--bg-surface)] self-start">
                   {isOllamaSelected ? (
                     <OllamaModelManager
                       baseUrl={baseUrl}
@@ -290,7 +297,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             )}
 
             {step === 3 && (
-              <div className="space-y-4 max-w-2xl">
+              <div className="space-y-4 max-w-2xl mx-auto">
                 <div className="p-6 rounded-3xl bg-[var(--accent-lime)]/10">
                   <div className="flex items-center gap-2.5">
                     <Check className="w-5 h-5 text-[var(--accent-lime)] stroke-[2.5]" />
@@ -346,7 +353,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
               <button
                 onClick={() => goTo(step + 1)}
                 disabled={step === 2 && !canLeaveEngineStep}
-                className="flex items-center gap-1.5 px-5 py-2.5 rounded-full text-xs font-bold font-display uppercase tracking-wider bg-[var(--accent-lime)] text-black hover:opacity-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                className="flex items-center gap-1.5 px-5 py-2.5 rounded-full text-xs font-bold font-display uppercase tracking-wider bg-[var(--accent-lime)] text-on-accent hover:opacity-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
                 <span>Continue</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -354,7 +361,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             ) : (
               <button
                 onClick={finish}
-                className="flex items-center gap-1.5 px-5 py-2.5 rounded-full text-xs font-bold font-display uppercase tracking-wider bg-[var(--accent-lime)] text-black hover:opacity-95 transition-all cursor-pointer"
+                className="flex items-center gap-1.5 px-5 py-2.5 rounded-full text-xs font-bold font-display uppercase tracking-wider bg-[var(--accent-lime)] text-on-accent hover:opacity-95 transition-all cursor-pointer"
               >
                 <span>Start verifying</span>
                 <ArrowRight className="w-3.5 h-3.5" />

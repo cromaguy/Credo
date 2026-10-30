@@ -157,9 +157,9 @@ export const AuditTimelineCard: React.FC<AuditTimelineCardProps> = ({
               const isOrange = row.color === 'orange';
 
               const bgClass = isGreen
-                ? 'bg-[var(--accent-lime)] text-black'
+                ? 'bg-[var(--accent-lime)] text-on-accent'
                 : isOrange
-                ? 'bg-[var(--accent-orange)] text-white'
+                ? 'bg-[var(--accent-orange)] text-on-accent'
                 : 'bg-[var(--bg-pill)] text-[var(--text-primary)]';
 
               return (

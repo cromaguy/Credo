@@ -127,9 +127,9 @@ export const CapsuleEqualizerCard: React.FC<CapsuleEqualizerCardProps> = ({
 
               return {
                 bg: isGreen
-                  ? 'bg-[var(--accent-lime)] text-black'
+                  ? 'bg-[var(--accent-lime)] text-on-accent'
                   : isOrange
-                  ? 'bg-[var(--accent-orange)] text-white'
+                  ? 'bg-[var(--accent-orange)] text-on-accent'
                   : 'bg-[var(--bg-pill)] text-[var(--text-primary)]',
                 height: item.tall ? 'h-16' : 'h-11',
               };

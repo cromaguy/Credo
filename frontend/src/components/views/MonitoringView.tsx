@@ -67,7 +67,7 @@ export const MonitoringView: React.FC<MonitoringViewProps> = ({ onClearHistory }
   };
 
   return (
-    <div className="space-y-6 select-none animate-in fade-in duration-200">
+    <div className="space-y-6 select-none animate-fade-in">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-xl sm:text-2xl font-extrabold font-display uppercase tracking-tight text-[var(--text-primary)]">
@@ -96,7 +96,7 @@ export const MonitoringView: React.FC<MonitoringViewProps> = ({ onClearHistory }
       </div>
 
       {message && (
-        <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-semibold text-center animate-in fade-in">
+        <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-semibold text-center animate-fade-in">
           {message}
         </div>
       )}

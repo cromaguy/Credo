@@ -3,7 +3,7 @@ import { Eye, Volume2, Scissors, MessageSquare, Keyboard } from 'lucide-react';
 
 export const InsightsView: React.FC = () => {
   return (
-    <div className="space-y-6 select-none animate-in fade-in duration-200">
+    <div className="space-y-6 select-none animate-fade-in">
       <div>
         <h2 className="text-xl sm:text-2xl font-extrabold font-display uppercase tracking-tight text-[var(--text-primary)]">
           Credo Methodology & Verification Guide

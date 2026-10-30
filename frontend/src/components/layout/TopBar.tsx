@@ -5,7 +5,6 @@ import {
   HelpCircle,
   Search,
   Code2,
-  Sparkles,
   Sun,
   Moon,
   Laptop,
@@ -24,8 +23,6 @@ interface TopBarProps {
   onToggleDeveloperMode: () => void;
   theme: ThemeMode;
   onSelectTheme: (theme: ThemeMode) => void;
-  apiOnline: boolean | null;
-  onOpenSettings: () => void;
   isRunning?: boolean;
   runningProgress?: number;
 }
@@ -38,8 +35,6 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleDeveloperMode,
   theme,
   onSelectTheme,
-  apiOnline,
-  onOpenSettings,
   isRunning = false,
   runningProgress,
 }) => {
@@ -61,7 +56,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         <CredoLogo size="md" />
 
         {isRunning ? (
-          <div className="flex items-center gap-2.5 px-4 py-2 rounded-full bg-accent-active font-bold text-xs animate-in fade-in duration-200">
+          <div className="flex items-center gap-2.5 px-4 py-2 rounded-full bg-accent-active font-bold text-xs animate-fade-in">
             <Loader2 className="w-3.5 h-3.5 animate-spin" />
             <span>Scanning Pipeline {runningProgress !== undefined ? `${runningProgress}%` : ''}</span>
           </div>
@@ -99,46 +94,16 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       <div className="flex items-center gap-3">
-        <button
-          onClick={onOpenSettings}
-          title="Click to configure AI Engine backend"
-          className="flex items-center gap-2 px-3.5 py-2 rounded-full text-xs font-medium bg-[var(--bg-pill)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill-hover)] transition-all cursor-pointer"
-        >
-          <Activity
-            className={`w-3.5 h-3.5 ${
-              apiOnline === true
-                ? 'text-[var(--accent-lime)]'
-                : apiOnline === false
-                ? 'text-rose-500'
-                : 'text-amber-500'
-            }`}
-          />
-          <span className="hidden lg:inline font-medium">
-            {apiOnline === true ? 'Engine Ready' : apiOnline === false ? 'Engine Offline' : 'Connecting'}
-          </span>
-        </button>
-
-        <button
-          onClick={onToggleDeveloperMode}
-          title="Toggle between Simple and Developer Mode"
-          className={`flex items-center gap-2 px-3.5 py-2 rounded-full text-xs font-semibold transition-all duration-150 cursor-pointer ${
-            developerMode
-              ? 'bg-[var(--accent-orange)] text-white font-bold'
-              : 'bg-[var(--bg-pill)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill-hover)]'
-          }`}
-        >
-          {developerMode ? (
-            <>
-              <Code2 className="w-3.5 h-3.5 text-white" />
-              <span className="font-mono text-[11px] font-bold">Dev Mode</span>
-            </>
-          ) : (
-            <>
-              <Sparkles className="w-3.5 h-3.5 text-[var(--accent-lime)]" />
-              <span className="text-[11px]">Simple</span>
-            </>
-          )}
-        </button>
+        {developerMode && (
+          <button
+            onClick={onToggleDeveloperMode}
+            title="Leave developer mode"
+            className="flex items-center gap-2 px-3.5 py-2 rounded-full text-xs font-semibold transition-all duration-150 cursor-pointer bg-[var(--accent-orange)] text-on-accent font-bold"
+          >
+            <Code2 className="w-3.5 h-3.5 text-on-accent" />
+            <span className="font-mono text-[11px] font-bold">Dev Mode</span>
+          </button>
+        )}
 
         <button
           onClick={cycleTheme}
