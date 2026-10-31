@@ -1,5 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { copyFileSync, existsSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -40,6 +40,7 @@ let backendChild: ChildProcessWithoutNullStreams | null = null
 let ollamaChild: ChildProcessWithoutNullStreams | null = null
 let backendOperation: string | null = null
 let ollamaOperation: string | null = null
+let setupOperation: string | null = null
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -76,8 +77,89 @@ const waitForOllama = async (timeoutMs: number) => {
   return false
 }
 
+const venvPythonPath = () =>
+  join(
+    REPO_ROOT,
+    '.venv',
+    process.platform === 'win32' ? 'Scripts' : 'bin',
+    process.platform === 'win32' ? 'python.exe' : 'python'
+  )
+
+/** Prefer the project virtualenv so a UI-started backend has the installed dependencies. */
 const pythonCommand = () =>
-  process.env.CREDO_PYTHON || (process.platform === 'win32' ? 'python' : 'python3')
+  process.env.CREDO_PYTHON ||
+  (existsSync(venvPythonPath())
+    ? venvPythonPath()
+    : process.platform === 'win32'
+      ? 'python'
+      : 'python3')
+
+const runSetupCommand = (command: string, args: string[], cwd = REPO_ROOT) =>
+  new Promise<number>((resolve) => {
+    pushLog('setup', `$ ${command} ${args.join(' ')}`)
+    const child = spawn(command, args, {
+      cwd,
+      env: { ...process.env, PYTHONUNBUFFERED: '1' },
+      shell: process.platform === 'win32',
+    })
+    child.stdout.on('data', (chunk) => pushLog('setup', chunk))
+    child.stderr.on('data', (chunk) => pushLog('setup', chunk))
+    child.on('error', (err) => {
+      pushLog('setup', `failed to launch: ${err.message}`)
+      resolve(1)
+    })
+    child.on('exit', (code) => resolve(code ?? 1))
+  })
+
+/** Creates the venv, installs dependencies and starts the backend from the dev server. */
+const runSetup = async (): Promise<{ ok: boolean; message: string }> => {
+  const venv = venvPythonPath()
+
+  if (!existsSync(venv)) {
+    const systemPython =
+      process.env.CREDO_PYTHON || (process.platform === 'win32' ? 'python' : 'python3')
+    if ((await runSetupCommand(systemPython, ['-m', 'venv', '.venv'])) !== 0) {
+      return { ok: false, message: 'Could not create the Python virtual environment.' }
+    }
+  }
+
+  const marker = join(REPO_ROOT, '.venv', '.credo-installed')
+  if (!existsSync(marker)) {
+    if ((await runSetupCommand(venv, ['-m', 'pip', 'install', '--upgrade', 'pip'])) !== 0) {
+      return { ok: false, message: 'Could not upgrade pip in the virtual environment.' }
+    }
+    if ((await runSetupCommand(venv, ['-m', 'pip', 'install', '-r', 'requirements.txt'])) !== 0) {
+      return { ok: false, message: 'Python dependency installation failed.' }
+    }
+    if ((await runSetupCommand(venv, ['-m', 'pip', 'install', '-e', '.'])) !== 0) {
+      return { ok: false, message: 'Could not install Credo into the virtual environment.' }
+    }
+    writeFileSync(marker, new Date().toISOString(), 'utf8')
+  }
+
+  const envFile = join(REPO_ROOT, '.env')
+  if (!existsSync(envFile) && existsSync(join(REPO_ROOT, '.env.example'))) {
+    copyFileSync(join(REPO_ROOT, '.env.example'), envFile)
+  }
+
+  if (!existsSync(join(REPO_ROOT, 'frontend', 'node_modules'))) {
+    if ((await runSetupCommand('npm', ['install'], join(REPO_ROOT, 'frontend'))) !== 0) {
+      return { ok: false, message: 'Frontend dependency installation failed.' }
+    }
+  }
+
+  if ((await probe(backendHealthUrl)) !== 200) {
+    spawnBackend()
+    if (!(await waitForBackend(BACKEND_START_TIMEOUT_MS))) {
+      return {
+        ok: false,
+        message: 'The backend did not answer /health after setup. Check the log below.',
+      }
+    }
+  }
+
+  return { ok: true, message: 'Credo is set up and the backend is running.' }
+}
 
 const spawnBackend = () => {
   const child = spawn(
@@ -171,6 +253,7 @@ const status = async () => {
       pid: ollamaChild?.pid ?? null,
       operation: ollamaOperation,
     },
+    setup_operation: setupOperation,
     log: logLines.slice(-25).join('\n'),
   }
 }
@@ -240,6 +323,22 @@ export function credoSupervisor(): Plugin {
             })
           } finally {
             backendOperation = null
+          }
+        }
+
+        if (req.method === 'POST' && url === '/__credo/system/setup') {
+          if (setupOperation || backendOperation) {
+            return sendJson(res, 409, { detail: 'A setup or backend operation is already running.' });
+          }
+          setupOperation = 'installing';
+          try {
+            const result = await runSetup();
+            return sendJson(res, result.ok ? 200 : 500, {
+              ...(await status()),
+              ...result,
+            });
+          } finally {
+            setupOperation = null;
           }
         }
 

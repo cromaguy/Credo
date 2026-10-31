@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, Search, History, ArrowRight, Trash2, Loader2, Inbox } from 'lucide-react';
+import { X, Search, History, ArrowRight, Trash2, Loader2, Inbox, RotateCw, ChevronDown } from 'lucide-react';
 import type { ReportSummary } from '../../types/credo';
 import { PlatformBadge } from '../common/PlatformBadge';
 
@@ -7,7 +7,9 @@ interface AuditDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   reports: ReportSummary[];
+  isLoading?: boolean;
   onSelectReport: (videoId: string) => void;
+  onRerunReport?: (videoId: string) => Promise<void> | void;
   onDeleteReport?: (videoId: string) => Promise<void> | void;
   onClearHistory?: () => Promise<void> | void;
   /** Bumped by the shell's search action so the search field takes focus. */
@@ -15,20 +17,61 @@ interface AuditDrawerProps {
 }
 
 const DRAWER_EXIT_MS = 200;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const DATE_RANGES = [
+  { id: 'now', label: 'Last hour' },
+  { id: 'today', label: 'Today' },
+  { id: 'week', label: 'This week' },
+  { id: 'all_time', label: 'All history' },
+];
+
+const SOURCES = [
+  { id: 'all', label: 'All sources' },
+  { id: 'youtube', label: 'YouTube' },
+  { id: 'instagram', label: 'Instagram' },
+  { id: 'tiktok', label: 'TikTok' },
+  { id: 'x', label: 'X / Twitter' },
+  { id: 'upload', label: 'Local files' },
+];
+
+const formatAuditStamp = (iso: string): string => {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  if (Date.now() - date.getTime() < DAY_MS) return time;
+  const sameYear = date.getFullYear() === new Date().getFullYear();
+  return `${date.toLocaleDateString([], {
+    month: 'short',
+    day: 'numeric',
+    year: sameYear ? undefined : 'numeric',
+  })} · ${time}`;
+};
+
+const formatAuditFull = (iso: string): string => {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString();
+};
 
 export const AuditDrawer: React.FC<AuditDrawerProps> = ({
   isOpen,
   onClose,
   reports,
+  isLoading = false,
   onSelectReport,
+  onRerunReport,
   onDeleteReport,
   onClearHistory,
   focusSearchToken = 0,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
+  const [dateRange, setDateRange] = useState('all_time');
+  const [sourceFilter, setSourceFilter] = useState('all');
+  const [openMenu, setOpenMenu] = useState<'date' | 'source' | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const [isClearing, setIsClearing] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [rerunningId, setRerunningId] = useState<string | null>(null);
 
   const [isMounted, setIsMounted] = useState(isOpen);
   const [phase, setPhase] = useState<'in' | 'out'>('in');
@@ -55,7 +98,29 @@ export const AuditDrawer: React.FC<AuditDrawerProps> = ({
 
   const entering = phase === 'in';
 
+  const matchesSource = (item: ReportSummary) => {
+    if (sourceFilter === 'all') return true;
+    const isLocal = !(item.source_url || '').startsWith('http');
+    if (sourceFilter === 'upload') return isLocal;
+    return !isLocal && item.platform === sourceFilter;
+  };
+
+  const matchesDate = (item: ReportSummary) => {
+    if (dateRange === 'all_time') return true;
+    const generated = new Date(item.generated_at).getTime();
+    if (Number.isNaN(generated)) return false;
+    if (dateRange === 'today') {
+      const startOfDay = new Date();
+      startOfDay.setHours(0, 0, 0, 0);
+      return generated >= startOfDay.getTime();
+    }
+    if (dateRange === 'now') return Date.now() - generated <= 60 * 60 * 1000;
+    if (dateRange === 'week') return Date.now() - generated <= 7 * DAY_MS;
+    return true;
+  };
+
   const filtered = reports.filter((r) => {
+    if (!matchesSource(r) || !matchesDate(r)) return false;
     const q = searchQuery.toLowerCase();
     return (
       (r.title || '').toLowerCase().includes(q) ||
@@ -75,6 +140,17 @@ export const AuditDrawer: React.FC<AuditDrawerProps> = ({
       await onClearHistory();
     } finally {
       setIsClearing(false);
+    }
+  };
+
+  const handleRerunItem = async (e: React.MouseEvent, videoId: string) => {
+    e.stopPropagation();
+    if (!onRerunReport || rerunningId) return;
+    setRerunningId(videoId);
+    try {
+      await onRerunReport(videoId);
+    } finally {
+      setRerunningId(null);
     }
   };
 
@@ -156,20 +232,100 @@ export const AuditDrawer: React.FC<AuditDrawerProps> = ({
               className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[var(--bg-surface)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
             />
           </div>
+
+          <div className="mt-2 flex items-center gap-2">
+            <div className="relative flex-1">
+              <button
+                onClick={() => setOpenMenu(openMenu === 'date' ? null : 'date')}
+                className="w-full flex items-center justify-between gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-surface)] text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+              >
+                <span className="truncate">
+                  {DATE_RANGES.find((range) => range.id === dateRange)?.label}
+                </span>
+                <ChevronDown className="w-3.5 h-3.5 opacity-70 shrink-0" />
+              </button>
+
+              {openMenu === 'date' && (
+                <div className="absolute left-0 mt-2 w-full p-1.5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-xl z-50 animate-menu-in">
+                  {DATE_RANGES.map((range) => (
+                    <button
+                      key={range.id}
+                      onClick={() => {
+                        setDateRange(range.id);
+                        setOpenMenu(null);
+                      }}
+                      className={`w-full px-3 py-2 text-left text-xs transition-colors rounded-xl ${
+                        dateRange === range.id
+                          ? 'bg-accent-active font-bold'
+                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill-hover)]'
+                      }`}
+                    >
+                      {range.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="relative flex-1">
+              <button
+                onClick={() => setOpenMenu(openMenu === 'source' ? null : 'source')}
+                className="w-full flex items-center justify-between gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-surface)] text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+              >
+                <span className="truncate">
+                  {SOURCES.find((source) => source.id === sourceFilter)?.label}
+                </span>
+                <ChevronDown className="w-3.5 h-3.5 opacity-70 shrink-0" />
+              </button>
+
+              {openMenu === 'source' && (
+                <div className="absolute right-0 mt-2 w-full p-1.5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-xl z-50 animate-menu-in">
+                  {SOURCES.map((source) => (
+                    <button
+                      key={source.id}
+                      onClick={() => {
+                        setSourceFilter(source.id);
+                        setOpenMenu(null);
+                      }}
+                      className={`w-full px-3 py-2 text-left text-xs transition-colors rounded-xl ${
+                        sourceFilter === source.id
+                          ? 'bg-accent-active font-bold'
+                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill-hover)]'
+                      }`}
+                    >
+                      {source.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 space-y-2.5 bg-[var(--bg-surface)] rounded-t-[2rem]">
-          {filtered.length === 0 ? (
+          {isLoading && filtered.length === 0 ? (
+            <div className="h-full flex flex-col items-center justify-center text-center px-6 gap-2.5">
+              <Loader2 className="w-5 h-5 text-[var(--accent-lime)] animate-spin" />
+              <p className="text-xs font-semibold text-[var(--text-primary)]">
+                Loading audit history…
+              </p>
+              <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                Reading reports from the content lake.
+              </p>
+            </div>
+          ) : filtered.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center px-6 gap-2.5">
               <div className="w-12 h-12 rounded-2xl bg-[var(--bg-pill)] flex items-center justify-center">
                 <Inbox className="w-5 h-5 text-[var(--text-muted)] stroke-[1.8]" />
               </div>
               <p className="text-xs font-semibold text-[var(--text-primary)]">
-                {searchQuery ? 'No matching audits' : 'No audit records in cache'}
+                {searchQuery || dateRange !== 'all_time' || sourceFilter !== 'all'
+                  ? 'No matching audits'
+                  : 'No audit records in cache'}
               </p>
               <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-                {searchQuery
-                  ? 'Try a different ID, URL or verdict.'
+                {searchQuery || dateRange !== 'all_time' || sourceFilter !== 'all'
+                  ? 'Try a different search, date or source filter.'
                   : 'Analyzed videos will appear here automatically.'}
               </p>
             </div>
@@ -188,13 +344,13 @@ export const AuditDrawer: React.FC<AuditDrawerProps> = ({
                     onClose();
                   }}
                   style={{ animationDelay: `${Math.min(index * 28, 250)}ms` }}
-                  className="p-3.5 rounded-2xl bg-[var(--bg-app)] hover:bg-[var(--bg-pill)] flex items-center justify-between gap-3 cursor-pointer group transition-colors relative animate-row-in"
+                  className="p-3.5 rounded-2xl bg-[var(--bg-app)] hover:bg-[var(--bg-pill)] cursor-pointer group transition-colors relative animate-row-in"
                 >
-                  <div className="overflow-hidden space-y-1 flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
+                  <div className="overflow-hidden space-y-1 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0">
                       <PlatformBadge urlOrPath={item.source_url} platform={item.platform} size="sm" />
                       <span
-                        className={`text-xs font-semibold text-[var(--text-primary)] truncate ${
+                        className={`text-xs font-semibold text-[var(--text-primary)] truncate flex-1 min-w-0 ${
                           item.title ? '' : 'font-mono'
                         }`}
                       >
@@ -209,42 +365,63 @@ export const AuditDrawer: React.FC<AuditDrawerProps> = ({
                         {item.video_id}
                       </span>
                     )}
-                  </div>
 
-                  <div className="text-right shrink-0 flex items-center gap-2">
-                    <div>
-                      <span
-                        className={`text-xs font-bold font-display block ${
-                          isCredible
-                            ? 'text-[var(--accent-lime)]'
-                            : isSuspicious
-                            ? 'text-[var(--accent-orange)]'
-                            : 'text-rose-500'
-                        }`}
-                      >
-                        {scorePct}% Real
-                      </span>
-                      <span className="text-[10px] font-mono text-[var(--text-muted)]">
-                        {new Date(item.generated_at).toLocaleDateString([], { month: 'short', day: 'numeric' })}
-                      </span>
-                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                        <span
+                          className={`text-xs font-bold font-display whitespace-nowrap ${
+                            isCredible
+                              ? 'text-[var(--accent-lime)]'
+                              : isSuspicious
+                              ? 'text-[var(--accent-orange)]'
+                              : 'text-rose-500'
+                          }`}
+                        >
+                          {scorePct}% Real
+                        </span>
+                        <span
+                          className="text-[10px] font-mono text-[var(--text-muted)] whitespace-nowrap"
+                          title={formatAuditFull(item.generated_at)}
+                        >
+                          {formatAuditStamp(item.generated_at)}
+                        </span>
+                      </div>
 
-                    {onDeleteReport && (
-                      <button
-                        onClick={(e) => handleDeleteItem(e, item.video_id)}
-                        disabled={isDeletingThis}
-                        title="Delete audit report"
-                        className="p-1.5 rounded-full text-[var(--text-muted)] hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
-                      >
-                        {isDeletingThis ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Trash2 className="w-3.5 h-3.5 stroke-[1.8]" />
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {onRerunReport && (
+                          <button
+                            onClick={(e) => handleRerunItem(e, item.video_id)}
+                            disabled={rerunningId === item.video_id}
+                            title="Re-run this audit"
+                            aria-label={`Re-run audit for ${item.title || item.video_id}`}
+                            className="p-1.5 rounded-full text-[var(--text-muted)] hover:text-[var(--accent-lime)] hover:bg-[var(--accent-lime-bg)] transition-colors cursor-pointer"
+                          >
+                            {rerunningId === item.video_id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <RotateCw className="w-3.5 h-3.5 stroke-[1.8]" />
+                            )}
+                          </button>
                         )}
-                      </button>
-                    )}
 
-                    <ArrowRight className="w-3.5 h-3.5 text-[var(--text-muted)] group-hover:text-[var(--text-primary)] group-hover:translate-x-0.5 transition-all" />
+                        {onDeleteReport && (
+                          <button
+                            onClick={(e) => handleDeleteItem(e, item.video_id)}
+                            disabled={isDeletingThis}
+                            title="Delete audit report"
+                            className="p-1.5 rounded-full text-[var(--text-muted)] hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                          >
+                            {isDeletingThis ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="w-3.5 h-3.5 stroke-[1.8]" />
+                            )}
+                          </button>
+                        )}
+
+                        <ArrowRight className="w-3.5 h-3.5 text-[var(--text-muted)] group-hover:text-[var(--text-primary)] group-hover:translate-x-0.5 transition-all" />
+                      </div>
+                    </div>
                   </div>
                 </div>
               );

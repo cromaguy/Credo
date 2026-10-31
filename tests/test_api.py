@@ -152,3 +152,43 @@ def test_ollama_models_api():
         data = resp.json()
         assert data["status"] == "ok"
         assert "llama3:latest" in data["models"]
+
+
+@patch("requests.delete")
+def test_ollama_model_delete_api(mock_delete):
+    mock_delete.return_value.status_code = 200
+
+    resp = client.delete(
+        "/api/v1/settings/ollama/models/llama3:latest?base_url=http://localhost:11434"
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "ok"
+    assert mock_delete.call_args.kwargs["json"] == {"model": "llama3:latest"}
+
+
+def test_llm_settings_persist_to_disk(tmp_path, monkeypatch):
+    from credo.config import apply_persisted_llm_settings, llm_settings_path
+
+    monkeypatch.setattr(settings, "credo_data_dir", str(tmp_path))
+    monkeypatch.setattr(settings, "llm_provider", "ollama")
+
+    resp = client.post(
+        "/api/v1/settings/llm",
+        json={"provider": "openai", "model": "gpt-4o-mini", "base_url": "http://box:11434"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["active_provider"] == "openai"
+
+    saved = json.loads(llm_settings_path().read_text(encoding="utf-8"))
+    assert saved == {
+        "provider": "openai",
+        "model": "gpt-4o-mini",
+        "base_url": "http://box:11434",
+    }
+
+    monkeypatch.setattr(settings, "llm_provider", "ollama")
+    apply_persisted_llm_settings()
+    assert settings.llm_provider == "openai"
+
+    assert client.post("/api/v1/settings/llm", json={"provider": "skynet"}).status_code == 422

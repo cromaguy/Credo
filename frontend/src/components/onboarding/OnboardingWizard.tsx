@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, ArrowLeft, ArrowRight, Check, Cpu, RefreshCw, Zap } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ArrowRight, Check, Cpu, Loader2, RefreshCw, Zap } from 'lucide-react';
 import type { LLMConfig, OllamaStatus } from '../../types/credo';
 import { OllamaModelManager } from '../settings/OllamaModelManager';
 import { EngineRecoveryPanel } from '../system/EngineRecoveryPanel';
@@ -46,6 +46,13 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   const [localConfig, setLocalConfig] = useState<LLMConfig>(config);
   const [ollamaStatus, setOllamaStatus] = useState<OllamaStatus | null>(null);
   const [isProbing, setIsProbing] = useState(false);
+  const [backendUp, setBackendUp] = useState(apiOnline === true);
+  const [setupState, setSetupState] = useState<'idle' | 'running' | 'done' | 'error'>('idle');
+  const [setupMessage, setSetupMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (apiOnline === true) setBackendUp(true);
+  }, [apiOnline]);
 
   // Re-seed local edits whenever the wizard is (re)opened.
   useEffect(() => {
@@ -57,6 +64,31 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   }, [isOpen, config]);
 
   const baseUrl = localConfig.base_url || DEFAULT_OLLAMA_URL;
+
+  const runSetup = async () => {
+    setSetupState('running');
+    setSetupMessage('Creating the Python environment, installing dependencies and starting the backend…');
+    try {
+      const resp = await fetch('/__credo/system/setup', { method: 'POST' });
+      const data = await resp.json().catch(() => null);
+      if (resp.ok && data?.ok) {
+        setBackendUp(true);
+        setSetupState('done');
+        setSetupMessage(data.message || 'Credo is set up and the backend is running.');
+        probeOllama();
+        return;
+      }
+      setSetupState('error');
+      setSetupMessage(
+        data?.message || 'Setup could not finish. Open Settings → General → Processes for the log.'
+      );
+    } catch {
+      setSetupState('error');
+      setSetupMessage(
+        'Setup is only available through the Vite dev server. Run npm run dev (or launch.sh / launch.bat) and try again.'
+      );
+    }
+  };
 
   const probeOllama = useCallback(async () => {
     setIsProbing(true);
@@ -82,7 +114,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
 
   if (!isOpen) return null;
 
-  const backendReady = apiOnline === true;
+  const backendReady = backendUp || apiOnline === true;
   const ollamaReady = Boolean(ollamaStatus?.running);
   const modelReady = Boolean(
     ollamaStatus?.running && isModelInstalled(localConfig.model || '', ollamaStatus.models)
@@ -219,6 +251,44 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                   <RefreshCw className={`w-3.5 h-3.5 ${isProbing ? 'animate-spin' : ''}`} />
                   <span>Re-check</span>
                 </button>
+
+                {!backendReady && (
+                  <div className="p-5 rounded-3xl bg-[var(--bg-surface)] space-y-3">
+                    <div>
+                      <span className="text-sm font-bold text-[var(--text-primary)] block">
+                        First-time setup
+                      </span>
+                      <p className="text-[11px] text-[var(--text-secondary)] mt-1 leading-relaxed max-w-2xl">
+                        Create the Python virtual environment, install backend and frontend
+                        dependencies, copy the environment template and start the engine — without
+                        leaving Credo.
+                      </p>
+                    </div>
+                    <button
+                      onClick={runSetup}
+                      disabled={setupState === 'running'}
+                      className="flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-bold bg-[var(--accent-lime)] text-on-accent hover:opacity-95 transition-all disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+                    >
+                      {setupState === 'running' ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Zap className="w-3.5 h-3.5" />
+                      )}
+                      <span>{setupState === 'running' ? 'Setting up…' : 'Set up Credo'}</span>
+                    </button>
+                    {setupMessage && (
+                      <p
+                        className={`text-[11px] leading-relaxed ${
+                          setupState === 'error'
+                            ? 'text-[var(--accent-danger)]'
+                            : 'text-[var(--text-muted)]'
+                        }`}
+                      >
+                        {setupMessage}
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 <EngineRecoveryPanel
                   variant="page"

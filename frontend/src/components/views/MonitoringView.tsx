@@ -111,7 +111,13 @@ export const MonitoringView: React.FC<MonitoringViewProps> = ({ onClearHistory }
           </div>
           <div className="my-4">
             <span className="text-3xl font-extrabold font-display text-[var(--text-primary)]">
-              {loading ? '--' : status ? 'ONLINE' : 'OFFLINE'}
+              {loading ? (
+                <Loader2 className="w-6 h-6 animate-spin text-[var(--text-muted)]" />
+              ) : status ? (
+                'ONLINE'
+              ) : (
+                'OFFLINE'
+              )}
             </span>
             <p className="text-xs text-[var(--text-muted)] mt-1">FastAPI Backend • Port 8000</p>
           </div>
@@ -130,7 +136,11 @@ export const MonitoringView: React.FC<MonitoringViewProps> = ({ onClearHistory }
           </div>
           <div className="my-4">
             <span className="text-3xl font-extrabold font-display text-[var(--text-primary)]">
-              {loading ? '--' : `${status?.content_lake_size_mb ?? 0} MB`}
+              {loading ? (
+                <Loader2 className="w-6 h-6 animate-spin text-[var(--text-muted)]" />
+              ) : (
+                `${status?.content_lake_size_mb ?? 0} MB`
+              )}
             </span>
             <p className="text-xs text-[var(--text-muted)] mt-1">
               {status?.content_lake_folders ?? 0} video directories cached
@@ -150,7 +160,11 @@ export const MonitoringView: React.FC<MonitoringViewProps> = ({ onClearHistory }
           </div>
           <div className="my-4">
             <span className="text-3xl font-extrabold font-display text-[var(--text-primary)]">
-              {loading ? '--' : status?.reports_cached ?? 0}
+              {loading ? (
+                <Loader2 className="w-6 h-6 animate-spin text-[var(--text-muted)]" />
+              ) : (
+                (status?.reports_cached ?? 0)
+              )}
             </span>
             <p className="text-xs text-[var(--text-muted)] mt-1">Permanent cryptographic JSON/MD records</p>
           </div>

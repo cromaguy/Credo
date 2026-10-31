@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Check, Download, Loader2, RefreshCw, Search, X } from 'lucide-react';
+import { AlertTriangle, Check, Cpu, Download, Loader2, Search, Trash2, X } from 'lucide-react';
 import type { OllamaCatalog, OllamaPull, OllamaStatus } from '../../types/credo';
 import { DEFAULT_OLLAMA_URL, isModelInstalled } from '../../utils/ollama';
 
@@ -42,6 +42,8 @@ export const OllamaModelManager: React.FC<OllamaModelManagerProps> = ({
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [customModel, setCustomModel] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<string | null>(null);
+  const [deletingModel, setDeletingModel] = useState<string | null>(null);
 
   // Held in a ref so an inline parent callback cannot retrigger the status fetch on every render.
   const onStatusChangeRef = useRef(onStatusChange);
@@ -189,6 +191,29 @@ export const OllamaModelManager: React.FC<OllamaModelManagerProps> = ({
     }
   };
 
+  const deleteModel = async (modelName: string) => {
+    setDeletingModel(modelName);
+    setActionError(null);
+    try {
+      const target = encodeURIComponent(baseUrl || DEFAULT_OLLAMA_URL);
+      const resp = await fetch(
+        `/api/v1/settings/ollama/models/${encodeURIComponent(modelName)}?base_url=${target}`,
+        { method: 'DELETE' }
+      );
+      const data: { status: string; message?: string } = await resp.json();
+      if (data.status !== 'ok') {
+        setActionError(data.message || `Could not remove ${modelName}.`);
+        return;
+      }
+      setPendingDelete(null);
+      await refreshStatus();
+    } catch {
+      setActionError(`Could not remove ${modelName}.`);
+    } finally {
+      setDeletingModel(null);
+    }
+  };
+
   const installed = status?.models ?? [];
   const modelOptions =
     selectedModel && !installed.includes(selectedModel)
@@ -199,21 +224,6 @@ export const OllamaModelManager: React.FC<OllamaModelManagerProps> = ({
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <label className="text-xs font-bold text-[var(--text-muted)] uppercase tracking-wider font-mono">
-          Ollama Engine
-        </label>
-        <button
-          onClick={refreshStatus}
-          disabled={isChecking}
-          aria-label="Re-check Ollama status"
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[10px] font-semibold bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors disabled:opacity-60 cursor-pointer"
-        >
-          <RefreshCw className={`w-3 h-3 ${isChecking ? 'animate-spin' : ''}`} />
-          <span>Re-check</span>
-        </button>
-      </div>
-
       {isChecking && !status && (
         <div className="p-3 rounded-2xl bg-[var(--bg-app)] text-xs text-[var(--text-muted)] flex items-center gap-2">
           <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -221,47 +231,85 @@ export const OllamaModelManager: React.FC<OllamaModelManagerProps> = ({
         </div>
       )}
 
-      {status && isRunning && (
-        <div className="p-3 rounded-2xl bg-[var(--accent-lime)]/10 text-xs flex items-center gap-2">
-          <Check className="w-4 h-4 text-[var(--accent-lime)] shrink-0" />
-          <span className="text-[var(--text-primary)]">
-            <span className="font-semibold">Ollama {status.version ?? ''} is running.</span>{' '}
-            {status.model_count ?? installed.length} model(s) installed.
-          </span>
-        </div>
-      )}
+      <div className="space-y-2">
+        <span className="text-[11px] font-semibold text-[var(--text-secondary)] block">
+          Installed models
+        </span>
 
-      {status && !isRunning && (
-        <div className="p-4 rounded-2xl bg-[var(--accent-danger)]/10 text-xs space-y-1.5">
-          <div className="flex items-center gap-2 text-[var(--accent-danger)] font-semibold">
-            <AlertTriangle className="w-4 h-4 shrink-0" />
-            <span>Ollama is not available</span>
+        {modelOptions.length === 0 ? (
+          <div className="p-4 rounded-2xl bg-[var(--bg-app)] text-[11px] text-[var(--text-muted)] leading-relaxed">
+            Nothing installed yet — pick a model from the library below, or enter a tag to download.
           </div>
-          <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
-            {status.message}
-          </p>
-        </div>
-      )}
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {modelOptions.map((modelName) => {
+              const isSelected = selectedModel === modelName;
+              const isInstalled = installed.includes(modelName);
+              return (
+                <div key={modelName} className="relative group">
+                  <button
+                    onClick={() => onSelectModel(modelName)}
+                    disabled={!isRunning}
+                    aria-pressed={isSelected}
+                    className={`w-full p-3 rounded-2xl text-left transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed flex flex-col ${
+                      isSelected
+                        ? 'bg-accent-active font-bold'
+                        : 'bg-[var(--bg-app)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill)]'
+                    }`}
+                  >
+                    <span className="flex items-start justify-between w-full">
+                      <Cpu className="w-4 h-4 stroke-[2]" />
+                      {isSelected && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+                    </span>
+                    <span className="text-xs font-mono font-bold block mt-2 pr-6 truncate">
+                      {modelName}
+                    </span>
+                    {!isInstalled && (
+                      <span className="text-[10px] opacity-70 block mt-0.5">not installed</span>
+                    )}
+                  </button>
 
-      <div>
-        <label className="text-xs text-[var(--text-muted)] block mb-1.5">Model Name</label>
-        <select
-          value={selectedModel}
-          onChange={(e) => onSelectModel(e.target.value)}
-          disabled={!isRunning || modelOptions.length === 0}
-          className="w-full px-4 py-3 rounded-2xl bg-[var(--bg-app)] text-xs font-mono text-[var(--text-primary)] focus:outline-none disabled:opacity-60 cursor-pointer"
-        >
-          {modelOptions.length === 0 ? (
-            <option value="">No models installed — download one below</option>
-          ) : (
-            modelOptions.map((modelName) => (
-              <option key={modelName} value={modelName}>
-                {modelName}
-                {installed.includes(modelName) ? '' : ' (not installed)'}
-              </option>
-            ))
-          )}
-        </select>
+                  {isInstalled && isRunning && (
+                    <button
+                      onClick={() => setPendingDelete(modelName)}
+                      aria-label={`Remove ${modelName} from disk`}
+                      title={`Remove ${modelName} from disk`}
+                      disabled={deletingModel === modelName}
+                      className="absolute bottom-2 right-2 w-6 h-6 rounded-full flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--accent-danger)] hover:bg-[var(--bg-pill)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-all cursor-pointer disabled:opacity-50"
+                    >
+                      {deletingModel === modelName ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {pendingDelete && (
+          <div className="flex items-center gap-2 p-3 rounded-2xl bg-[var(--accent-danger)]/10 text-[11px] text-[var(--accent-danger)]">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span className="flex-1 min-w-0 truncate font-mono">{pendingDelete}</span>
+            <span className="text-[var(--text-secondary)] shrink-0">Remove from disk?</span>
+            <button
+              onClick={() => deleteModel(pendingDelete)}
+              disabled={deletingModel !== null}
+              className="px-2.5 py-1 rounded-full bg-[var(--accent-danger)] text-white font-bold disabled:opacity-60 cursor-pointer shrink-0"
+            >
+              {deletingModel === pendingDelete ? 'Removing…' : 'Remove'}
+            </button>
+            <button
+              onClick={() => setPendingDelete(null)}
+              className="px-2.5 py-1 rounded-full bg-[var(--bg-pill)] text-[var(--text-primary)] font-semibold cursor-pointer shrink-0"
+            >
+              Cancel
+            </button>
+          </div>
+        )}
       </div>
 
       {showDownloader && (

@@ -16,10 +16,17 @@ logger = logging.getLogger(__name__)
 class VerificationJob:
     """Represents a single asynchronous verification task."""
 
-    def __init__(self, job_id: str, source_url: str, llm_config: Optional[Dict[str, Any]] = None):
+    def __init__(
+        self,
+        job_id: str,
+        source_url: str,
+        llm_config: Optional[Dict[str, Any]] = None,
+        video_id: Optional[str] = None,
+    ):
         self.job_id = job_id
         self.source_url = source_url
         self.llm_config = llm_config or {}
+        self.target_video_id = video_id
         self.status = "queued"  # queued, running, completed, failed, cancelled
         self.cancel_requested = False
         self.created_at = datetime.now(timezone.utc).isoformat()
@@ -85,10 +92,15 @@ class JobManager:
         self.jobs: Dict[str, VerificationJob] = {}
 
     def create_job(
-        self, source_url: str, llm_config: Optional[Dict[str, Any]] = None
+        self,
+        source_url: str,
+        llm_config: Optional[Dict[str, Any]] = None,
+        video_id: Optional[str] = None,
     ) -> VerificationJob:
         job_id = f"job_{uuid.uuid4().hex[:12]}"
-        job = VerificationJob(job_id=job_id, source_url=source_url, llm_config=llm_config)
+        job = VerificationJob(
+            job_id=job_id, source_url=source_url, llm_config=llm_config, video_id=video_id
+        )
         self.jobs[job_id] = job
         return job
 
@@ -140,6 +152,7 @@ class JobManager:
                 url_or_path=job.source_url,
                 progress_callback=_progress_cb,
                 llm_client=llm_client,
+                target_video_id=job.target_video_id,
             )
 
         try:

@@ -6,8 +6,10 @@ import {
   Copy,
   ExternalLink,
   RotateCcw,
+  RotateCw,
   Check,
   FileCode,
+  FileText,
 } from 'lucide-react';
 import type { CredibilityVerdict, TrustScoreCard } from '../../types/credo';
 import { PlatformBadge } from '../common/PlatformBadge';
@@ -15,12 +17,14 @@ import { PlatformBadge } from '../common/PlatformBadge';
 interface ScorecardHeroProps {
   scorecard: TrustScoreCard;
   onReset: () => void;
+  onRerun?: (videoId: string) => void;
   developerMode?: boolean;
 }
 
 export const ScorecardHero: React.FC<ScorecardHeroProps> = ({
   scorecard,
   onReset,
+  onRerun,
   developerMode = false,
 }) => {
   const [copied, setCopied] = useState(false);
@@ -134,6 +138,16 @@ Source: ${source_url}`;
             <span>{copied ? 'Copied' : 'Share'}</span>
           </button>
 
+          <a
+            href={`/api/v1/reports/${encodeURIComponent(video_id)}/markdown`}
+            download
+            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
+            title="Download the audit as a Markdown report"
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span>Report</span>
+          </a>
+
           {developerMode && (
             <button
               onClick={handleDownloadJson}
@@ -145,9 +159,19 @@ Source: ${source_url}`;
             </button>
           )}
 
+          {onRerun && (
+            <button
+              onClick={() => onRerun(video_id)}
+              className="flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-bold font-display uppercase tracking-wider bg-[var(--accent-lime)] text-on-accent hover:opacity-90 transition-opacity cursor-pointer"
+            >
+              <RotateCw className="w-3.5 h-3.5" />
+              <span>Run Again</span>
+            </button>
+          )}
+
           <button
             onClick={onReset}
-            className="flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-bold font-display uppercase tracking-wider bg-[var(--text-primary)] text-[var(--bg-surface)] hover:opacity-90 transition-opacity cursor-pointer ml-1"
+            className="flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-bold font-display uppercase tracking-wider bg-[var(--bg-pill)] text-[var(--text-primary)] hover:bg-[var(--bg-pill-hover)] transition-colors cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>New Scan</span>

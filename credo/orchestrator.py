@@ -42,6 +42,7 @@ class CredoPipeline:
         url_or_path: str,
         progress_callback: Callable[[dict[str, Any]], None] | None = None,
         llm_client: BaseLLMClient | None = None,
+        target_video_id: str | None = None,
     ) -> TrustScoreCard:
         """Runs end-to-end verification pipeline on a video URL or local file."""
 
@@ -56,7 +57,7 @@ class CredoPipeline:
 
         logger.info(f"Starting Level 0 Ingestion for: {url_or_path}")
         notify(0, "ingestion", "Fetching video stream and extracting metadata...", 15)
-        ingestion = self.ingestion_broker.ingest(url_or_path)
+        ingestion = self.ingestion_broker.ingest(url_or_path, target_video_id=target_video_id)
 
         logger.info(
             f"Starting Level 1 Intelligent Preprocessing for video_id: {ingestion.video_id}"

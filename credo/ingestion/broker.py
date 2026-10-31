@@ -50,10 +50,14 @@ class IngestionBroker:
 
         return "vid_" + hashlib.md5(canonical.encode("utf-8")).hexdigest()[:12]
 
-    def ingest(self, url_or_path: str) -> IngestionResult:
-        """Ingests video from a URL or local path, writing raw artifacts into the Content Lake."""
+    def ingest(self, url_or_path: str, target_video_id: str | None = None) -> IngestionResult:
+        """Ingests video from a URL or local path, writing raw artifacts into the Content Lake.
+
+        ``target_video_id`` pins the lake folder, which lets a re-run reuse the media
+        already cached for that audit instead of downloading it again.
+        """
         ensure_ffmpeg_in_path()
-        video_id = self.generate_video_id(url_or_path)
+        video_id = target_video_id or self.generate_video_id(url_or_path)
         platform = self.identify_platform(url_or_path)
         video_dir = self.content_lake.get_video_dir(video_id)
         local_video_path = video_dir / "raw_video.mp4"
@@ -79,6 +83,36 @@ class IngestionBroker:
                 title=local_src.stem,
                 duration_seconds=30.0,
                 fps=30.0,
+                raw_metadata=meta,
+            )
+
+        cached_media = None
+        if target_video_id:
+            cached_media = next(
+                (
+                    f
+                    for f in sorted(video_dir.glob("raw_video.*"))
+                    if f.is_file()
+                    and f.suffix.lower() in {".mp4", ".webm", ".mkv", ".mov", ".avi"}
+                    and f.stat().st_size > 1024
+                ),
+                None,
+            )
+
+        if cached_media is not None:
+            meta = self.content_lake.load_metadata(video_id) or {}
+            return IngestionResult(
+                video_id=video_id,
+                source_url=url_or_path,
+                platform=self.identify_platform(str(meta.get("webpage_url") or url_or_path)),
+                local_video_path=str(cached_media),
+                title=meta.get("title")
+                or (None if url_or_path.startswith("http") else Path(url_or_path).stem),
+                description=meta.get("description") or "",
+                duration_seconds=float(meta.get("duration") or 30.0),
+                fps=float(meta.get("fps") or 30.0),
+                upload_timestamp=str(meta.get("upload_date") or ""),
+                uploader=str(meta.get("uploader") or ""),
                 raw_metadata=meta,
             )
 

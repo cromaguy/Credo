@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 ASR_MODELS = ["tiny", "base", "small", "medium"]
 FRAME_SAMPLE_MIN = 6
 FRAME_SAMPLE_MAX = 120
+LLM_PROVIDERS = ["ollama", "offline", "openai", "anthropic", "custom_openai"]
 
 
 class Settings(BaseSettings):
@@ -126,4 +127,62 @@ def save_media_settings(speech_enabled: bool, asr_model: str, frame_sample_count
     return path
 
 
+def llm_settings_path() -> Path:
+    """Location of the engine defaults written by the UI."""
+    return Path(settings.credo_data_dir) / "settings" / "llm.json"
+
+
+def load_persisted_llm_settings() -> dict[str, Any]:
+    """Reads the persisted engine defaults, ignoring a missing or corrupt file."""
+    path = llm_settings_path()
+    if not path.exists():
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError) as e:
+        logger.warning(f"Ignoring unreadable engine settings at {path}: {e}")
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def apply_persisted_llm_settings() -> dict[str, Any]:
+    """Overrides engine defaults with the values saved from Settings → AI Engine."""
+    data = load_persisted_llm_settings()
+
+    if data.get("provider") in LLM_PROVIDERS:
+        settings.llm_provider = data["provider"]
+    if isinstance(data.get("model"), str) and data["model"].strip():
+        settings.ollama_model = data["model"]
+    if isinstance(data.get("base_url"), str) and data["base_url"].strip():
+        settings.ollama_base_url = data["base_url"]
+    return data
+
+
+def save_llm_settings(provider: str, model: str | None, base_url: str | None) -> Path:
+    """Persists non-secret engine defaults; API keys stay client-side and per job."""
+    if provider not in LLM_PROVIDERS:
+        raise ValueError(f"Unsupported provider '{provider}'.")
+
+    payload = {
+        "provider": provider,
+        "model": (model or "").strip(),
+        "base_url": (base_url or "").strip(),
+    }
+    path = llm_settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_suffix(".json.tmp")
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2)
+    os.replace(tmp_path, path)
+
+    settings.llm_provider = payload["provider"]
+    if payload["model"]:
+        settings.ollama_model = payload["model"]
+    if payload["base_url"]:
+        settings.ollama_base_url = payload["base_url"]
+    return path
+
+
 apply_persisted_media_settings()
+apply_persisted_llm_settings()

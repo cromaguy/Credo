@@ -39,6 +39,8 @@ from credo.config import (
     ASR_MODELS,
     FRAME_SAMPLE_MAX,
     FRAME_SAMPLE_MIN,
+    LLM_PROVIDERS,
+    save_llm_settings,
     save_media_settings,
     settings,
 )
@@ -511,7 +513,40 @@ def get_report_frames(video_id: str, response: Response):
         for p in frames_dir.iterdir()
         if p.is_file() and p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
     )
-    return {"video_id": video_id, "frames": names}
+    real_frames = [n for n in names if n.startswith("frame_")]
+    if real_frames:
+        names = real_frames
+    return {"video_id": video_id, "frames": names, "count": len(names)}
+
+
+@app.post("/api/v1/reports/{video_id}/rerun", status_code=status.HTTP_202_ACCEPTED)
+async def rerun_report(video_id: str, background_tasks: BackgroundTasks):
+    """Re-runs a stored audit, reusing the media already cached for it."""
+    json_path = Path(settings.reports_dir) / f"report_{video_id}.json"
+    if not json_path.exists():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Report for video '{video_id}' not found.",
+        )
+
+    with open(json_path, "r", encoding="utf-8") as f:
+        report = json.load(f)
+
+    source_url = (report.get("source_url") or "").strip()
+    if not source_url:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The stored audit has no source to re-run.",
+        )
+
+    job = job_manager.create_job(source_url=source_url, video_id=video_id)
+    background_tasks.add_task(job_manager.run_job, job.job_id)
+    return {
+        "job_id": job.job_id,
+        "status": job.status,
+        "video_id": video_id,
+        "message": "Re-run started from the cached media.",
+    }
 
 
 @app.get("/api/v1/reports/{video_id}")
@@ -577,6 +612,12 @@ def update_media_settings(req: MediaSettingsRequest):
     return get_media_settings()
 
 
+class LLMSettingsRequest(BaseModel):
+    provider: str
+    model: Optional[str] = None
+    base_url: Optional[str] = None
+
+
 @app.get("/api/v1/settings/llm")
 def get_llm_settings():
     """Returns active LLM configuration and available providers."""
@@ -593,6 +634,19 @@ def get_llm_settings():
             {"id": "anthropic", "name": "Anthropic (Claude)", "type": "cloud"},
         ],
     }
+
+
+@app.post("/api/v1/settings/llm")
+def update_llm_settings(req: LLMSettingsRequest):
+    """Persists non-secret engine defaults so restarts and API clients follow the UI choice."""
+    if req.provider not in LLM_PROVIDERS:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Unsupported provider '{req.provider}'.",
+        )
+
+    save_llm_settings(req.provider, req.model, req.base_url)
+    return {**get_llm_settings(), "status": "ok", "message": "Engine defaults saved."}
 
 
 @app.post("/api/v1/settings/llm/test")
@@ -804,6 +858,38 @@ def list_ollama_models(base_url: str = Query(default="http://localhost:11434")):
         return {"status": "error", "models": [], "message": f"Status {resp.status_code}"}
     except Exception as e:
         return {"status": "error", "models": [], "message": str(e)}
+
+
+@app.delete("/api/v1/settings/ollama/models/{model_name:path}")
+def delete_ollama_model(
+    model_name: str, base_url: str = Query(default="http://localhost:11434")
+):
+    """Removes an installed model from the local Ollama store to free disk space."""
+    clean_url = (base_url or "http://localhost:11434").rstrip("/")
+    name = model_name.strip()
+    if not name:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="A model name is required.",
+        )
+
+    try:
+        resp = requests.delete(f"{clean_url}/api/delete", json={"model": name}, timeout=20)
+    except Exception as e:
+        return {"status": "error", "model": name, "message": f"Could not reach Ollama: {e!s}"}
+
+    if resp.status_code in (200, 204):
+        return {"status": "ok", "model": name, "message": f"Removed {name} from disk."}
+
+    try:
+        detail = resp.json().get("error") or ""
+    except Exception:
+        detail = resp.text[:200]
+    return {
+        "status": "error",
+        "model": name,
+        "message": detail or f"Ollama returned HTTP {resp.status_code}.",
+    }
 
 
 @app.get("/api/v1/settings/ollama/status")

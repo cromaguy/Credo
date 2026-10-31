@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   X,
   Cpu,
   Zap,
   RefreshCw,
+  Loader2,
   Eye,
   EyeOff,
   Palette,
@@ -24,11 +25,18 @@ import {
   HardDrive,
   Cloud,
   Server,
+  Info,
+  Users,
+  KeyRound,
+  Film,
+  LayoutGrid,
+  LayoutList,
 } from 'lucide-react';
-import type { LLMConfig, OllamaStatus } from '../../types/credo';
+import type { LLMConfig, OllamaStatus, VerificationJob } from '../../types/credo';
 import { ACCENTS, type AccentId, type ThemeMode } from '../../hooks/useTheme';
 import type { UserPreferences } from '../../hooks/usePreferences';
 import { OllamaModelManager } from './OllamaModelManager';
+import { CredoLogo } from '../common/CredoLogo';
 import { EngineRecoveryPanel } from '../system/EngineRecoveryPanel';
 
 interface SettingsModalProps {
@@ -48,6 +56,8 @@ interface SettingsModalProps {
   historyCount?: number;
   onClearHistory?: () => Promise<void> | void;
   onRunOnboarding?: () => void;
+  /** Jumps to the Monitoring dashboard from the diagnostics row. */
+  onOpenMonitoring?: () => void;
   openTab?: SettingsTab;
 }
 
@@ -61,6 +71,98 @@ interface MediaSettings {
 }
 
 const FRAME_SAMPLE_OPTIONS = [12, 30, 60];
+
+const CardPill: React.FC<{ text: string; tone?: 'ok' | 'warn' | 'neutral' }> = ({
+  text,
+  tone = 'neutral',
+}) => (
+  <span
+    className={`flex items-center gap-1.5 w-full min-w-0 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold whitespace-nowrap overflow-hidden ${
+      tone === 'ok'
+        ? 'bg-[var(--accent-lime-bg)] text-[var(--accent-lime)]'
+        : tone === 'warn'
+          ? 'bg-[var(--accent-orange-bg)] text-[var(--accent-orange)]'
+          : 'bg-[var(--bg-pill)] text-[var(--text-secondary)]'
+    }`}
+  >
+    <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" />
+    <span className="truncate">{text}</span>
+  </span>
+);
+
+/** Same silhouette as the AI Engine switcher cards: icon, title, status pill. */
+const ChoiceCard: React.FC<{
+  icon: React.ReactNode;
+  title: string;
+  hint?: string;
+  status?: string;
+  tone?: 'ok' | 'warn' | 'neutral';
+  selected?: boolean;
+  onClick: () => void;
+}> = ({ icon, title, hint, status, tone = 'neutral', selected = false, onClick }) => (
+  <button
+    onClick={onClick}
+    aria-pressed={selected}
+    className={`p-3.5 rounded-2xl text-left transition-all cursor-pointer flex flex-col ${
+      selected
+        ? 'bg-accent-active font-bold'
+        : 'bg-[var(--bg-app)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill)]'
+    }`}
+  >
+    <span className="flex items-start justify-between w-full">
+      {icon}
+      {selected && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+    </span>
+    <span className="text-sm font-bold font-display block mt-2.5">{title}</span>
+    {hint && (
+      <span className="text-[10px] block mt-1 opacity-70 leading-snug">{hint}</span>
+    )}
+    {status && (
+      <span className="block mt-1.5">
+        <CardPill text={status} tone={tone} />
+      </span>
+    )}
+  </button>
+);
+
+const SettingCard: React.FC<{
+  icon?: React.ReactNode;
+  title: string;
+  description?: string;
+  right?: React.ReactNode;
+  children?: React.ReactNode;
+}> = ({ icon, title, description, right, children }) => (
+  <div className="p-4 rounded-2xl bg-[var(--bg-app)]">
+    <div className="flex items-start justify-between gap-3">
+      <div className="min-w-0">
+        <span className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)]">
+          {icon}
+          {title}
+        </span>
+        {description && (
+          <p className="text-[11px] text-[var(--text-muted)] mt-1 leading-snug">{description}</p>
+        )}
+      </div>
+      {right && <div className="shrink-0">{right}</div>}
+    </div>
+    {children && <div className="mt-3">{children}</div>}
+  </div>
+);
+
+const ToggleSwitch: React.FC<{ checked: boolean; onChange: (value: boolean) => void }> = ({
+  checked,
+  onChange,
+}) => (
+  <label className="relative inline-flex items-center cursor-pointer">
+    <input
+      type="checkbox"
+      checked={checked}
+      onChange={(e) => onChange(e.target.checked)}
+      className="sr-only peer"
+    />
+    <div className="w-11 h-6 bg-[var(--bg-pill)] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[var(--accent-lime)]"></div>
+  </label>
+);
 
 /** Tabs other screens deep-link into. Each maps onto a leaf of the settings tree. */
 export type SettingsTab =
@@ -94,6 +196,12 @@ const NAV: NavNode[] = [
         id: 'general.setup',
         label: 'Guided setup',
         keywords: 'onboarding wizard first run start over',
+      },
+      {
+        id: 'general.runtime',
+        label: 'Processes',
+        keywords: 'runtime recovery restart backend ollama engine status repair daemon',
+        description: 'Start, restart or repair the backend and Ollama processes.',
       },
     ],
   },
@@ -171,12 +279,6 @@ const NAV: NavNode[] = [
           },
         ],
       },
-      {
-        id: 'engine.runtime',
-        label: 'Runtime & recovery',
-        keywords: 'restart backend engine status repair daemon',
-        description: 'Start, restart or repair the backend and Ollama processes.',
-      },
     ],
   },
   {
@@ -212,6 +314,12 @@ const NAV: NavNode[] = [
         keywords: 'hotkeys keys ctrl',
       },
     ],
+  },
+  {
+    id: 'about',
+    label: 'About',
+    icon: Info,
+    keywords: 'version build release documentation api license credits',
   },
   {
     id: 'developer',
@@ -290,11 +398,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   historyCount = 0,
   onClearHistory,
   onRunOnboarding,
+  onOpenMonitoring,
   openTab,
 }) => {
   const [activeNode, setActiveNode] = useState<string>(LEGACY_LEAF[openTab ?? 'general']);
   const [query, setQuery] = useState('');
   const [direction, setDirection] = useState<'forward' | 'back'>('forward');
+  // Remembers which deep link was last honoured so reopening from the same entry
+  // keeps the page you were on instead of snapping back to the category root.
+  const appliedTabRef = useRef<SettingsTab | null>(openTab ?? null);
 
   const goToNode = (id: string) => {
     if (id === activeNode) return;
@@ -317,6 +429,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     suggest_offline?: boolean;
   }>({ status: null, message: '' });
   const [savedNotice, setSavedNotice] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [media, setMedia] = useState<MediaSettings>({
     speech_enabled: true,
     asr_model: 'base',
@@ -331,12 +444,45 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     has_anthropic_key: boolean;
   } | null>(null);
   const [statusProbing, setStatusProbing] = useState(false);
+  const [mediaLoading, setMediaLoading] = useState(false);
+  const [appInfo, setAppInfo] = useState<{ version?: string; service?: string } | null>(null);
   const [cloudModels, setCloudModels] = useState<{
     status: 'idle' | 'loading' | 'ok' | 'error';
     provider: 'openai' | 'anthropic' | null;
     models: string[];
     message?: string;
   }>({ status: 'idle', provider: null, models: [] });
+  const [jobs, setJobs] = useState<VerificationJob[]>([]);
+  const [jobsLoading, setJobsLoading] = useState(false);
+  const [jobsError, setJobsError] = useState<string | null>(null);
+  const [cancellingJob, setCancellingJob] = useState<string | null>(null);
+
+  const fetchJobs = async () => {
+    setJobsLoading(true);
+    try {
+      const resp = await fetch('/api/v1/jobs', { cache: 'no-store' });
+      if (!resp.ok) throw new Error('The engine did not return its job list.');
+      const data: { jobs?: VerificationJob[] } = await resp.json();
+      setJobs(data.jobs ?? []);
+      setJobsError(null);
+    } catch (e) {
+      setJobsError(e instanceof Error ? e.message : 'Could not reach the engine.');
+    } finally {
+      setJobsLoading(false);
+    }
+  };
+
+  const cancelJob = async (jobId: string) => {
+    setCancellingJob(jobId);
+    try {
+      await fetch(`/api/v1/jobs/${encodeURIComponent(jobId)}`, { method: 'DELETE' });
+      await fetchJobs();
+    } catch {
+      setJobsError('Could not cancel that job.');
+    } finally {
+      setCancellingJob(null);
+    }
+  };
 
   useEffect(() => {
     setLocalConfig(config);
@@ -345,16 +491,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   useEffect(() => {
     if (!isOpen || !openTab) return;
+    if (appliedTabRef.current === openTab) return;
+    appliedTabRef.current = openTab;
     setActiveNode(LEGACY_LEAF[openTab]);
     setQuery('');
   }, [isOpen, openTab]);
 
   useEffect(() => {
+    if (!isOpen || activeNode !== 'general.runtime') return;
+    void fetchJobs();
+    const timer = window.setInterval(fetchJobs, 4000);
+    return () => window.clearInterval(timer);
+  }, [isOpen, activeNode]);
+
+  useEffect(() => {
     if (!isOpen) return;
+    setMediaLoading(true);
     fetch('/api/v1/settings/media')
       .then((resp) => (resp.ok ? resp.json() : null))
       .then((data) => {
         if (data) setMedia(data);
+      })
+      .catch(() => {})
+      .finally(() => setMediaLoading(false));
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    fetch('/health', { cache: 'no-store' })
+      .then((resp) => (resp.ok ? resp.json() : null))
+      .then((data) => {
+        if (data) setAppInfo(data);
       })
       .catch(() => {});
   }, [isOpen]);
@@ -580,10 +747,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
-  const handleSaveEngine = () => {
+  const handleSaveEngine = async () => {
     onSaveConfig(localConfig);
-    setSavedNotice(true);
-    window.setTimeout(() => setSavedNotice(false), 2400);
+    setSaveError(null);
+    try {
+      const resp = await fetch('/api/v1/settings/llm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          provider: localConfig.provider,
+          model: localConfig.model,
+          base_url: localConfig.base_url,
+        }),
+      });
+      if (!resp.ok) {
+        const detail = await resp.json().catch(() => null);
+        throw new Error(detail?.detail || 'The engine rejected these defaults.');
+      }
+      setSavedNotice(true);
+      window.setTimeout(() => setSavedNotice(false), 2400);
+    } catch (e) {
+      setSaveError(e instanceof Error ? e.message : 'Could not save engine defaults.');
+    }
   };
 
   const copyValue = async (key: string, value: string) => {
@@ -619,12 +804,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (trimmedQuery) {
       if (!results.length) {
         return (
-          <div className="h-full flex flex-col items-center justify-center text-center gap-2 py-16">
+          <div className="h-full flex flex-col items-center justify-center text-center px-6 gap-2.5 py-16">
+            <div className="w-12 h-12 rounded-2xl bg-[var(--bg-pill)] flex items-center justify-center">
+              <Search className="w-5 h-5 text-[var(--text-muted)] stroke-[1.8]" />
+            </div>
             <p className="text-xs font-semibold text-[var(--text-primary)]">
               No settings match “{query.trim()}”
             </p>
-            <p className="text-[11px] text-[var(--text-muted)]">
-              Try “ollama”, “theme” or “cache”.
+            <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+              Try a different word, like “ollama”, “theme” or “cache”.
             </p>
           </div>
         );
@@ -665,12 +853,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (currentNode.children?.length) {
       if (currentNode.nested) {
         const isEngineRoot = currentNode.id === 'engine';
-        const modelChildren = isEngineRoot
-          ? currentNode.children.filter((child) => child.id !== 'engine.runtime')
-          : currentNode.children;
-        const processChildren = isEngineRoot
-          ? currentNode.children.filter((child) => child.id === 'engine.runtime')
-          : [];
+        const modelChildren = currentNode.children;
 
         const navRow = (child: NavNode) => (
           <button
@@ -705,14 +888,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {modelChildren.map(navRow)}
             </section>
 
-            {processChildren.length > 0 && (
-              <section className="space-y-2">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono pb-1">
-                  Processes
-                </h4>
-                {processChildren.map(navRow)}
-              </section>
-            )}
           </div>
         );
       }
@@ -762,6 +937,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {savedNotice && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
         <span>{savedNotice ? 'Saved' : 'Save Engine Config'}</span>
       </button>
+
+      {saveError && (
+        <span className="w-full text-[11px] text-[var(--accent-danger)]">{saveError}</span>
+      )}
     </div>
   );
 
@@ -806,120 +985,190 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     switch (id) {
       case 'general.setup':
         return (
-          <div className="p-4 rounded-2xl bg-[var(--bg-app)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <p className="text-xs text-[var(--text-muted)] max-w-md">
-                Walk through first-run configuration again: check the engine, choose an AI
-                provider, and download a model.
-              </p>
+          <SettingCard
+            icon={<Settings className="w-4 h-4 text-[var(--accent-lime)] stroke-[2.2]" />}
+            title="Guided setup"
+            description="Walk through first-run configuration again: check the engine, choose an AI provider, and download a model."
+            right={
+              onRunOnboarding ? (
+                <button
+                  onClick={onRunOnboarding}
+                  className="px-5 py-2.5 rounded-full text-xs font-bold font-display uppercase tracking-wider bg-[var(--accent-lime)] text-on-accent hover:opacity-95 transition-all cursor-pointer"
+                >
+                  Run Setup Wizard
+                </button>
+              ) : undefined
+            }
+          />
+        );
+
+      case 'general.runtime':
+        return (
+          <div className="space-y-3">
+            <EngineRecoveryPanel ollamaBaseUrl={localConfig.base_url} />
+
+            <SettingCard
+              icon={<Activity className="w-4 h-4 text-[var(--accent-lime)] stroke-[2.2]" />}
+              title="Job queue"
+              description="Scans the engine has queued or is running. Cancel one to stop its workers."
+              right={
+                <button
+                  onClick={() => void fetchJobs()}
+                  aria-label="Refresh job queue"
+                  className="w-7 h-7 rounded-full flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill)] transition-colors cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${jobsLoading ? 'animate-spin' : ''}`} />
+                </button>
+              }
+            >
+              {jobsError ? (
+                <p className="text-[11px] text-[var(--accent-danger)]">{jobsError}</p>
+              ) : jobs.length === 0 ? (
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  {jobsLoading ? 'Reading the queue…' : 'No scans queued or running.'}
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {jobs.slice(0, 8).map((job) => {
+                    const isActive = job.status === 'queued' || job.status === 'running';
+                    return (
+                      <div
+                        key={job.job_id}
+                        className="flex items-center gap-2.5 py-2 border-b border-[var(--border-subtle)] last:border-b-0"
+                      >
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold shrink-0 ${
+                            job.status === 'failed'
+                              ? 'bg-[var(--accent-orange-bg)] text-[var(--accent-orange)]'
+                              : job.status === 'completed'
+                                ? 'bg-[var(--accent-lime-bg)] text-[var(--accent-lime)]'
+                                : 'bg-[var(--bg-pill)] text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          {job.status}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <span className="block text-xs text-[var(--text-primary)] truncate">
+                            {job.source_url}
+                          </span>
+                          <span className="block text-[10px] font-mono text-[var(--text-muted)] truncate">
+                            {job.progress?.message || job.progress?.stage || 'waiting'} ·{' '}
+                            {Math.round(job.progress?.percent ?? 0)}%
+                          </span>
+                        </div>
+                        {isActive && (
+                          <button
+                            onClick={() => void cancelJob(job.job_id)}
+                            disabled={cancellingJob === job.job_id}
+                            className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[var(--accent-danger)] transition-colors disabled:opacity-60 cursor-pointer shrink-0"
+                          >
+                            {cancellingJob === job.job_id ? 'Cancelling…' : 'Cancel'}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </SettingCard>
+          </div>
+        );
+
+      case 'about':
+        return (
+          <div className="space-y-3">
+            <div className="flex flex-col items-center justify-center text-center gap-3 py-8">
+              <CredoLogo size="xl" />
+              <span className="px-2.5 py-1 rounded-full bg-[var(--bg-pill)] text-[11px] font-mono font-semibold text-[var(--text-secondary)]">
+                v{appInfo?.version ?? '0.1.0'}
+              </span>
             </div>
-            {onRunOnboarding && (
-              <button
-                onClick={onRunOnboarding}
-                className="px-5 py-2.5 rounded-full text-xs font-bold font-display uppercase tracking-wider bg-[var(--accent-lime)] text-on-accent hover:opacity-95 transition-all cursor-pointer shrink-0 self-start sm:self-auto"
-              >
-                Run Setup Wizard
-              </button>
-            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <SettingCard
+                icon={<Code2 className="w-4 h-4 text-[var(--text-muted)] stroke-[2]" />}
+                title="API docs"
+                right={
+                  <a
+                    href="/docs"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
+                  >
+                    Open
+                  </a>
+                }
+              />
+              <SettingCard
+                icon={<Users className="w-4 h-4 text-[var(--text-muted)] stroke-[2]" />}
+                title="Team"
+              />
+              <SettingCard
+                icon={<KeyRound className="w-4 h-4 text-[var(--text-muted)] stroke-[2]" />}
+                title="License"
+              />
+            </div>
           </div>
         );
 
       case 'appearance.theme':
         return (
-          <div className="space-y-7">
-            <div>
-              <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono mb-3">
-                Theme
-              </h4>
-              <div className="grid grid-cols-3 gap-3">
-                {[
-                  { id: 'system' as ThemeMode, label: 'System Default', icon: Laptop },
-                  { id: 'dark' as ThemeMode, label: 'Obsidian Dark', icon: Moon },
-                  { id: 'light' as ThemeMode, label: 'Crisp Light', icon: Sun },
-                ].map((m) => {
-                  const Icon = m.icon;
-                  const isSelected = theme === m.id;
-                  return (
-                    <button
-                      key={m.id}
-                      onClick={() => onSelectTheme(m.id)}
-                      className={`p-4 rounded-2xl flex flex-col items-center gap-2 transition-all cursor-pointer ${
-                        isSelected
-                          ? 'bg-accent-active font-bold'
-                          : 'bg-[var(--bg-app)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill)]'
-                      }`}
-                    >
-                      <Icon className="w-5 h-5 stroke-[2]" />
-                      <span className="text-xs font-medium">{m.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
+          <div className="space-y-3">
+            <div className="grid grid-cols-3 gap-2.5">
+              {[
+                { id: 'system' as ThemeMode, label: 'System Default', icon: Laptop },
+                { id: 'dark' as ThemeMode, label: 'Obsidian Dark', icon: Moon },
+                { id: 'light' as ThemeMode, label: 'Crisp Light', icon: Sun },
+              ].map((m) => (
+                <ChoiceCard
+                  key={m.id}
+                  icon={<m.icon className="w-5 h-5 stroke-[2]" />}
+                  title={m.label}
+                  selected={theme === m.id}
+                  onClick={() => onSelectTheme(m.id)}
+                />
+              ))}
             </div>
 
-            <div>
-              <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono mb-1">
-                Accent color
-              </h4>
-              <p className="text-[11px] text-[var(--text-muted)] mb-3">
-                Recolours highlights, active controls and chart accents in both themes.
-              </p>
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
-                {ACCENTS.map((option) => {
-                  const isSelected = accent === option.id;
-                  return (
-                    <button
-                      key={option.id}
-                      onClick={() => onSelectAccent(option.id)}
-                      aria-pressed={isSelected}
-                      className={`p-3 rounded-2xl flex flex-col items-center gap-2 transition-all cursor-pointer ${
-                        isSelected
-                          ? 'bg-[var(--bg-app)] ring-1 ring-[var(--accent-lime)] font-bold'
-                          : 'bg-[var(--bg-app)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill)]'
-                      }`}
-                    >
-                      <span
-                        className={`swatch-${option.id} w-6 h-6 rounded-full block`}
-                        aria-hidden="true"
-                      />
-                      <span className="text-[10px] font-medium">{option.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
+              {ACCENTS.map((option) => (
+                <ChoiceCard
+                  key={option.id}
+                  icon={<span className={`swatch-${option.id} w-5 h-5 rounded-full block`} />}
+                  title={option.label}
+                  selected={accent === option.id}
+                  onClick={() => onSelectAccent(option.id)}
+                />
+              ))}
             </div>
           </div>
         );
 
       case 'appearance.density':
         return (
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-2.5">
             {[
               {
-                id: 'comfortable',
+                id: 'comfortable' as const,
                 label: 'Comfortable',
-                desc: 'Generous padding and visual breathing room',
+                desc: 'Generous padding',
+                icon: LayoutGrid,
               },
-              { id: 'compact', label: 'Compact', desc: 'Denser data displays for pro monitoring' },
+              {
+                id: 'compact' as const,
+                label: 'Compact',
+                desc: 'Denser data displays',
+                icon: LayoutList,
+              },
             ].map((d) => (
-              <button
+              <ChoiceCard
                 key={d.id}
-                onClick={() => onUpdatePreference('density', d.id as 'comfortable' | 'compact')}
-                className={`p-4 rounded-2xl text-left transition-all cursor-pointer ${
-                  preferences.density === d.id
-                    ? 'bg-accent-active font-bold'
-                    : 'bg-[var(--bg-app)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill)]'
-                }`}
-              >
-                <span className="text-xs font-bold block mb-0.5">{d.label}</span>
-                <span
-                  className={`text-[11px] leading-tight ${
-                    preferences.density === d.id ? 'opacity-85' : 'text-[var(--text-muted)]'
-                  }`}
-                >
-                  {d.desc}
-                </span>
-              </button>
+                icon={<d.icon className="w-5 h-5 stroke-[2]" />}
+                title={d.label}
+                hint={d.desc}
+                selected={preferences.density === d.id}
+                onClick={() => onUpdatePreference('density', d.id)}
+              />
             ))}
           </div>
         );
@@ -927,54 +1176,39 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       case 'analysis.speech':
         return (
           <div className="space-y-3">
-            <div className="p-4 rounded-2xl bg-[var(--bg-app)] flex items-start justify-between gap-3">
-              <div>
-                <span className="text-xs font-bold text-[var(--text-primary)] block">
-                  Local speech-to-text
-                </span>
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  Transcribes the full audio track with faster-whisper instead of describing it from
-                  metadata.
-                </span>
+            {mediaLoading && (
+              <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)] px-1">
+                <Loader2 className="w-3 h-3 animate-spin" />
+                Loading media settings...
               </div>
-              <input
-                type="checkbox"
-                checked={media.speech_enabled}
-                onChange={(e) => saveMedia({ ...media, speech_enabled: e.target.checked })}
-                className="w-4 h-4 accent-[var(--accent-lime)] rounded cursor-pointer shrink-0 mt-0.5"
-              />
-            </div>
+            )}
+            <SettingCard
+              icon={<Activity className="w-4 h-4 text-[var(--accent-lime)] stroke-[2.2]" />}
+              title="Local speech-to-text"
+              description="Transcribes the full audio track with faster-whisper instead of describing it from metadata."
+              right={
+                <ToggleSwitch
+                  checked={media.speech_enabled}
+                  onChange={(value) => saveMedia({ ...media, speech_enabled: value })}
+                />
+              }
+            />
 
-            <div
-              className={`p-4 rounded-2xl bg-[var(--bg-app)] space-y-3 ${
-                media.speech_enabled ? '' : 'opacity-40 pointer-events-none'
-              }`}
-            >
-              <div>
-                <span className="text-xs font-bold text-[var(--text-primary)] block">
-                  Transcription model
-                </span>
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  Larger models are slower; the first run downloads the weights.
-                </span>
-              </div>
-              <div className="grid grid-cols-4 gap-2">
-                {(media.available_asr_models ?? []).map((model) => {
-                  const isSelected = media.asr_model === model;
-                  return (
-                    <button
-                      key={model}
-                      onClick={() => saveMedia({ ...media, asr_model: model })}
-                      className={`py-2 rounded-xl text-xs font-semibold capitalize transition-all cursor-pointer ${
-                        isSelected
-                          ? 'bg-accent-active font-bold'
-                          : 'bg-[var(--bg-pill)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill-hover)]'
-                      }`}
-                    >
-                      {model}
-                    </button>
-                  );
-                })}
+            <div className={media.speech_enabled ? 'space-y-2' : 'space-y-2 opacity-40 pointer-events-none'}>
+              <p className="text-[11px] text-[var(--text-muted)] px-1">
+                Transcription model — larger models are slower; the first run downloads the
+                weights.
+              </p>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {(media.available_asr_models ?? []).map((model) => (
+                  <ChoiceCard
+                    key={model}
+                    icon={<Cpu className="w-5 h-5 stroke-[2]" />}
+                    title={model}
+                    selected={media.asr_model === model}
+                    onClick={() => saveMedia({ ...media, asr_model: model })}
+                  />
+                ))}
               </div>
             </div>
 
@@ -986,33 +1220,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
       case 'analysis.frames':
         return (
-          <div className="p-4 rounded-2xl bg-[var(--bg-app)] space-y-4">
-            <div>
-              <span className="text-xs font-bold text-[var(--text-primary)] block">
-                Video frame samples per audit
-              </span>
-              <span className="text-[11px] text-[var(--text-muted)]">
-                Stills spread across the whole duration that the visual detector inspects. More
-                samples mean better coverage and a slower scan.
-              </span>
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              {FRAME_SAMPLE_OPTIONS.map((count) => {
-                const isSelected = media.frame_sample_count === count;
-                return (
-                  <button
-                    key={count}
-                    onClick={() => saveMedia({ ...media, frame_sample_count: count })}
-                    className={`py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                      isSelected
-                        ? 'bg-accent-active font-bold'
-                        : 'bg-[var(--bg-pill)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill-hover)]'
-                    }`}
-                  >
-                    {count}
-                  </button>
-                );
-              })}
+          <div className="space-y-3">
+            <div className="grid grid-cols-3 gap-2.5">
+              {FRAME_SAMPLE_OPTIONS.map((count) => (
+                <ChoiceCard
+                  key={count}
+                  icon={<Film className="w-5 h-5 stroke-[2]" />}
+                  title={`${count} frames`}
+                  selected={media.frame_sample_count === count}
+                  onClick={() => saveMedia({ ...media, frame_sample_count: count })}
+                />
+              ))}
             </div>
             {mediaNotice && (
               <span className="text-[11px] font-mono text-[var(--accent-lime)]">{mediaNotice}</span>
@@ -1092,35 +1310,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     ? localConfig.provider === 'openai' || localConfig.provider === 'anthropic'
                     : localConfig.provider === prov.provider;
                 return (
-                  <button
+                  <ChoiceCard
                     key={prov.key}
+                    icon={<Icon className="w-5 h-5 stroke-[2]" />}
+                    title={prov.label}
+                    status={prov.detail}
+                    tone={prov.ready ? 'ok' : 'warn'}
+                    selected={isSelected}
                     onClick={() => activateProvider(prov.provider)}
-                    className={`p-3.5 rounded-2xl text-left transition-all cursor-pointer flex flex-col ${
-                      isSelected
-                        ? 'bg-accent-active font-bold'
-                        : 'bg-[var(--bg-app)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill)]'
-                    }`}
-                  >
-                    <span className="flex items-start justify-between w-full">
-                      <Icon className="w-5 h-5 stroke-[2]" />
-                      {isSelected && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
-                    </span>
-
-                    <span className="text-sm font-bold font-display block mt-2.5">
-                      {prov.label}
-                    </span>
-
-                    <span
-                      className={`flex items-center gap-1.5 w-full min-w-0 px-2 py-0.5 mt-1.5 rounded-full text-[10px] font-mono font-semibold whitespace-nowrap overflow-hidden ${
-                        prov.ready
-                          ? 'bg-[var(--accent-lime-bg)] text-[var(--accent-lime)]'
-                          : 'bg-[var(--accent-orange-bg)] text-[var(--accent-orange)]'
-                      }`}
-                    >
-                      <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" />
-                      <span className="truncate">{prov.detail}</span>
-                    </span>
-                  </button>
+                  />
                 );
               })}
             </div>
@@ -1133,51 +1331,52 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       case 'engine.llm.ollama':
         return (
           <div className="space-y-3">
-            <div className="p-4 rounded-2xl bg-[var(--bg-app)] flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <span
-                  className={`flex items-center gap-1.5 max-w-full min-w-0 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold whitespace-nowrap overflow-hidden self-start ${
-                    ollamaStatus?.running
-                      ? 'bg-[var(--accent-lime-bg)] text-[var(--accent-lime)]'
-                      : 'bg-[var(--accent-orange-bg)] text-[var(--accent-orange)]'
-                  }`}
-                >
-                  <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" />
-                  <span className="truncate">
-                    {ollamaStatus?.running ? 'Daemon running' : 'Daemon not reachable'}
-                  </span>
-                </span>
-                <span className="text-[11px] text-[var(--text-secondary)] block mt-1.5">
-                  {ollamaStatus?.running
-                    ? `Version ${ollamaStatus.version ?? 'unknown'} · ${ollamaStatus.models?.length ? ollamaStatus.models.join(', ') : 'no models installed'}`
-                    : (ollamaStatus?.message ?? 'Checking the local daemon...')}
-                </span>
+            <SettingCard
+              icon={<HardDrive className="w-4 h-4 text-[var(--accent-lime)] stroke-[2.2]" />}
+              title="Ollama"
+              description={
+                ollamaStatus?.running
+                  ? `Version ${ollamaStatus.version ?? 'unknown'} · ${ollamaStatus.models?.length ?? 0} model(s) installed`
+                  : (ollamaStatus?.message ?? 'Checking the local daemon...')
+              }
+              right={
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => void probeEngine()}
+                    disabled={statusProbing}
+                    aria-label="Refresh Ollama status"
+                    className="w-7 h-7 rounded-full flex items-center justify-center bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${statusProbing ? 'animate-spin' : ''}`} />
+                  </button>
+                </div>
+              }
+            >
+              <div className="space-y-2">
+                <CardPill
+                  text={ollamaStatus?.running ? 'Daemon running' : 'Daemon not reachable'}
+                  tone={ollamaStatus?.running ? 'ok' : 'warn'}
+                />
+                {!ollamaStatus?.running && (
+                  <p className="text-[11px] text-[var(--text-muted)] leading-snug">
+                    Start it from General → Processes, or run “ollama serve”.
+                  </p>
+                )}
               </div>
-              <button
-                onClick={() => void probeEngine()}
-                disabled={statusProbing}
-                className="px-3 py-1.5 rounded-full text-[10px] font-semibold bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[var(--text-primary)] transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shrink-0"
-              >
-                <RefreshCw className={`w-3 h-3 ${statusProbing ? 'animate-spin' : ''}`} />
-                Refresh
-              </button>
-            </div>
+            </SettingCard>
 
-            <div className="p-4 rounded-2xl bg-[var(--bg-app)]">
-              <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-2">
-                Base URL
-              </label>
+            <SettingCard
+              icon={<Server className="w-4 h-4 text-[var(--text-muted)] stroke-[2]" />}
+              title="Base URL"
+              description="Where the daemon listens. Model listing, pulls and audits all use this address."
+            >
               <input
                 type="text"
                 value={localConfig.base_url || 'http://localhost:11434'}
                 onChange={(e) => setLocalConfig({ ...localConfig, base_url: e.target.value })}
                 className="w-full px-4 py-3 rounded-2xl bg-[var(--bg-surface)] text-xs font-mono text-[var(--text-primary)] focus:outline-none"
               />
-              <p className="text-[11px] text-[var(--text-muted)] mt-2">
-                Where the local daemon listens. Model listing, pulls and audits all use this
-                address. Use Runtime & recovery to start a stopped daemon.
-              </p>
-            </div>
+            </SettingCard>
 
             <OllamaModelManager
               baseUrl={localConfig.base_url || 'http://localhost:11434'}
@@ -1201,26 +1400,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         return (
           <div className="space-y-3">
-            <div className="p-4 rounded-2xl bg-[var(--bg-app)] flex items-center justify-between gap-3">
-              <div>
-                <span className="text-xs font-bold text-[var(--text-primary)] block">
-                  {isAnthropic ? 'Anthropic account' : 'OpenAI account'}
-                </span>
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  {backendHasKey
-                    ? 'A server-side key is configured; the field below overrides it.'
-                    : 'No server-side key found. Paste one below and save.'}
-                </span>
-              </div>
-              <button
-                onClick={() => activateProvider(provider)}
-                className="px-3 py-1.5 rounded-full text-[10px] font-bold bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[var(--text-primary)] transition-colors cursor-pointer shrink-0"
-              >
-                Use {isAnthropic ? 'Anthropic' : 'OpenAI'}
-              </button>
-            </div>
+            <SettingCard
+              icon={<Cloud className="w-4 h-4 text-[var(--accent-lime)] stroke-[2.2]" />}
+              title={isAnthropic ? 'Anthropic account' : 'OpenAI account'}
+              description={
+                backendHasKey
+                  ? 'A server-side key is configured; the field below overrides it.'
+                  : 'No server-side key found. Paste one below and save.'
+              }
+              right={
+                <button
+                  onClick={() => activateProvider(provider)}
+                  className="px-3 py-1.5 rounded-full text-[10px] font-bold bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[var(--text-primary)] transition-colors cursor-pointer"
+                >
+                  Use {isAnthropic ? 'Anthropic' : 'OpenAI'}
+                </button>
+              }
+            />
 
-            <div className="p-4 rounded-2xl bg-[var(--bg-app)] space-y-3">
+            <SettingCard
+              icon={<KeyRound className="w-4 h-4 text-[var(--text-muted)] stroke-[2]" />}
+              title="Credentials"
+            >
+              <div className="space-y-3">
               <div>
                 <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-2">
                   API key
@@ -1273,7 +1475,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
 
                   {cloudModels.status === 'loading' ? (
-                    <span className="text-[10px] font-mono text-[var(--text-muted)] block mt-2">
+                    <span className="flex items-center gap-1.5 text-[10px] font-mono text-[var(--text-muted)] mt-2">
+                      <Loader2 className="w-3 h-3 animate-spin" />
                       Loading models...
                     </span>
                   ) : cloudModels.provider === provider && cloudModels.models.length ? (
@@ -1301,7 +1504,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   )}
                 </div>
               </div>
-            </div>
+              </div>
+            </SettingCard>
 
             {testPanel}
             {engineActions}
@@ -1309,34 +1513,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         );
       }
 
-      case 'engine.runtime':
-        return (
-          <EngineRecoveryPanel ollamaBaseUrl={localConfig.base_url} />
-        );
-
       case 'data.history':
         return (
           <div className="space-y-4">
-            <div className="p-4 rounded-2xl bg-[var(--bg-app)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <span className="text-xs font-bold text-[var(--text-primary)] block">
-                  Local audit repository & content lake
-                </span>
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  {historyCount} reports stored on disk. Purges all reports, spectrograms, and
-                  frames.
-                </span>
-              </div>
-              {onClearHistory && (
-                <button
-                  onClick={handleClear}
-                  disabled={isClearingCache}
-                  className="px-4 py-2 rounded-full text-xs font-bold bg-rose-500 text-white hover:bg-rose-600 transition-all cursor-pointer disabled:opacity-60 shrink-0"
-                >
-                  {isClearingCache ? 'Clearing Cache...' : 'Purge All History & Cache'}
-                </button>
-              )}
-            </div>
+            <SettingCard
+              icon={<Database className="w-4 h-4 text-[var(--accent-lime)] stroke-[2.2]" />}
+              title="Local audit repository & content lake"
+              description={`${historyCount} reports stored on disk. Purges all reports, spectrograms, and frames.`}
+              right={
+                onClearHistory ? (
+                  <button
+                    onClick={handleClear}
+                    disabled={isClearingCache}
+                    className="px-4 py-2 rounded-full text-xs font-bold bg-rose-500 text-white hover:bg-rose-600 transition-all cursor-pointer disabled:opacity-60"
+                  >
+                    {isClearingCache ? 'Clearing Cache...' : 'Purge All History & Cache'}
+                  </button>
+                ) : undefined
+              }
+            />
 
             {clearMessage && (
               <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-semibold text-center animate-fade-in">
@@ -1350,42 +1545,57 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         return (
           <div className="space-y-2.5">
             {addresses.map((row) => (
-              <div
+              <SettingCard
                 key={row.key}
-                className="p-3.5 rounded-2xl bg-[var(--bg-app)] flex items-center gap-3"
+                icon={<Server className="w-4 h-4 text-[var(--text-muted)] stroke-[2]" />}
+                title={row.label}
+                right={
+                  <div className="flex items-center gap-1.5">
+                    {row.href && (
+                      <a
+                        href={row.href}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
+                      >
+                        Open
+                      </a>
+                    )}
+                    <button
+                      onClick={() => copyValue(row.key, row.value)}
+                      aria-label={`Copy ${row.label}`}
+                      className="w-7 h-7 rounded-full flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill)] transition-colors cursor-pointer"
+                    >
+                      {copiedKey === row.key ? (
+                        <Check className="w-3.5 h-3.5 text-[var(--accent-lime)]" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
+                }
               >
-                <Server className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
-                <div className="min-w-0 flex-1">
-                  <span className="text-[10px] uppercase tracking-wider font-mono text-[var(--text-muted)] block">
-                    {row.label}
-                  </span>
-                  <span className="text-xs font-mono text-[var(--text-primary)] truncate block">
-                    {row.value}
-                  </span>
-                </div>
-                {row.href && (
-                  <a
-                    href={row.href}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors shrink-0"
+                <span className="text-xs font-mono text-[var(--text-primary)] break-all">
+                  {row.value}
+                </span>
+              </SettingCard>
+            ))}
+            <SettingCard
+              icon={<Activity className="w-4 h-4 text-[var(--text-muted)] stroke-[2]" />}
+              title="System diagnostics"
+              description="ffmpeg availability, cache size, active jobs and worker pool state."
+              right={
+                onOpenMonitoring ? (
+                  <button
+                    onClick={onOpenMonitoring}
+                    className="text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
                   >
                     Open
-                  </a>
-                )}
-                <button
-                  onClick={() => copyValue(row.key, row.value)}
-                  aria-label={`Copy ${row.label}`}
-                  className="w-7 h-7 rounded-full flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill)] transition-colors cursor-pointer shrink-0"
-                >
-                  {copiedKey === row.key ? (
-                    <Check className="w-3.5 h-3.5 text-[var(--accent-lime)]" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5" />
-                  )}
-                </button>
-              </div>
-            ))}
+                  </button>
+                ) : undefined
+              }
+            />
+
             <p className="text-[11px] text-[var(--text-muted)] leading-relaxed pt-1">
               These are resolved from the page you are on, so they stay correct when the dev server
               picks another port.
@@ -1413,23 +1623,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 desc: 'Automatically saves a local JSON copy upon audit completion.',
               },
             ].map((row) => (
-              <div
+              <SettingCard
                 key={row.key}
-                className="flex items-center justify-between p-4 rounded-2xl bg-[var(--bg-app)]"
-              >
-                <div>
-                  <span className="text-xs font-bold text-[var(--text-primary)] block">
-                    {row.label}
-                  </span>
-                  <span className="text-[11px] text-[var(--text-muted)]">{row.desc}</span>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={preferences[row.key]}
-                  onChange={(e) => onUpdatePreference(row.key, e.target.checked)}
-                  className="w-4 h-4 accent-[var(--accent-lime)] rounded cursor-pointer"
-                />
-              </div>
+                icon={<Zap className="w-4 h-4 text-[var(--accent-lime)] stroke-[2.2]" />}
+                title={row.label}
+                description={row.desc}
+                right={
+                  <ToggleSwitch
+                    checked={preferences[row.key]}
+                    onChange={(value) => onUpdatePreference(row.key, value)}
+                  />
+                }
+              />
             ))}
           </div>
         );
@@ -1458,46 +1663,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
       case 'developer.mode':
         return (
-          <div className="p-4 rounded-2xl bg-[var(--bg-app)] flex items-center justify-between gap-4">
-            <div>
-              <p className="text-xs text-[var(--text-muted)] max-w-md">
-                Switches interface terms from plain language to deep signal forensics (SSIM cut
-                detection, STFT vocoder spectra, FFT radial power, SHAP waterfall).
-              </p>
-            </div>
-            <label className="relative inline-flex items-center cursor-pointer shrink-0">
-              <input
-                type="checkbox"
+          <SettingCard
+            icon={<Code2 className="w-4 h-4 text-[var(--accent-orange)] stroke-[2.2]" />}
+            title="Developer mode"
+            description="Switches interface terms from plain language to deep signal forensics (SSIM cut detection, STFT vocoder spectra, FFT radial power, SHAP waterfall)."
+            right={
+              <ToggleSwitch
                 checked={preferences.developerMode}
-                onChange={(e) => onUpdatePreference('developerMode', e.target.checked)}
-                className="sr-only peer"
+                onChange={(value) => onUpdatePreference('developerMode', value)}
               />
-              <div className="w-11 h-6 bg-[var(--bg-pill)] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[var(--accent-orange)]"></div>
-            </label>
-          </div>
+            }
+          />
         );
 
       case 'developer.terms':
         return (
-          <div className="grid grid-cols-2 gap-3 text-xs">
-            <div className="p-4 rounded-2xl bg-[var(--bg-app)]">
-              <span className="text-[10px] text-[var(--accent-lime)] font-mono font-bold block">
-                SIMPLE MODE
-              </span>
-              <span className="font-semibold text-[var(--text-primary)]">Visual Realism</span>
-              <p className="text-[11px] text-[var(--text-muted)] mt-1">
-                Natural footage, no face-swapping detected.
-              </p>
-            </div>
-            <div className="p-4 rounded-2xl bg-[var(--bg-app)]">
-              <span className="text-[10px] text-[var(--accent-orange)] font-mono font-bold block">
-                DEVELOPER MODE
-              </span>
-              <span className="font-semibold text-[var(--text-primary)]">FFT & Laplacian ELA</span>
-              <p className="text-[11px] text-[var(--text-muted)] mt-1">
-                2D radial power spectrum anomaly and compression gradient.
-              </p>
-            </div>
+          <div className="space-y-3">
+            <SettingCard
+              icon={<Eye className="w-4 h-4 text-[var(--accent-lime)] stroke-[2.2]" />}
+              title="Visual Realism"
+              description="Simple mode wording — natural footage, no face-swapping detected."
+            />
+            <SettingCard
+              icon={<Code2 className="w-4 h-4 text-[var(--accent-orange)] stroke-[2.2]" />}
+              title="FFT & Laplacian ELA"
+              description="Developer mode wording — 2D radial power spectrum anomaly and compression gradient."
+            />
           </div>
         );
 

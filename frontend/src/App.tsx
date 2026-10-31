@@ -7,6 +7,7 @@ import { OmniInput } from './components/input/OmniInput';
 import { PipelineTracker } from './components/pipeline/PipelineTracker';
 import { ScanDock } from './components/pipeline/ScanDock';
 import { ScorecardHero } from './components/scorecard/ScorecardHero';
+import { ReportReveal } from './components/scorecard/ReportReveal';
 import { VisualRealismCard } from './components/bento/VisualRealismCard';
 import { AudioVoiceCard } from './components/bento/AudioVoiceCard';
 import { CapsuleEqualizerCard } from './components/bento/CapsuleEqualizerCard';
@@ -42,8 +43,6 @@ export function App() {
   const [tabDirection, setTabDirection] = useState<'forward' | 'back'>('forward');
   const [activeNavView, setActiveNavView] = useState<NavView>('dashboard');
   const [activeUrl, setActiveUrl] = useState('');
-  const [platformFilter, setPlatformFilter] = useState('all');
-  const [dateRange, setDateRange] = useState('now');
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
 
   const [progress, setProgress] = useState<JobProgress>({
@@ -62,12 +61,24 @@ export function App() {
   const [shellToken, setShellToken] = useState(0);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
   const [reports, setReports] = useState<ReportSummary[]>([]);
+  const [isLoadingReports, setIsLoadingReports] = useState(true);
+  const [reportReveal, setReportReveal] = useState<'verdict' | 'score' | 'report' | null>(null);
+  const revealTimersRef = useRef<number[]>([]);
   // Guards the breakage probe so a dead engine opens setup at most once per session.
   const engineCheckedRef = useRef(false);
   const streamRef = useRef<EventSource | null>(null);
   const jobIdRef = useRef<string | null>(null);
 
+  const clearRevealTimers = () => {
+    revealTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+    revealTimersRef.current = [];
+  };
+
+  useEffect(() => () => clearRevealTimers(), []);
+
   const handleReset = () => {
+    clearRevealTimers();
+    setReportReveal(null);
     streamRef.current?.close();
     streamRef.current = null;
     jobIdRef.current = null;
@@ -99,20 +110,58 @@ export function App() {
     });
   };
 
+  const presentReport = (card: TrustScoreCard) => {
+    clearRevealTimers();
+    setScorecard(card);
+    setMode('report');
+    setReportReveal('verdict');
+    revealTimersRef.current = [
+      window.setTimeout(() => setReportReveal('score'), 900),
+      window.setTimeout(() => setReportReveal('report'), 2500),
+    ];
+  };
+
   const handleSelectReport = async (videoId: string) => {
     setErrorMsg(null);
     try {
       const resp = await fetch(`/api/v1/reports/${videoId}?_t=${Date.now()}`, { cache: 'no-store' });
       if (resp.ok) {
         const data = await resp.json();
-        setScorecard(data);
         setActiveUrl(data.source_url || '');
-        setMode('report');
+        presentReport(data);
       } else {
         setErrorMsg(`Failed to retrieve audit report for '${videoId}'.`);
       }
     } catch (e: any) {
       setErrorMsg(e?.message || 'Failed to load report.');
+    }
+  };
+
+  const handleRerunReport = async (videoId: string) => {
+    setErrorMsg(null);
+    setIsHistoryOpen(false);
+    setActiveTab('verify');
+    setActiveNavView('dashboard');
+    setScorecard(null);
+    setMode('analyzing');
+    setProgress({
+      level: 0,
+      stage: 'queued',
+      message: 'Queueing re-run from cached media...',
+      percent: 10,
+    });
+
+    try {
+      const resp = await fetch(`/api/v1/reports/${videoId}/rerun`, { method: 'POST' });
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => null);
+        throw new Error(err?.detail || 'Failed to start the re-run.');
+      }
+      const data = await resp.json();
+      subscribeToJobStream(data.job_id);
+    } catch (e: any) {
+      setErrorMsg(e?.message || 'Failed to re-run this audit.');
+      setMode('idle');
     }
   };
 
@@ -178,6 +227,7 @@ export function App() {
   };
 
   const fetchReports = async (autoLoadLatest = false) => {
+    setIsLoadingReports(true);
     try {
       const resp = await fetch(`/api/v1/reports?_t=${Date.now()}`, { cache: 'no-store' });
       if (resp.ok) {
@@ -190,6 +240,8 @@ export function App() {
       }
     } catch (_e) {
       console.warn('Failed to load past reports:', _e);
+    } finally {
+      setIsLoadingReports(false);
     }
   };
 
@@ -293,8 +345,7 @@ export function App() {
         const data = JSON.parse(e.data);
         if (data.progress) setProgress(data.progress);
         if (data.status === 'completed' && data.scorecard) {
-          setScorecard(data.scorecard);
-          setMode('report');
+          presentReport(data.scorecard);
           fetchReports();
           eventSource.close();
           streamRef.current = null;
@@ -315,8 +366,7 @@ export function App() {
 
     eventSource.addEventListener('complete', (e: MessageEvent) => {
       try {
-        setScorecard(JSON.parse(e.data));
-        setMode('report');
+        presentReport(JSON.parse(e.data));
         fetchReports();
         eventSource.close();
         streamRef.current = null;
@@ -488,10 +538,6 @@ export function App() {
             }
             onRefresh={handleReset}
             developerMode={preferences.developerMode}
-            platformFilter={platformFilter}
-            onSelectPlatformFilter={setPlatformFilter}
-            dateRange={dateRange}
-            onSelectDateRange={setDateRange}
           />
 
           {apiOnline === false && (
@@ -566,18 +612,29 @@ export function App() {
                     </div>
                   )}
 
-                  {mode === 'report' && scorecard && (
-                    <div key={mode} className="space-y-10 animate-view-in">
-                      <ScorecardHero
-                        scorecard={scorecard}
-                        onReset={handleReset}
-                        developerMode={preferences.developerMode}
-                      />
+                  {mode === 'report' && scorecard && reportReveal && reportReveal !== 'report' && (
+                    <div className="flex-1 flex items-center justify-center py-8">
+                      <ReportReveal scorecard={scorecard} stage={reportReveal} />
+                    </div>
+                  )}
 
-                      <ContentTranscript
-                        scorecard={scorecard}
-                        developerMode={preferences.developerMode}
-                      />
+                  {mode === 'report' && scorecard && reportReveal === 'report' && (
+                    <div key={mode} className="space-y-10 animate-view-in">
+                      <div className="animate-fade-up">
+                        <ScorecardHero
+                          scorecard={scorecard}
+                          onReset={handleReset}
+                          onRerun={handleRerunReport}
+                          developerMode={preferences.developerMode}
+                        />
+                      </div>
+
+                      <div className="animate-fade-up stagger-1">
+                        <ContentTranscript
+                          scorecard={scorecard}
+                          developerMode={preferences.developerMode}
+                        />
+                      </div>
 
                       <div className="grid grid-cols-1 lg:grid-cols-12 gap-x-12 gap-y-14 items-stretch">
                         <div className="lg:col-span-7 flex flex-col animate-card-in">
@@ -693,6 +750,10 @@ export function App() {
           setIsSettingsOpen(false);
           setIsOnboardingOpen(true);
         }}
+        onOpenMonitoring={() => {
+          setIsSettingsOpen(false);
+          setActiveTab('monitoring');
+        }}
       />
 
       <AuditDrawer
@@ -702,7 +763,9 @@ export function App() {
           setActiveNavView('dashboard');
         }}
         reports={reports}
+        isLoading={isLoadingReports}
         onSelectReport={handleSelectReport}
+        onRerunReport={handleRerunReport}
         onDeleteReport={handleDeleteSingleReport}
         onClearHistory={handleClearHistory}
         focusSearchToken={searchToken}

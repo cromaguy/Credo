@@ -105,6 +105,14 @@ def extract_frames(
     output_dir.mkdir(parents=True, exist_ok=True)
     video_file = Path(video_path)
 
+    for stale in list(output_dir.glob("frame_*.png")) + list(
+        output_dir.glob("enhanced_frame_*.png")
+    ):
+        try:
+            stale.unlink()
+        except OSError:
+            pass
+
     if video_file.exists() and video_file.stat().st_size > 1024:
         try:
             ffmpeg_bin = find_ffmpeg() or "ffmpeg"
@@ -133,10 +141,6 @@ def extract_frames(
             logger.debug(
                 f"FFmpeg frame extraction not available ({e}). Using calibration frame generator."
             )
-
-    existing_frames = sorted(list(output_dir.glob("enhanced_frame_*.png")))
-    if existing_frames:
-        return [str(p) for p in existing_frames]
 
     return generate_calibration_frames(output_dir=output_dir, count=5)
 

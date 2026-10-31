@@ -8,6 +8,7 @@ import {
   Sparkles,
   ZoomIn,
   Fingerprint,
+  ImageOff,
 } from 'lucide-react';
 import type { TrustScoreCard } from '../../types/credo';
 
@@ -19,6 +20,7 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
   const [activeTab, setActiveTab] = useState<'visual' | 'audio' | 'splice' | 'claim'>('visual');
   const [selectedFrame, setSelectedFrame] = useState<string | null>(null);
   const [frames, setFrames] = useState<string[]>([]);
+  const [brokenFrames, setBrokenFrames] = useState<Record<string, boolean>>({});
 
   const { detector_breakdown, video_id } = scorecard;
   const { visual_detector, audio_detector, splice_detector, claim_verifier } = detector_breakdown;
@@ -26,6 +28,7 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
   useEffect(() => {
     let cancelled = false;
     setFrames([]);
+    setBrokenFrames({});
 
     (async () => {
       try {
@@ -170,7 +173,9 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
                   Analyzed Keyframes ({frames.length} extracted ·{' '}
                   {visual_detector.suspicious_frame_indices.length} flagged)
                 </h4>
-                <span className="text-xs text-[var(--text-muted)] font-mono">Content Lake Frames</span>
+                <span className="text-xs text-[var(--text-muted)] font-mono">
+                  {frames.length > 10 ? `showing first 10 · ` : ''}Content Lake Frames
+                </span>
               </div>
 
               {frames.length === 0 ? (
@@ -190,14 +195,22 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
                       onClick={() => setSelectedFrame(frameUrl)}
                       className="group relative rounded-xl overflow-hidden bg-[var(--bg-pill)] border border-[var(--border-subtle)] hover:border-[var(--accent-lime)] transition-all cursor-pointer aspect-video flex items-center justify-center"
                     >
-                      <img
-                        src={frameUrl}
-                        alt={`Frame #${idx}`}
-                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                        onError={(e) => {
-                          (e.target as HTMLElement).style.display = 'none';
-                        }}
-                      />
+                      {brokenFrames[frameName] ? (
+                        <span className="flex flex-col items-center gap-1 text-[var(--text-muted)]">
+                          <ImageOff className="w-4 h-4" />
+                          <span className="text-[10px] font-mono">unavailable</span>
+                        </span>
+                      ) : (
+                        <img
+                          src={frameUrl}
+                          alt={`Frame #${idx}`}
+                          loading="lazy"
+                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                          onError={() =>
+                            setBrokenFrames((prev) => ({ ...prev, [frameName]: true }))
+                          }
+                        />
+                      )}
                       <div className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/70 text-[10px] font-mono text-white">
                         #{idx}
                       </div>
