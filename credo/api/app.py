@@ -357,7 +357,8 @@ def get_system_status(response: Response):
                 pass
 
     import shutil
-    has_ffmpeg = shutil.which("ffmpeg") is not None or Path(settings.ffmpeg_path or "").exists()
+    from credo.utils.ffmpeg import find_ffmpeg
+    has_ffmpeg = find_ffmpeg() is not None
 
     return {
         "status": "online",

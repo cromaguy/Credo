@@ -8,14 +8,13 @@ import argparse
 import sys
 from pathlib import Path
 
+from credo.banner import print_banner
 from credo.orchestrator import CredoPipeline
 from credo.schemas import CredibilityVerdict
 
 
 def run_pipeline_demo(source: str, output_dir: str | None = None) -> int:
-    print("=" * 70)
-    print("  CREDO: Multimodal Video Credibility Verification Platform")
-    print("=" * 70)
+    print_banner()
     print(f"Target Media: {source}\n")
 
     pipeline = CredoPipeline(reports_dir=output_dir)

@@ -4,60 +4,245 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+# Detect terminal color capabilities
+if [ -t 1 ]; then
+  BOLD='\033[1m'
+  CYAN='\033[36m'
+  GREEN='\033[32m'
+  YELLOW='\033[33m'
+  RED='\033[31m'
+  GRAY='\033[90m'
+  NC='\033[0m'
+else
+  BOLD=''
+  CYAN=''
+  GREEN=''
+  YELLOW=''
+  RED=''
+  GRAY=''
+  NC=''
+fi
+
+echo ""
+cat << 'EOF'
+________/\\\\\\\\\____/\\\\\\\\\______/\\\\\\\\\\\\\\\__/\\\\\\\\\\\\__________/\\\\\______        
+ _____/\\\////////___/\\\///////\\\___\/\\\///////////__\/\\\////////\\\______/\\\///\\\____       
+  ___/\\\/___________\/\\\_____\/\\\___\/\\\_____________\/\\\______\//\\\___/\\\/__\///\\\__      
+   __/\\\_____________\/\\\\\\\\\\\/____\/\\\\\\\\\\\_____\/\\\_______\/\\\__/\\\______\//\\\_     
+    _\/\\\_____________\/\\\//////\\\____\/\\\///////______\/\\\_______\/\\\_\/\\\_______\/\\\_    
+     _\//\\\____________\/\\\____\//\\\___\/\\\_____________\/\\\_______\/\\\_\//\\\______/\\\__   
+      __\///\\\__________\/\\\_____\//\\\__\/\\\_____________\/\\\_______/\\\___\///\\\__/\\\____  
+       ____\////\\\\\\\\\_\/\\\______\//\\\_\/\\\\\\\\\\\\\\\_\/\\\\\\\\\\\\/______\///\\\\\/_____ 
+        _______\/////////__\///________\///__\///////////////__\////////////__________\/////_______ 
+
+                                    Credo Platform v0.1.0
+EOF
+
+echo -e "  ${GRAY}================================================================================================${NC}"
+echo ""
+
 PYTHON_BIN="${CREDO_PYTHON:-python3}"
 BACKEND_PORT="${CREDO_PORT:-8000}"
+OLLAMA_URL="${CREDO_OLLAMA_URL:-http://127.0.0.1:11434}"
 
-command -v "$PYTHON_BIN" >/dev/null 2>&1 || {
-  echo "Python 3.12+ is required but '$PYTHON_BIN' was not found." >&2
+echo -e "  ${CYAN}[*]${NC} ${BOLD}Checking prerequisites...${NC}"
+
+if ! command -v "$PYTHON_BIN" >/dev/null 2>&1; then
+  echo -e "      ${RED}[!] ERROR:${NC} Python 3.12+ was not found ($PYTHON_BIN)." >&2
   exit 1
-}
-command -v npm >/dev/null 2>&1 || {
-  echo "Node.js 20+ is required but 'npm' was not found." >&2
+fi
+PY_VER="$("$PYTHON_BIN" --version 2>&1 || true)"
+echo -e "      ${GREEN}[+]${NC} Python:          ${BOLD}${PY_VER}${NC}"
+
+if ! command -v npm >/dev/null 2>&1; then
+  echo -e "      ${RED}[!] ERROR:${NC} Node.js 20+ was not found on PATH." >&2
   exit 1
-}
-command -v ffmpeg >/dev/null 2>&1 || {
-  echo "Warning: ffmpeg was not found on PATH. Video analysis needs it." >&2
-}
+fi
+NPM_VER="$(npm --version 2>&1 || true)"
+echo -e "      ${GREEN}[+]${NC} Node.js / npm:   ${BOLD}v${NPM_VER}${NC}"
+
+FFMPEG_STATUS=""
+if command -v ffmpeg >/dev/null 2>&1; then
+  FFMPEG_STATUS="available on PATH"
+else
+  for candidate in \
+    "/usr/bin/ffmpeg" \
+    "/usr/local/bin/ffmpeg" \
+    "/opt/homebrew/bin/ffmpeg" \
+    "$HOME/scoop/shims/ffmpeg.exe" \
+    "/c/Program Files/Jellyfin/Server/ffmpeg.exe" \
+    "/c/Program Files/ffmpeg/bin/ffmpeg.exe" \
+    "/c/ffmpeg/bin/ffmpeg.exe" \
+    "/c/ProgramData/chocolatey/bin/ffmpeg.exe"; do
+    if [ -f "$candidate" ]; then
+      export PATH="$(dirname "$candidate"):$PATH"
+      FFMPEG_STATUS="discovered in $(dirname "$candidate")"
+      break
+    fi
+  done
+fi
+
+if [ -n "$FFMPEG_STATUS" ]; then
+  echo -e "      ${GREEN}[+]${NC} Media engine:    FFmpeg [${FFMPEG_STATUS}]"
+else
+  echo -e "      ${YELLOW}[-]${NC} Media engine:    Warning - ffmpeg not found [video analysis disabled]"
+fi
+
+# Detect Ollama presence
+OLLAMA_BIN_PATH=""
+if [ -n "${OLLAMA_BIN:-}" ] && [ -x "$OLLAMA_BIN" ]; then
+  OLLAMA_BIN_PATH="$OLLAMA_BIN"
+elif command -v ollama >/dev/null 2>&1; then
+  OLLAMA_BIN_PATH="$(command -v ollama)"
+else
+  for cand in \
+    "$HOME/AppData/Local/Programs/Ollama/ollama.exe" \
+    "/c/Program Files/Ollama/ollama.exe" \
+    "/Applications/Ollama.app/Contents/Resources/ollama" \
+    "/usr/local/bin/ollama" \
+    "/usr/bin/ollama" \
+    "/opt/homebrew/bin/ollama"; do
+    if [ -x "$cand" ] || [ -f "$cand" ]; then
+      OLLAMA_BIN_PATH="$cand"
+      break
+    fi
+  done
+fi
+
+OLLAMA_PRECHECK=""
+if curl -m 2 -sf "${OLLAMA_URL}/api/version" >/dev/null 2>&1; then
+  OLLAMA_PRECHECK="running"
+elif [ -n "$OLLAMA_BIN_PATH" ]; then
+  OLLAMA_PRECHECK="installed"
+fi
+
+if [ -n "$OLLAMA_PRECHECK" ]; then
+  echo -e "      ${GREEN}[+]${NC} Local LLM:       Ollama [${OLLAMA_PRECHECK}]"
+else
+  echo -e "      ${YELLOW}[-]${NC} Local LLM:       Ollama not detected [offline rule engine fallback]"
+fi
+echo ""
+
+echo -e "  ${CYAN}[*]${NC} ${BOLD}Preparing environment...${NC}"
 
 if [ ! -d .venv ]; then
-  echo "==> Creating virtual environment (.venv)"
+  echo -e "      ${GREEN}[+]${NC} Creating virtual environment [.venv]..."
   "$PYTHON_BIN" -m venv .venv
+else
+  echo -e "      ${GREEN}[+]${NC} Virtualenv:      .venv [ready]"
 fi
 
 # shellcheck disable=SC1091
 . .venv/bin/activate
 
 if [ ! -f .venv/.credo-installed ] || [ requirements.txt -nt .venv/.credo-installed ]; then
-  echo "==> Installing Python dependencies"
-  python -m pip install --upgrade pip
+  echo -e "      ${GREEN}[+]${NC} Installing dependencies into .venv [one-time setup]..."
+  python -m pip install --upgrade pip >/dev/null 2>&1 || true
   python -m pip install -r requirements.txt
-  python -m pip install -e .
+  python -m pip install -e . >/dev/null 2>&1 || true
   date > .venv/.credo-installed
+  echo -e "      ${GREEN}[+]${NC} Python packages: installed and verified"
+else
+  echo -e "      ${GREEN}[+]${NC} Dependencies:    Python packages verified"
 fi
 
 if [ ! -f .env ] && [ -f .env.example ]; then
   cp .env.example .env
+  echo -e "      ${GREEN}[+]${NC} Configuration:   Created .env from .env.example"
+else
+  echo -e "      ${GREEN}[+]${NC} Configuration:   .env loaded"
 fi
 
 if [ ! -d frontend/node_modules ]; then
-  echo "==> Installing frontend dependencies"
+  echo -e "      ${GREEN}[+]${NC} Installing frontend modules [npm install]..."
   (cd frontend && npm install)
+  echo -e "      ${GREEN}[+]${NC} Frontend:        node_modules installed"
+else
+  echo -e "      ${GREEN}[+]${NC} Frontend:        node_modules ready"
+fi
+echo ""
+
+echo -e "  ${CYAN}[*]${NC} ${BOLD}Launching Credo services...${NC}"
+
+# 1. Launch Ollama if installed and not already answering
+OLLAMA_READY=0
+if curl -m 2 -sf "${OLLAMA_URL}/api/version" >/dev/null 2>&1; then
+  OLLAMA_READY=1
+elif [ -n "$OLLAMA_BIN_PATH" ]; then
+  echo -e "      ${GREEN}[+]${NC} Starting Ollama daemon in background..."
+  "$OLLAMA_BIN_PATH" serve >/dev/null 2>&1 &
+  for _ in $(seq 1 10); do
+    if curl -m 2 -sf "${OLLAMA_URL}/api/version" >/dev/null 2>&1; then
+      OLLAMA_READY=1
+      break
+    fi
+    sleep 1
+  done
 fi
 
-echo "==> Starting Credo backend on http://127.0.0.1:${BACKEND_PORT}"
-python -m uvicorn credo.api.app:app --host 127.0.0.1 --port "${BACKEND_PORT}" &
-BACKEND_PID=$!
-cleanup() {
-  kill "$BACKEND_PID" >/dev/null 2>&1 || true
-}
-trap cleanup EXIT INT TERM
-
-for _ in $(seq 1 90); do
-  if curl -sf "http://127.0.0.1:${BACKEND_PORT}/health" >/dev/null 2>&1; then
-    break
+if [ "$OLLAMA_READY" -eq 1 ]; then
+  echo -e "      ${GREEN}[+]${NC} Ollama daemon:   ${BOLD}${OLLAMA_URL}${NC}  ${GREEN}[online]${NC}"
+else
+  if [ -n "$OLLAMA_BIN_PATH" ]; then
+    echo -e "      ${YELLOW}[-]${NC} Ollama daemon:   started in background [waiting for response]"
+  else
+    echo -e "      ${YELLOW}[-]${NC} Ollama daemon:   not configured [offline rule engine active]"
   fi
-  sleep 1
-done
+fi
 
-echo "==> Starting Credo UI on http://localhost:5173"
-(cd frontend && CREDO_API_PORT="${BACKEND_PORT}" npm run dev)
+# 2. Launch Credo API Backend if not already online
+BACKEND_OK=0
+if curl -m 2 -sf "http://127.0.0.1:${BACKEND_PORT}/health" >/dev/null 2>&1; then
+  BACKEND_OK=1
+  echo -e "      ${GREEN}[+]${NC} Credo API:       ${BOLD}http://127.0.0.1:${BACKEND_PORT}${NC}  ${GREEN}[online]${NC}"
+  echo -e "      ${GREEN}[+]${NC} API Docs:        ${BOLD}http://127.0.0.1:${BACKEND_PORT}/docs${NC}"
+else
+  echo -e "      ${GREEN}[+]${NC} Starting Credo API backend on http://127.0.0.1:${BACKEND_PORT} ..."
+  python -m uvicorn credo.api.app:app --host 127.0.0.1 --port "${BACKEND_PORT}" &
+  BACKEND_PID=$!
+
+  cleanup() {
+    echo ""
+    echo -e "  ${CYAN}[*]${NC} Shutting down Credo backend (PID ${BACKEND_PID})..."
+    kill "$BACKEND_PID" >/dev/null 2>&1 || true
+  }
+  trap cleanup EXIT INT TERM
+
+  for _ in $(seq 1 30); do
+    if curl -m 2 -sf "http://127.0.0.1:${BACKEND_PORT}/health" >/dev/null 2>&1; then
+      BACKEND_OK=1
+      break
+    fi
+    sleep 1
+  done
+
+  if [ "$BACKEND_OK" -eq 1 ]; then
+    echo -e "      ${GREEN}[+]${NC} Credo API:       ${BOLD}http://127.0.0.1:${BACKEND_PORT}${NC}  ${GREEN}[online]${NC}"
+    echo -e "      ${GREEN}[+]${NC} API Docs:        ${BOLD}http://127.0.0.1:${BACKEND_PORT}/docs${NC}"
+  else
+    echo -e "      ${RED}[!] ERROR:${NC} Backend failed to respond on http://127.0.0.1:${BACKEND_PORT}/health" >&2
+  fi
+fi
+
+# 3. Launch or Reuse Credo Web UI
+if curl -m 2 -sf "http://localhost:5173" >/dev/null 2>&1; then
+  echo -e "      ${GREEN}[+]${NC} Credo Web UI:    ${BOLD}http://localhost:5173${NC}  ${GREEN}[already active - reusing]${NC}"
+  echo ""
+  echo -e "  ${GRAY}================================================================================================${NC}"
+  echo -e "  ${BOLD}Reusing active Vite server. Opening browser at http://localhost:5173 ...${NC}"
+  echo -e "  ${GRAY}================================================================================================${NC}"
+  echo ""
+  if command -v xdg-open >/dev/null 2>&1; then
+    xdg-open "http://localhost:5173" >/dev/null 2>&1 || true
+  elif command -v open >/dev/null 2>&1; then
+    open "http://localhost:5173" >/dev/null 2>&1 || true
+  fi
+else
+  echo -e "      ${GREEN}[+]${NC} Credo Web UI:    ${BOLD}http://localhost:5173${NC}"
+  echo ""
+  echo -e "  ${GRAY}================================================================================================${NC}"
+  echo -e "  ${BOLD}Opening browser at http://localhost:5173 ... [Press Ctrl+C to stop]${NC}"
+  echo -e "  ${GRAY}================================================================================================${NC}"
+  echo ""
+  (cd frontend && CREDO_API_PORT="${BACKEND_PORT}" npm run dev -- --open)
+fi

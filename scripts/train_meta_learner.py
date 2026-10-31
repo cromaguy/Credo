@@ -150,6 +150,9 @@ def train_meta_learner(output_dir: Path, data_path: Path | None = None):
 
 
 def main():
+    from credo.banner import print_banner
+    print_banner()
+
     parser = argparse.ArgumentParser(description="Credo Meta-Learner Training")
     parser.add_argument("--data-path", type=str, default=None, help="Path to training CSV file.")
     parser.add_argument(
