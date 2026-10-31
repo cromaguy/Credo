@@ -15,6 +15,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlparse
 
 import requests
 from fastapi import (
@@ -34,7 +35,13 @@ from pydantic import BaseModel, HttpUrl
 
 from credo import __version__
 from credo.api.jobs import JobManager
-from credo.config import settings
+from credo.config import (
+    ASR_MODELS,
+    FRAME_SAMPLE_MAX,
+    FRAME_SAMPLE_MIN,
+    save_media_settings,
+    settings,
+)
 from credo.detectors.llm_client import create_llm_client
 from credo.orchestrator import CredoPipeline
 from credo.schemas import TrustScoreCard
@@ -76,7 +83,10 @@ class LLMTestRequest(BaseModel):
     api_key: Optional[str] = None
 
 
-ASR_MODELS = ["tiny", "base", "small", "medium"]
+class ProviderModelsRequest(BaseModel):
+    provider: str
+    api_key: Optional[str] = None
+    base_url: Optional[str] = None
 
 
 class MediaSettingsRequest(BaseModel):
@@ -219,9 +229,7 @@ def list_reports(response: Response):
         try:
             with open(json_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
-            title = (data.get("content") or {}).get("title")
-            if not title:
-                title = _read_lake_metadata(data.get("video_id") or "").get("title")
+            title = _report_title(data, _read_lake_metadata(data.get("video_id") or ""))
 
             summaries.append(
                 {
@@ -372,12 +380,73 @@ def _read_lake_metadata(video_id: str) -> dict[str, Any]:
         return {}
 
 
+_TITLE_CACHE: dict[str, Optional[str]] = {}
+_PLACEHOLDER_TITLE = re.compile(r"^media asset( vid_[0-9a-f]+)?$", re.IGNORECASE)
+
+
+def _clean_title(candidate: Any, video_id: str) -> Optional[str]:
+    """Rejects generated placeholders so history never shows an id as a name."""
+    if not isinstance(candidate, str):
+        return None
+    title = re.sub(r"[\u200b-\u200d\ufeff]", "", candidate)
+    title = " ".join(title.split())
+    if not title or title == video_id or _PLACEHOLDER_TITLE.match(title):
+        return None
+    return title
+
+
+def _title_from_source_url(source_url: str) -> Optional[str]:
+    """Asks the source platform for the video's real title, cached per URL."""
+    if source_url in _TITLE_CACHE:
+        return _TITLE_CACHE[source_url]
+
+    title: Optional[str] = None
+    host = urlparse(source_url).netloc.lower()
+    if "youtube.com" in host or "youtu.be" in host:
+        try:
+            resp = requests.get(
+                "https://www.youtube.com/oembed",
+                params={"url": source_url, "format": "json"},
+                timeout=4,
+            )
+            if resp.ok:
+                title = resp.json().get("title")
+        except Exception as e:
+            logger.debug(f"Title lookup failed for {source_url}: {e}")
+
+    _TITLE_CACHE[source_url] = title
+    return title
+
+
+def _report_title(data: dict[str, Any], lake_meta: dict[str, Any]) -> Optional[str]:
+    """Resolves the best human name for a report, or None when only an id is known."""
+    video_id = data.get("video_id") or ""
+    source_url = data.get("source_url") or ""
+    content = data.get("content") or {}
+
+    candidates: list[Any] = [content.get("title"), lake_meta.get("title")]
+    filename = lake_meta.get("filename") or lake_meta.get("file_name")
+    if isinstance(filename, str) and filename:
+        candidates.append(Path(filename).stem)
+    if source_url and not source_url.startswith("http"):
+        candidates.append(Path(source_url).stem)
+
+    for candidate in candidates:
+        title = _clean_title(candidate, video_id)
+        if title:
+            return title
+
+    if source_url.startswith("http"):
+        return _clean_title(_title_from_source_url(source_url), video_id)
+    return None
+
+
 def _hydrate_report(report: dict[str, Any], video_id: str) -> dict[str, Any]:
     """Backfills content details and a transcript for reports written without them."""
     from credo.preprocessing.transcriber import synthesize_transcript
 
     meta = _read_lake_metadata(video_id)
-    title = meta.get("title") or report.get("source_url") or video_id
+    title = _report_title(report, meta) or report.get("source_url") or video_id
     description = meta.get("description") or ""
     uploader = meta.get("uploader") or ""
     duration = float(meta.get("duration") or 0.0)
@@ -492,21 +561,19 @@ def get_media_settings():
 
 @app.post("/api/v1/settings/media")
 def update_media_settings(req: MediaSettingsRequest):
-    """Applies media analysis depth for subsequent scans in this backend process."""
+    """Saves media analysis depth to disk and applies it to subsequent scans."""
     if req.asr_model not in ASR_MODELS:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"Unsupported ASR model '{req.asr_model}'.",
         )
-    if not 6 <= req.frame_sample_count <= 120:
+    if not FRAME_SAMPLE_MIN <= req.frame_sample_count <= FRAME_SAMPLE_MAX:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="frame_sample_count must be between 6 and 120.",
+            detail=f"frame_sample_count must be between {FRAME_SAMPLE_MIN} and {FRAME_SAMPLE_MAX}.",
         )
 
-    settings.asr_enabled = req.speech_enabled
-    settings.asr_model = req.asr_model
-    settings.frame_sample_count = req.frame_sample_count
+    save_media_settings(req.speech_enabled, req.asr_model, req.frame_sample_count)
     return get_media_settings()
 
 
@@ -632,6 +699,97 @@ def test_llm_connection(req: LLMTestRequest):
             }
 
     return {"status": "error", "provider": req.provider, "message": "Unknown provider."}
+
+
+@app.post("/api/v1/settings/provider/models")
+def list_provider_models(req: ProviderModelsRequest):
+    """Lists the models a cloud provider's own API reports for the supplied key."""
+    prov = (req.provider or "").lower()
+
+    if prov == "anthropic":
+        key = req.api_key or settings.anthropic_api_key
+        if not key:
+            return {
+                "status": "error",
+                "provider": "anthropic",
+                "models": [],
+                "message": "API key required to list Anthropic models.",
+            }
+        try:
+            resp = requests.get(
+                "https://api.anthropic.com/v1/models",
+                headers={"x-api-key": key, "anthropic-version": "2023-06-01"},
+                params={"limit": 100},
+                timeout=10,
+            )
+            if resp.status_code != 200:
+                return {
+                    "status": "error",
+                    "provider": "anthropic",
+                    "models": [],
+                    "message": f"Anthropic returned HTTP {resp.status_code}.",
+                }
+            models = [m["id"] for m in resp.json().get("data", []) if m.get("id")]
+            return {
+                "status": "ok",
+                "provider": "anthropic",
+                "models": sorted(models, reverse=True),
+                "message": f"{len(models)} models reported by Anthropic.",
+            }
+        except Exception as e:
+            return {
+                "status": "error",
+                "provider": "anthropic",
+                "models": [],
+                "message": f"Could not list Anthropic models: {e!s}",
+            }
+
+    if prov in ("openai", "custom_openai"):
+        key = req.api_key or settings.openai_api_key
+        if not key:
+            return {
+                "status": "error",
+                "provider": "openai",
+                "models": [],
+                "message": "API key required to list OpenAI models.",
+            }
+        base_url = (req.base_url or "https://api.openai.com/v1").rstrip("/")
+        try:
+            resp = requests.get(
+                f"{base_url}/models",
+                headers={"Authorization": f"Bearer {key}"},
+                timeout=10,
+            )
+            if resp.status_code != 200:
+                return {
+                    "status": "error",
+                    "provider": "openai",
+                    "models": [],
+                    "message": f"OpenAI returned HTTP {resp.status_code}.",
+                }
+            ids = [m["id"] for m in resp.json().get("data", []) if m.get("id")]
+            chat_models = [m for m in ids if re.match(r"^(gpt-|o1|o3|o4|chatgpt-)", m)]
+            models = sorted(chat_models or ids, reverse=True)
+            return {
+                "status": "ok",
+                "provider": "openai",
+                "models": models,
+                "message": f"{len(models)} chat models reported by OpenAI.",
+            }
+        except Exception as e:
+            return {
+                "status": "error",
+                "provider": "openai",
+                "models": [],
+                "message": f"Could not list OpenAI models: {e!s}",
+            }
+
+    return {
+        "status": "error",
+        "provider": req.provider,
+        "models": [],
+        "message": "Unknown provider.",
+    }
 
 
 @app.get("/api/v1/settings/ollama/models")

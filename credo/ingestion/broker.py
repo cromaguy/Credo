@@ -172,7 +172,6 @@ class IngestionBroker:
             local_video_path.touch()
 
         meta = {
-            "title": f"Media Asset {video_id}",
             "source_url": url_or_path,
             "platform": platform.value,
             "is_offline_fallback": True,
@@ -184,7 +183,7 @@ class IngestionBroker:
             source_url=url_or_path,
             platform=platform,
             local_video_path=str(local_video_path),
-            title=f"Media Asset {video_id}",
+            title=None,
             description="",
             duration_seconds=30.0,
             fps=30.0,

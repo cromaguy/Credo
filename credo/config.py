@@ -1,10 +1,19 @@
 """Configuration settings management for Credo."""
 
+import json
+import logging
+import os
 from pathlib import Path
 from typing import Any
 
 import yaml
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+logger = logging.getLogger(__name__)
+
+ASR_MODELS = ["tiny", "base", "small", "medium"]
+FRAME_SAMPLE_MIN = 6
+FRAME_SAMPLE_MAX = 120
 
 
 class Settings(BaseSettings):
@@ -51,3 +60,70 @@ def load_yaml_config(file_path: str) -> dict[str, Any]:
 
 
 settings = Settings()
+
+
+def media_settings_path() -> Path:
+    """Location of the media analysis settings written by the UI."""
+    return Path(settings.credo_data_dir) / "settings" / "media.json"
+
+
+def load_persisted_media_settings() -> dict[str, Any]:
+    """Reads the persisted media analysis settings, ignoring a missing or corrupt file."""
+    path = media_settings_path()
+    if not path.exists():
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError) as e:
+        logger.warning(f"Ignoring unreadable media settings at {path}: {e}")
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def apply_persisted_media_settings() -> dict[str, Any]:
+    """Overrides media analysis settings with the persisted values saved from the UI.
+
+    The saved file wins over environment values so a toggle made in Settings still
+    holds after a restart even when the same key exists in `.env`.
+    """
+    data = load_persisted_media_settings()
+
+    if isinstance(data.get("speech_enabled"), bool):
+        settings.asr_enabled = data["speech_enabled"]
+    if data.get("asr_model") in ASR_MODELS:
+        settings.asr_model = data["asr_model"]
+    frames = data.get("frame_sample_count")
+    if isinstance(frames, int) and FRAME_SAMPLE_MIN <= frames <= FRAME_SAMPLE_MAX:
+        settings.frame_sample_count = frames
+    return data
+
+
+def save_media_settings(speech_enabled: bool, asr_model: str, frame_sample_count: int) -> Path:
+    """Persists media analysis settings and applies them to the running process."""
+    if asr_model not in ASR_MODELS:
+        raise ValueError(f"Unsupported ASR model '{asr_model}'.")
+    if not FRAME_SAMPLE_MIN <= frame_sample_count <= FRAME_SAMPLE_MAX:
+        raise ValueError(
+            f"frame_sample_count must be between {FRAME_SAMPLE_MIN} and {FRAME_SAMPLE_MAX}."
+        )
+
+    payload = {
+        "speech_enabled": bool(speech_enabled),
+        "asr_model": asr_model,
+        "frame_sample_count": int(frame_sample_count),
+    }
+    path = media_settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_suffix(".json.tmp")
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2)
+    os.replace(tmp_path, path)
+
+    settings.asr_enabled = payload["speech_enabled"]
+    settings.asr_model = payload["asr_model"]
+    settings.frame_sample_count = payload["frame_sample_count"]
+    return path
+
+
+apply_persisted_media_settings()

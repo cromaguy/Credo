@@ -1,11 +1,13 @@
 """Tests for Credo FastAPI REST API endpoints."""
 
 import io
-from unittest.mock import MagicMock, patch
+import json
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
 from credo.api.app import app
+from credo.config import apply_persisted_media_settings, media_settings_path, settings
 from credo.schemas import CredibilityVerdict, EvidenceItem, PlatformSource, TrustScoreCard
 
 client = TestClient(app)
@@ -92,6 +94,38 @@ def test_reports_api():
     data = resp.json()
     assert "reports" in data
     assert isinstance(data["reports"], list)
+
+
+def test_media_settings_persist_to_disk(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "credo_data_dir", str(tmp_path))
+
+    resp = client.post(
+        "/api/v1/settings/media",
+        json={"speech_enabled": False, "asr_model": "small", "frame_sample_count": 60},
+    )
+    assert resp.status_code == 200
+
+    saved = json.loads(media_settings_path().read_text(encoding="utf-8"))
+    assert saved == {"speech_enabled": False, "asr_model": "small", "frame_sample_count": 60}
+
+    # A restarted process must pick the saved values back up.
+    monkeypatch.setattr(settings, "asr_enabled", True)
+    monkeypatch.setattr(settings, "asr_model", "base")
+    monkeypatch.setattr(settings, "frame_sample_count", 30)
+    apply_persisted_media_settings()
+    assert (settings.asr_enabled, settings.asr_model, settings.frame_sample_count) == (
+        False,
+        "small",
+        60,
+    )
+
+
+def test_media_settings_rejects_invalid_values():
+    assert client.post("/api/v1/settings/media", json={"asr_model": "huge"}).status_code == 422
+    assert (
+        client.post("/api/v1/settings/media", json={"frame_sample_count": 500}).status_code
+        == 422
+    )
 
 
 def test_llm_settings_api():

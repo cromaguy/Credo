@@ -130,6 +130,10 @@ export interface LLMConfig {
   model?: string;
   base_url?: string;
   api_key?: string;
+  /** Per-provider credentials so OpenAI and Anthropic do not share one key. */
+  cloud_api_keys?: Partial<Record<'openai' | 'anthropic', string>>;
+  /** Per-provider model choice, kept separately for the same reason. */
+  cloud_models?: Partial<Record<'openai' | 'anthropic', string>>;
   auto_fallback?: boolean;
 }
 

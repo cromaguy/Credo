@@ -193,16 +193,22 @@ export const AuditDrawer: React.FC<AuditDrawerProps> = ({
                   <div className="overflow-hidden space-y-1 flex-1 min-w-0">
                     <div className="flex items-center gap-2">
                       <PlatformBadge urlOrPath={item.source_url} platform={item.platform} size="sm" />
-                      <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                      <span
+                        className={`text-xs font-semibold text-[var(--text-primary)] truncate ${
+                          item.title ? '' : 'font-mono'
+                        }`}
+                      >
                         {item.title || item.video_id}
                       </span>
                     </div>
                     <p className="text-[11px] text-[var(--text-secondary)] truncate">
                       {item.source_url}
                     </p>
-                    <span className="font-mono text-[10px] text-[var(--text-muted)] truncate block">
-                      {item.video_id}
-                    </span>
+                    {item.title && (
+                      <span className="font-mono text-[10px] text-[var(--text-muted)] truncate block">
+                        {item.video_id}
+                      </span>
+                    )}
                   </div>
 
                   <div className="text-right shrink-0 flex items-center gap-2">
