@@ -184,5 +184,56 @@ def save_llm_settings(provider: str, model: str | None, base_url: str | None) ->
     return path
 
 
+def tools_settings_path() -> Path:
+    """Location of the external tool binaries and configurations written by the UI."""
+    return Path(settings.credo_data_dir) / "settings" / "tools.json"
+
+
+def load_persisted_tools_settings() -> dict[str, Any]:
+    """Reads the persisted tool configurations, ignoring a missing or corrupt file."""
+    path = tools_settings_path()
+    if not path.exists():
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError) as e:
+        logger.warning(f"Ignoring unreadable tools settings at {path}: {e}")
+        return {}
+
+
+def apply_persisted_tools_settings() -> dict[str, Any]:
+    """Overrides tools configuration with persisted values saved from the UI or installer."""
+    data = load_persisted_tools_settings()
+    ffmpeg_p = data.get("ffmpeg_path")
+    if isinstance(ffmpeg_p, str) and ffmpeg_p.strip():
+        settings.ffmpeg_path = ffmpeg_p.strip()
+    return data
+
+
+def save_tools_settings(ffmpeg_path: str | None = None) -> Path:
+    """Persists tools configuration and updates settings in memory."""
+    path = tools_settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    data = load_persisted_tools_settings()
+    if ffmpeg_path is not None:
+        cleaned = ffmpeg_path.strip()
+        if cleaned:
+            data["ffmpeg_path"] = cleaned
+        else:
+            data.pop("ffmpeg_path", None)
+
+    tmp_path = path.with_suffix(".json.tmp")
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+    os.replace(tmp_path, path)
+
+    settings.ffmpeg_path = data.get("ffmpeg_path")
+    return path
+
+
 apply_persisted_media_settings()
 apply_persisted_llm_settings()
+apply_persisted_tools_settings()

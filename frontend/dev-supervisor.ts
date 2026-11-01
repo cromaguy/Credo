@@ -369,6 +369,20 @@ export function credoSupervisor(): Plugin {
           }
         }
 
+        if (req.method === 'POST' && url === '/__credo/system/tools/ffmpeg/install') {
+          pushLog('tools', 'Running portable FFmpeg installer (scripts/install_ffmpeg.py)...')
+          const installer = join(REPO_ROOT, 'scripts', 'install_ffmpeg.py')
+          const exitCode = await runSetupCommand(pythonCommand(), [installer])
+          const success = exitCode === 0
+          return sendJson(res, success ? 200 : 500, {
+            ok: success,
+            message: success
+              ? 'Portable FFmpeg downloaded and installed into .tools/ffmpeg.'
+              : 'FFmpeg installer encountered an error. Check the supervisor log.',
+            ...(await status()),
+          })
+        }
+
         return sendJson(res, 404, { detail: `Unknown supervisor route: ${url}` })
       }
 

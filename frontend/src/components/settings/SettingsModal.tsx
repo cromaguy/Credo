@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   X,
   Cpu,
@@ -31,7 +31,17 @@ import {
   Film,
   LayoutGrid,
   LayoutList,
+  Wrench,
+  FolderOpen,
+  Download,
 } from 'lucide-react';
+import type { SystemToolsTelemetry } from '../../types/credo';
+import {
+  fetchToolsTelemetry,
+  saveFFmpegConfig,
+  resetFFmpegConfig,
+  installFFmpeg,
+} from '../../utils/system';
 import type { LLMConfig, OllamaStatus, VerificationJob } from '../../types/credo';
 import { ACCENTS, type AccentId, type ThemeMode } from '../../hooks/useTheme';
 import type { UserPreferences } from '../../hooks/usePreferences';
@@ -171,7 +181,8 @@ export type SettingsTab =
   | 'developer'
   | 'productivity'
   | 'engine'
-  | 'data';
+  | 'data'
+  | 'tools';
 
 type IconType = React.ComponentType<{ className?: string }>;
 
@@ -282,6 +293,25 @@ const NAV: NavNode[] = [
     ],
   },
   {
+    id: 'tools',
+    label: 'Tools & Engines',
+    icon: Wrench,
+    children: [
+      {
+        id: 'tools.ffmpeg',
+        label: 'FFmpeg & Media',
+        keywords: 'ffmpeg ffprobe media video demuxing path install download convert audio executable',
+        description: 'Configure executable paths or install portable FFmpeg for video and audio forensics.',
+      },
+      {
+        id: 'tools.all',
+        label: 'Toolchain Status',
+        keywords: 'yt-dlp whisper ollama scipy pillow xgboost shap tools versions registry status',
+        description: 'Health, versions, and capabilities of all forensics and ingestion tools.',
+      },
+    ],
+  },
+  {
     id: 'data',
     label: 'Data',
     icon: Database,
@@ -347,6 +377,7 @@ const LEGACY_LEAF: Record<SettingsTab, string> = {
   engine: 'engine',
   data: 'data.history',
   developer: 'developer.mode',
+  tools: 'tools.ffmpeg',
 };
 
 const findPath = (nodes: NavNode[], id: string, trail: NavNode[] = []): NavNode[] => {
@@ -452,6 +483,78 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     models: string[];
     message?: string;
   }>({ status: 'idle', provider: null, models: [] });
+  const [toolsData, setToolsData] = useState<SystemToolsTelemetry | null>(null);
+  const [toolsLoading, setToolsLoading] = useState(false);
+  const [ffmpegInput, setFfmpegInput] = useState('');
+  const [ffmpegSaving, setFfmpegSaving] = useState(false);
+  const [ffmpegInstalling, setFfmpegInstalling] = useState(false);
+  const [ffmpegFeedback, setFfmpegFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const loadTools = useCallback(async () => {
+    setToolsLoading(true);
+    try {
+      const data = await fetchToolsTelemetry();
+      setToolsData(data);
+      if (data.ffmpeg.configured_path) {
+        setFfmpegInput(data.ffmpeg.configured_path);
+      } else if (data.ffmpeg.path && !ffmpegInput) {
+        setFfmpegInput(data.ffmpeg.path);
+      }
+    } catch {
+      // keep prior state
+    } finally {
+      setToolsLoading(false);
+    }
+  }, [ffmpegInput]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    void loadTools();
+  }, [isOpen, loadTools]);
+
+  const handleSaveFFmpeg = async () => {
+    if (!ffmpegInput.trim()) {
+      setFfmpegFeedback({ ok: false, text: 'Please enter a path to ffmpeg executable or folder.' });
+      return;
+    }
+    setFfmpegSaving(true);
+    setFfmpegFeedback(null);
+    try {
+      const res = await saveFFmpegConfig(ffmpegInput);
+      setFfmpegFeedback({ ok: res.ok, text: res.message });
+      if (res.ok) {
+        await loadTools();
+      }
+    } finally {
+      setFfmpegSaving(false);
+    }
+  };
+
+  const handleResetFFmpeg = async () => {
+    setFfmpegSaving(true);
+    setFfmpegFeedback(null);
+    try {
+      const res = await resetFFmpegConfig();
+      setFfmpegFeedback({ ok: res.ok, text: res.message });
+      setFfmpegInput('');
+      await loadTools();
+    } finally {
+      setFfmpegSaving(false);
+    }
+  };
+
+  const handleInstallFFmpeg = async () => {
+    setFfmpegInstalling(true);
+    setFfmpegFeedback(null);
+    try {
+      const res = await installFFmpeg();
+      setFfmpegFeedback({ ok: res.ok, text: res.message });
+      await loadTools();
+    } finally {
+      setFfmpegInstalling(false);
+    }
+  };
+
   const [jobs, setJobs] = useState<VerificationJob[]>([]);
   const [jobsLoading, setJobsLoading] = useState(false);
   const [jobsError, setJobsError] = useState<string | null>(null);
@@ -1675,6 +1778,242 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             }
           />
         );
+
+      case 'tools.ffmpeg': {
+        const ff = toolsData?.ffmpeg;
+        const isReady = ff?.available ?? false;
+        const isCustom = ff?.is_custom ?? false;
+        const sourceLabel =
+          ff?.source === 'portable_local'
+            ? 'Portable (.tools/ffmpeg)'
+            : ff?.source === 'custom_path'
+              ? 'Custom configuration'
+              : ff?.source === 'system_path'
+                ? 'System PATH'
+                : ff?.source === 'auto_discovered'
+                  ? 'Discovered on system'
+                  : 'Not found';
+
+        return (
+          <div className="space-y-3">
+            <SettingCard
+              icon={<Film className="w-4 h-4 text-[var(--accent-lime)] stroke-[2.2]" />}
+              title="FFmpeg & FFprobe"
+              description={
+                isReady
+                  ? `Version ${ff?.version || 'detected'} · ${sourceLabel}`
+                  : 'Not detected on system. Video frame extraction and audio resampling require FFmpeg.'
+              }
+              right={
+                <button
+                  onClick={() => void loadTools()}
+                  disabled={toolsLoading}
+                  aria-label="Refresh FFmpeg status"
+                  className="w-7 h-7 rounded-full flex items-center justify-center bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${toolsLoading ? 'animate-spin' : ''}`} />
+                </button>
+              }
+            >
+              <div className="space-y-2">
+                <CardPill
+                  text={isReady ? `Ready · ${sourceLabel}` : 'Missing on system'}
+                  tone={isReady ? 'ok' : 'warn'}
+                />
+                {ff?.path && (
+                  <p className="text-[11px] font-mono text-[var(--text-muted)] truncate">
+                    {ff.path}
+                  </p>
+                )}
+              </div>
+            </SettingCard>
+
+            <SettingCard
+              icon={<FolderOpen className="w-4 h-4 text-[var(--text-muted)] stroke-[2]" />}
+              title="Executable path"
+              description="Custom path to ffmpeg binary or containing folder. Leave blank for auto-detection."
+            >
+              <div className="space-y-3">
+                <input
+                  type="text"
+                  value={ffmpegInput}
+                  onChange={(e) => setFfmpegInput(e.target.value)}
+                  placeholder="e.g. C:\ffmpeg\bin\ffmpeg.exe or /usr/local/bin/ffmpeg"
+                  className="w-full px-4 py-3 rounded-2xl bg-[var(--bg-surface)] text-xs font-mono text-[var(--text-primary)] focus:outline-none"
+                />
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    onClick={handleSaveFFmpeg}
+                    disabled={ffmpegSaving}
+                    className="px-5 py-2.5 rounded-full text-xs font-bold font-display uppercase tracking-wider bg-[var(--accent-lime)] text-on-accent hover:opacity-95 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                  >
+                    {ffmpegSaving ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                    )}
+                    <span>Test & Save</span>
+                  </button>
+                  {isCustom && (
+                    <button
+                      onClick={handleResetFFmpeg}
+                      disabled={ffmpegSaving}
+                      className="px-4 py-2.5 rounded-full text-xs font-semibold bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[var(--text-primary)] transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      Reset to Auto-detect
+                    </button>
+                  )}
+                </div>
+                {ffmpegFeedback && (
+                  <span
+                    className={`text-[11px] font-mono block ${
+                      ffmpegFeedback.ok ? 'text-[var(--accent-lime)]' : 'text-[var(--accent-danger)]'
+                    }`}
+                  >
+                    {ffmpegFeedback.text}
+                  </span>
+                )}
+              </div>
+            </SettingCard>
+
+            <SettingCard
+              icon={<Download className="w-4 h-4 text-[var(--accent-lime)] stroke-[2.2]" />}
+              title="Portable installation"
+              description="Downloads and unpacks a self-contained release into .tools/ffmpeg/bin with no administrator privileges required."
+              right={
+                <button
+                  onClick={handleInstallFFmpeg}
+                  disabled={ffmpegInstalling}
+                  className="px-4 py-2 rounded-full text-xs font-bold font-display uppercase tracking-wider bg-[var(--accent-lime)] text-on-accent hover:opacity-95 transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  {ffmpegInstalling ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Installing…</span>
+                    </>
+                  ) : (
+                    <>
+                      <Download className="w-3.5 h-3.5" />
+                      <span>{isReady ? 'Reinstall' : 'Install FFmpeg'}</span>
+                    </>
+                  )}
+                </button>
+              }
+            />
+          </div>
+        );
+      }
+
+      case 'tools.all': {
+        const ff = toolsData?.ffmpeg;
+        const yt = toolsData?.ytdlp;
+        const wh = toolsData?.whisper;
+        const ol = toolsData?.ollama;
+        const cv = toolsData?.cv_forensics;
+        const ml = toolsData?.ml_fusion;
+
+        const toolsList: Array<{
+          id: string;
+          name: string;
+          icon: IconType;
+          hint?: string;
+          status: string;
+          tone: 'ok' | 'warn' | 'neutral';
+          onClick: () => void;
+        }> = [
+          {
+            id: 'ffmpeg',
+            name: 'FFmpeg & FFprobe',
+            icon: Film,
+            hint: ff?.version ? `v${ff.version}` : 'Media demuxing',
+            status: ff?.available ? 'Ready' : 'Not installed',
+            tone: ff?.available ? 'ok' : 'warn',
+            onClick: () => goToNode('tools.ffmpeg'),
+          },
+          {
+            id: 'ytdlp',
+            name: 'yt-dlp',
+            icon: Cloud,
+            hint: yt?.version ? `v${yt.version}` : 'Stream broker',
+            status: yt?.available ? 'Ready' : 'Missing',
+            tone: yt?.available ? 'ok' : 'warn',
+            onClick: () => goToNode('data.history'),
+          },
+          {
+            id: 'whisper',
+            name: 'faster-whisper',
+            icon: Activity,
+            hint: `${wh?.asr_model ?? 'base'} model · ${wh?.compute_type ?? 'int8'}`,
+            status: wh?.asr_enabled ? 'Active' : 'Disabled',
+            tone: wh?.asr_enabled ? 'ok' : 'neutral',
+            onClick: () => goToNode('analysis.speech'),
+          },
+          {
+            id: 'ollama',
+            name: 'Ollama',
+            icon: Cpu,
+            hint: `${ol?.model ?? 'llama3'} model`,
+            status: ol?.available ? (ol?.status === 'online' ? 'Online' : 'Offline engine') : 'Unreachable',
+            tone: ol?.available ? 'ok' : 'warn',
+            onClick: () => goToNode('engine.llm.ollama'),
+          },
+          {
+            id: 'cv_forensics',
+            name: 'CV & Signal STFT',
+            icon: Eye,
+            hint: `${cv?.frame_sample_count ?? 30} frames · Laplacian ELA`,
+            status: cv?.available ? 'Calibrated' : 'Error',
+            tone: cv?.available ? 'ok' : 'warn',
+            onClick: () => goToNode('analysis.frames'),
+          },
+          {
+            id: 'ml_fusion',
+            name: 'Meta-Learner',
+            icon: ShieldCheck,
+            hint: 'XGBoost · TreeSHAP fusion',
+            status: ml?.available ? 'Active' : 'Error',
+            tone: ml?.available ? 'ok' : 'warn',
+            onClick: () => goToNode('developer.mode'),
+          },
+        ];
+
+        return (
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {toolsList.map((tool) => {
+                const Icon = tool.icon;
+                return (
+                  <ChoiceCard
+                    key={tool.id}
+                    icon={<Icon className="w-5 h-5 stroke-[2]" />}
+                    title={tool.name}
+                    hint={tool.hint}
+                    status={tool.status}
+                    tone={tool.tone}
+                    onClick={tool.onClick}
+                  />
+                );
+              })}
+            </div>
+
+            <SettingCard
+              icon={<Wrench className="w-4 h-4 text-[var(--accent-lime)] stroke-[2.2]" />}
+              title="Toolchain refresh"
+              description="Click any card above to configure that tool, or refresh to query live status."
+              right={
+                <button
+                  onClick={() => void loadTools()}
+                  disabled={toolsLoading}
+                  aria-label="Refresh tools status"
+                  className="w-7 h-7 rounded-full flex items-center justify-center bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${toolsLoading ? 'animate-spin' : ''}`} />
+                </button>
+              }
+            />
+          </div>
+        );
+      }
 
       case 'developer.terms':
         return (

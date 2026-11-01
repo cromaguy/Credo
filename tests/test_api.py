@@ -192,3 +192,44 @@ def test_llm_settings_persist_to_disk(tmp_path, monkeypatch):
     assert settings.llm_provider == "openai"
 
     assert client.post("/api/v1/settings/llm", json={"provider": "skynet"}).status_code == 422
+
+
+
+def test_system_tools_endpoint():
+    resp = client.get("/api/v1/system/tools")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "ffmpeg" in data
+    assert "ytdlp" in data
+    assert "whisper" in data
+    assert "ollama" in data
+    assert "cv_forensics" in data
+    assert "ml_fusion" in data
+    assert "FFmpeg" in data["ffmpeg"]["name"]
+    assert isinstance(data["ffmpeg"]["capabilities"], list)
+
+
+def test_ffmpeg_settings_endpoint(tmp_path, monkeypatch):
+    from credo.config import apply_persisted_tools_settings, tools_settings_path
+
+    monkeypatch.setattr(settings, "credo_data_dir", str(tmp_path))
+
+    # Test with empty path -> 422
+    assert client.post("/api/v1/settings/tools/ffmpeg", json={"ffmpeg_path": ""}).status_code == 422
+
+    # Test with invalid binary path -> 422
+    invalid_path = str(tmp_path / "nonexistent" / "ffmpeg.exe")
+    resp_invalid = client.post("/api/v1/settings/tools/ffmpeg", json={"ffmpeg_path": invalid_path})
+    assert resp_invalid.status_code == 422
+
+    # Mock valid executable
+    with patch("credo.api.app.test_ffmpeg_path", return_value=(True, invalid_path, "7.1-test")):
+        resp = client.post("/api/v1/settings/tools/ffmpeg", json={"ffmpeg_path": invalid_path})
+        assert resp.status_code == 200
+        assert resp.json()["ok"] is True
+        assert tools_settings_path().exists()
+
+    # Reset endpoint
+    resp_del = client.delete("/api/v1/settings/tools/ffmpeg")
+    assert resp_del.status_code == 200
+    assert resp_del.json()["ok"] is True

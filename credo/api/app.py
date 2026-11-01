@@ -42,7 +42,15 @@ from credo.config import (
     LLM_PROVIDERS,
     save_llm_settings,
     save_media_settings,
+    save_tools_settings,
     settings,
+)
+from credo.utils.ffmpeg import (
+    find_ffmpeg,
+    find_ffprobe,
+    get_ffmpeg_telemetry,
+    reset_ffmpeg_cache,
+    test_ffmpeg_path,
 )
 from credo.detectors.llm_client import create_llm_client
 from credo.orchestrator import CredoPipeline
@@ -611,6 +619,248 @@ def update_media_settings(req: MediaSettingsRequest):
 
     save_media_settings(req.speech_enabled, req.asr_model, req.frame_sample_count)
     return get_media_settings()
+
+
+def get_all_tools_telemetry() -> dict[str, Any]:
+    """Assembles real-time status, versions, configurations, and paths of all platform tools."""
+    ffmpeg_info = get_ffmpeg_telemetry()
+
+    # yt-dlp
+    try:
+        import yt_dlp.version
+        ytdlp_ver = yt_dlp.version.__version__
+        ytdlp_status = "ready"
+    except Exception:
+        ytdlp_ver = None
+        ytdlp_status = "missing"
+
+    # faster-whisper
+    try:
+        import faster_whisper
+        whisper_ver = getattr(faster_whisper, "__version__", "installed")
+        whisper_status = "ready" if settings.asr_enabled else "disabled"
+    except Exception:
+        whisper_ver = None
+        whisper_status = "missing"
+
+    # Ollama / LLM provider
+    ollama_online = False
+    ollama_ver = None
+    try:
+        resp = requests.get(f"{settings.ollama_base_url.rstrip('/')}/api/version", timeout=1.5)
+        if resp.ok:
+            ollama_online = True
+            ollama_ver = resp.json().get("version")
+    except Exception:
+        pass
+
+    # Signal & CV Forensics (SciPy, Pillow, NumPy)
+    try:
+        import scipy
+        import PIL
+        import numpy
+        cv_status = "ready"
+        cv_details = {
+            "scipy_version": getattr(scipy, "__version__", "unknown"),
+            "pillow_version": getattr(PIL, "__version__", "unknown"),
+            "numpy_version": getattr(numpy, "__version__", "unknown"),
+            "frame_sample_count": settings.frame_sample_count,
+        }
+    except Exception as e:
+        cv_status = "error"
+        cv_details = {"error": str(e)}
+
+    # Machine Learning Bayesian Meta-Learner (XGBoost, Scikit-Learn, SHAP)
+    try:
+        import xgboost
+        import shap
+        import sklearn
+        weights_file = Path(settings.weights_dir) / "meta_learner.joblib"
+        ml_status = "ready" if weights_file.exists() else "calibrated_heuristics"
+        ml_details = {
+            "xgboost_version": getattr(xgboost, "__version__", "unknown"),
+            "shap_version": getattr(shap, "__version__", "unknown"),
+            "sklearn_version": getattr(sklearn, "__version__", "unknown"),
+            "weights_exist": weights_file.exists(),
+            "weights_path": str(weights_file),
+        }
+    except Exception as e:
+        ml_status = "error"
+        ml_details = {"error": str(e)}
+
+    return {
+        "ffmpeg": ffmpeg_info,
+        "ytdlp": {
+            "name": "yt-dlp Stream Broker",
+            "available": ytdlp_status == "ready",
+            "status": ytdlp_status,
+            "version": ytdlp_ver,
+            "max_duration_seconds": settings.max_video_duration_seconds,
+            "max_download_size_mb": settings.max_download_size_mb,
+            "has_youtube_api_key": bool(settings.youtube_api_key),
+            "capabilities": [
+                "Universal Media Ingestion (YouTube, X/Twitter, TikTok, Instagram, Reddit, Vimeo)",
+                "Adaptive Stream Resolution Selection",
+                "Metadata & Subtitle Extraction",
+            ],
+        },
+        "whisper": {
+            "name": "faster-whisper Acoustic Transcriber",
+            "available": whisper_status != "missing",
+            "status": whisper_status,
+            "version": whisper_ver,
+            "asr_enabled": settings.asr_enabled,
+            "asr_model": settings.asr_model,
+            "compute_type": settings.asr_compute_type,
+            "device": settings.device,
+            "available_models": ASR_MODELS,
+            "capabilities": [
+                "Timestamped Speech Recognition",
+                "Spoken Fact and Claim Mining",
+                "Multi-lingual Voice Transcription",
+            ],
+        },
+        "ollama": {
+            "name": "Ollama / LLM Reasoning Engine",
+            "available": ollama_online or settings.llm_provider != "ollama",
+            "status": "online" if ollama_online else ("offline_rule_engine" if settings.llm_provider == "offline" else "unreachable"),
+            "version": ollama_ver,
+            "provider": settings.llm_provider,
+            "model": settings.ollama_model,
+            "base_url": settings.ollama_base_url,
+            "capabilities": [
+                "Natural Language Claim Verification",
+                "Bayesian Prior Scoring",
+                "Human-Readable Forensic Synthesis",
+            ],
+        },
+        "cv_forensics": {
+            "name": "Signal & Visual Forensics (ELA & SSIM)",
+            "available": cv_status == "ready",
+            "status": cv_status,
+            **cv_details,
+            "capabilities": [
+                "Error Level Analysis (JPEG Compression Discrepancies)",
+                "Structural Similarity (SSIM) Frame Splicing Detection",
+                "16kHz Mel-Frequency STFT Spectral Inversion",
+            ],
+        },
+        "ml_fusion": {
+            "name": "Bayesian Meta-Learner (XGBoost + TreeSHAP)",
+            "available": ml_status in ("ready", "calibrated_heuristics"),
+            "status": ml_status,
+            **ml_details,
+            "capabilities": [
+                "Multimodal Level 3 Decision Fusion",
+                "Explainable TreeSHAP Waterfall Attributions",
+                "Posterior Credibility Calculation",
+            ],
+        },
+    }
+
+
+class FFmpegConfigRequest(BaseModel):
+    ffmpeg_path: str
+
+
+@app.get("/api/v1/system/tools")
+def get_system_tools():
+    """Returns real-time status, versions, configurations, and paths of all platform tools."""
+    return get_all_tools_telemetry()
+
+
+@app.post("/api/v1/settings/tools/ffmpeg")
+def configure_ffmpeg(req: FFmpegConfigRequest):
+    """Validates and persists a custom path for the FFmpeg executable."""
+    candidate = req.ffmpeg_path.strip()
+    if not candidate:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="FFmpeg path cannot be empty.",
+        )
+
+    is_valid, resolved, message = test_ffmpeg_path(candidate)
+    if not is_valid:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Invalid FFmpeg path: {message}",
+        )
+
+    save_tools_settings(ffmpeg_path=resolved)
+    reset_ffmpeg_cache()
+    from credo.utils.ffmpeg import ensure_ffmpeg_in_path
+    ensure_ffmpeg_in_path()
+
+    return {
+        "ok": True,
+        "message": f"FFmpeg configured successfully ({message}).",
+        "telemetry": get_ffmpeg_telemetry(),
+    }
+
+
+@app.delete("/api/v1/settings/tools/ffmpeg")
+def reset_ffmpeg_configuration():
+    """Removes the custom FFmpeg path and reverts to auto-detection."""
+    save_tools_settings(ffmpeg_path="")
+    reset_ffmpeg_cache()
+    from credo.utils.ffmpeg import ensure_ffmpeg_in_path
+    ensure_ffmpeg_in_path()
+
+    return {
+        "ok": True,
+        "message": "Reverted FFmpeg configuration to automatic discovery.",
+        "telemetry": get_ffmpeg_telemetry(),
+    }
+
+
+@app.post("/api/v1/system/tools/ffmpeg/install")
+def install_ffmpeg_route():
+    """Executes the portable FFmpeg installer script."""
+    repo_root = Path(__file__).resolve().parent.parent.parent
+    installer_script = repo_root / "scripts" / "install_ffmpeg.py"
+    if not installer_script.exists():
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Installer script not found at {installer_script}",
+        )
+
+    python_bin = sys.executable
+    try:
+        proc = subprocess.run(
+            [python_bin, str(installer_script)],
+            capture_output=True,
+            text=True,
+            timeout=180,
+            cwd=str(repo_root),
+        )
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout or "").strip()
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"FFmpeg installer failed: {err}",
+            )
+
+        reset_ffmpeg_cache()
+        from credo.utils.ffmpeg import ensure_ffmpeg_in_path
+        ensure_ffmpeg_in_path()
+
+        return {
+            "ok": True,
+            "message": "Portable FFmpeg downloaded and installed successfully.",
+            "telemetry": get_ffmpeg_telemetry(),
+        }
+    except subprocess.TimeoutExpired:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="FFmpeg installer timed out.",
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Installation error: {e}",
+        )
 
 
 class LLMSettingsRequest(BaseModel):

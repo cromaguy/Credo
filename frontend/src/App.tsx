@@ -565,7 +565,13 @@ export function App() {
             }`}
           >
           {activeTab === 'monitoring' && (
-            <MonitoringView onClearHistory={handleClearHistory} />
+            <MonitoringView
+              onClearHistory={handleClearHistory}
+              onOpenToolsSettings={() => {
+                setSettingsTab('tools');
+                setIsSettingsOpen(true);
+              }}
+            />
           )}
 
           {activeTab === 'support' && (

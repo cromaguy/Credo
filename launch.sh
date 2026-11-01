@@ -61,8 +61,19 @@ fi
 NPM_VER="$(npm --version 2>&1 || true)"
 echo -e "      ${GREEN}[+]${NC} Node.js / npm:   ${BOLD}v${NPM_VER}${NC}"
 
+INSTALL_FFMPEG_FLAG=0
+for arg in "$@"; do
+  if [ "$arg" = "--install-ffmpeg" ]; then
+    INSTALL_FFMPEG_FLAG=1
+    break
+  fi
+done
+
 FFMPEG_STATUS=""
-if command -v ffmpeg >/dev/null 2>&1; then
+if [ -f "$(pwd)/.tools/ffmpeg/bin/ffmpeg" ] || [ -f "$(pwd)/.tools/ffmpeg/bin/ffmpeg.exe" ]; then
+  export PATH="$(pwd)/.tools/ffmpeg/bin:$PATH"
+  FFMPEG_STATUS="portable in .tools/ffmpeg"
+elif command -v ffmpeg >/dev/null 2>&1; then
   FFMPEG_STATUS="available on PATH"
 else
   for candidate in \
@@ -80,6 +91,29 @@ else
       break
     fi
   done
+fi
+
+if [ -z "$FFMPEG_STATUS" ]; then
+  if [ "$INSTALL_FFMPEG_FLAG" -eq 1 ]; then
+    echo -e "      ${CYAN}[*]${NC} --install-ffmpeg flag detected. Installing portable FFmpeg..."
+    "$PYTHON_BIN" scripts/install_ffmpeg.py
+    if [ -f "$(pwd)/.tools/ffmpeg/bin/ffmpeg" ] || [ -f "$(pwd)/.tools/ffmpeg/bin/ffmpeg.exe" ]; then
+      export PATH="$(pwd)/.tools/ffmpeg/bin:$PATH"
+      FFMPEG_STATUS="installed into .tools/ffmpeg"
+    fi
+  elif [ -t 0 ]; then
+    echo -e "      ${YELLOW}[-]${NC} Media engine:    Warning - ffmpeg not found [video analysis disabled]"
+    echo -e "          Portable FFmpeg can be installed automatically into .tools/ffmpeg."
+    read -r -p "          Download and install portable FFmpeg now? [Y/n]: " reply
+    reply="${reply:-Y}"
+    if [ "$reply" = "y" ] || [ "$reply" = "Y" ]; then
+      "$PYTHON_BIN" scripts/install_ffmpeg.py
+      if [ -f "$(pwd)/.tools/ffmpeg/bin/ffmpeg" ] || [ -f "$(pwd)/.tools/ffmpeg/bin/ffmpeg.exe" ]; then
+        export PATH="$(pwd)/.tools/ffmpeg/bin:$PATH"
+        FFMPEG_STATUS="installed into .tools/ffmpeg"
+      fi
+    fi
+  fi
 fi
 
 if [ -n "$FFMPEG_STATUS" ]; then

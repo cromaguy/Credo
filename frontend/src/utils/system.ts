@@ -98,3 +98,105 @@ export const startOllama = async (baseUrl?: string): Promise<SupervisorResult> =
     };
   }
 };
+
+import type { FFmpegToolTelemetry, SystemToolsTelemetry } from '../types/credo';
+
+export const fetchToolsTelemetry = async (): Promise<SystemToolsTelemetry> => {
+  const resp = await fetch(`/api/v1/system/tools?_t=${Date.now()}`, { cache: 'no-store' });
+  if (!resp.ok) {
+    throw new Error(`Failed to fetch system tools (HTTP ${resp.status})`);
+  }
+  return (await resp.json()) as SystemToolsTelemetry;
+};
+
+export const saveFFmpegConfig = async (
+  ffmpegPath: string
+): Promise<{ ok: boolean; message: string; telemetry?: FFmpegToolTelemetry }> => {
+  try {
+    const resp = await fetch('/api/v1/settings/tools/ffmpeg', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ffmpeg_path: ffmpegPath }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return {
+        ok: false,
+        message: data.detail || `Failed to update FFmpeg path (HTTP ${resp.status})`,
+      };
+    }
+    return {
+      ok: true,
+      message: data.message || 'FFmpeg path configured successfully.',
+      telemetry: data.telemetry,
+    };
+  } catch (err: any) {
+    return { ok: false, message: err?.message || 'Network error updating FFmpeg path.' };
+  }
+};
+
+export const resetFFmpegConfig = async (): Promise<{
+  ok: boolean;
+  message: string;
+  telemetry?: FFmpegToolTelemetry;
+}> => {
+  try {
+    const resp = await fetch('/api/v1/settings/tools/ffmpeg', { method: 'DELETE' });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return {
+        ok: false,
+        message: data.detail || `Failed to reset FFmpeg path (HTTP ${resp.status})`,
+      };
+    }
+    return {
+      ok: true,
+      message: data.message || 'Reverted to auto-detected FFmpeg.',
+      telemetry: data.telemetry,
+    };
+  } catch (err: any) {
+    return { ok: false, message: err?.message || 'Network error resetting FFmpeg configuration.' };
+  }
+};
+
+export const installFFmpeg = async (): Promise<{
+  ok: boolean;
+  message: string;
+  telemetry?: FFmpegToolTelemetry;
+}> => {
+  // First attempt via supervisor
+  const supervised = await postSupervisor('/tools/ffmpeg/install');
+  if (supervised.ok) {
+    // Re-query tools to get updated telemetry
+    try {
+      const tools = await fetchToolsTelemetry();
+      return { ok: true, message: supervised.message, telemetry: tools.ffmpeg };
+    } catch {
+      return { ok: true, message: supervised.message };
+    }
+  }
+
+  // Fallback to backend route
+  try {
+    const resp = await fetch('/api/v1/system/tools/ffmpeg/install', { method: 'POST' });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return {
+        ok: false,
+        message: data.detail || `FFmpeg installation failed (HTTP ${resp.status})`,
+      };
+    }
+    return {
+      ok: true,
+      message: data.message || 'FFmpeg installed successfully.',
+      telemetry: data.telemetry,
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      message:
+        err?.message ||
+        'Failed to contact supervisor or backend to run FFmpeg installer. Run "launch.bat --install-ffmpeg" from terminal.',
+    };
+  }
+};

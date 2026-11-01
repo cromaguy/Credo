@@ -38,8 +38,20 @@ if %errorlevel% neq 0 (
 for /f "delims=" %%v in ('npm --version 2^>^&1') do set "NPM_VER=%%v"
 echo       [+] Node.js / npm:   v!NPM_VER!
 
+set "INSTALL_FFMPEG_FLAG="
+for %%A in (%*) do (
+  if /i "%%A"=="--install-ffmpeg" set "INSTALL_FFMPEG_FLAG=1"
+)
+
 set "FFMPEG_STATUS="
-where ffmpeg >nul 2>nul && set "FFMPEG_STATUS=available on PATH"
+if exist "%~dp0.tools\ffmpeg\bin\ffmpeg.exe" (
+  set "PATH=%~dp0.tools\ffmpeg\bin;%PATH%"
+  set "FFMPEG_STATUS=portable in .tools\ffmpeg"
+)
+
+if not defined FFMPEG_STATUS (
+  where ffmpeg >nul 2>nul && set "FFMPEG_STATUS=available on PATH"
+)
 if not defined FFMPEG_STATUS (
   for %%P in (
     "C:\Program Files\Jellyfin\Server\ffmpeg.exe"
@@ -54,6 +66,31 @@ if not defined FFMPEG_STATUS (
     )
   )
 )
+
+if not defined FFMPEG_STATUS (
+  if defined INSTALL_FFMPEG_FLAG (
+    echo       [*] --install-ffmpeg flag detected. Installing portable FFmpeg...
+    python "%~dp0scripts\install_ffmpeg.py"
+    if exist "%~dp0.tools\ffmpeg\bin\ffmpeg.exe" (
+      set "PATH=%~dp0.tools\ffmpeg\bin;%PATH%"
+      set "FFMPEG_STATUS=installed into .tools\ffmpeg"
+    )
+  ) else (
+    echo       [-] Media engine:    Warning - ffmpeg not found [video analysis disabled]
+    echo           Portable FFmpeg can be installed automatically into .tools\ffmpeg.
+    set "AUTO_FFMPEG="
+    set /p "AUTO_FFMPEG=          Download and install portable FFmpeg now? [Y/n]: "
+    if /i "!AUTO_FFMPEG!"=="" set "AUTO_FFMPEG=Y"
+    if /i "!AUTO_FFMPEG!"=="Y" (
+      python "%~dp0scripts\install_ffmpeg.py"
+      if exist "%~dp0.tools\ffmpeg\bin\ffmpeg.exe" (
+        set "PATH=%~dp0.tools\ffmpeg\bin;%PATH%"
+        set "FFMPEG_STATUS=installed into .tools\ffmpeg"
+      )
+    )
+  )
+)
+
 if defined FFMPEG_STATUS (
   echo       [+] Media engine:    FFmpeg [!FFMPEG_STATUS!]
 ) else (

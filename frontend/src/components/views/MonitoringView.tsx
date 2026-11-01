@@ -9,10 +9,13 @@ import {
   RefreshCw,
   Loader2,
   Terminal,
+  Wrench,
+  ChevronRight,
 } from 'lucide-react';
 
 interface MonitoringViewProps {
   onClearHistory: () => Promise<void> | void;
+  onOpenToolsSettings?: () => void;
 }
 
 interface SystemStatus {
@@ -24,7 +27,10 @@ interface SystemStatus {
   active_jobs: number;
 }
 
-export const MonitoringView: React.FC<MonitoringViewProps> = ({ onClearHistory }) => {
+export const MonitoringView: React.FC<MonitoringViewProps> = ({
+  onClearHistory,
+  onOpenToolsSettings,
+}) => {
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [clearing, setClearing] = useState(false);
@@ -192,6 +198,16 @@ export const MonitoringView: React.FC<MonitoringViewProps> = ({ onClearHistory }
             <CheckCircle className="w-3.5 h-3.5" />
             <span>Pipelines Calibrated</span>
           </div>
+          {onOpenToolsSettings && (
+            <button
+              onClick={onOpenToolsSettings}
+              className="mt-3 w-full py-2 px-3 rounded-xl text-xs font-semibold bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Wrench className="w-3.5 h-3.5 text-[var(--accent-lime)]" />
+              <span>Configure Tools</span>
+              <ChevronRight className="w-3.5 h-3.5 ml-auto opacity-70" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -201,9 +217,20 @@ export const MonitoringView: React.FC<MonitoringViewProps> = ({ onClearHistory }
             <Terminal className="w-4 h-4 text-[var(--accent-lime)]" />
             Real-Time Forensic Worker Pool
           </h3>
-          <span className="text-xs font-mono text-[var(--text-muted)]">
-            Active Jobs: {status?.active_jobs ?? 0}
-          </span>
+          <div className="flex items-center gap-3">
+            {onOpenToolsSettings && (
+              <button
+                onClick={onOpenToolsSettings}
+                className="text-xs font-mono text-[var(--accent-lime)] hover:underline flex items-center gap-1 cursor-pointer"
+              >
+                <Wrench className="w-3 h-3" />
+                <span>Tool Settings</span>
+              </button>
+            )}
+            <span className="text-xs font-mono text-[var(--text-muted)]">
+              Active Jobs: {status?.active_jobs ?? 0}
+            </span>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4 pt-1">

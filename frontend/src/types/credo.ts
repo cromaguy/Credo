@@ -169,3 +169,82 @@ export interface OllamaCatalog {
   source: string;
   message: string;
 }
+
+export interface FFmpegToolTelemetry {
+  name: string;
+  available: boolean;
+  version: string | null;
+  path: string | null;
+  ffprobe_path: string | null;
+  is_custom: boolean;
+  configured_path: string | null;
+  source: 'custom_path' | 'portable_local' | 'system_path' | 'auto_discovered' | 'missing' | string;
+  capabilities: string[];
+}
+
+export interface YtDlpToolTelemetry {
+  name: string;
+  available: boolean;
+  status: 'ready' | 'missing' | string;
+  version: string | null;
+  max_duration_seconds: number;
+  max_download_size_mb: number;
+  has_youtube_api_key: boolean;
+  capabilities: string[];
+}
+
+export interface WhisperToolTelemetry {
+  name: string;
+  available: boolean;
+  status: 'ready' | 'disabled' | 'missing' | string;
+  version: string | null;
+  asr_enabled: boolean;
+  asr_model: string;
+  compute_type: string;
+  device: string;
+  available_models: string[];
+  capabilities: string[];
+}
+
+export interface OllamaToolTelemetry {
+  name: string;
+  available: boolean;
+  status: 'online' | 'offline_rule_engine' | 'unreachable' | string;
+  version: string | null;
+  provider: string;
+  model: string;
+  base_url: string;
+  capabilities: string[];
+}
+
+export interface CVForensicsToolTelemetry {
+  name: string;
+  available: boolean;
+  status: 'ready' | 'error' | string;
+  scipy_version?: string;
+  pillow_version?: string;
+  numpy_version?: string;
+  frame_sample_count?: number;
+  capabilities: string[];
+}
+
+export interface MLFusionToolTelemetry {
+  name: string;
+  available: boolean;
+  status: 'ready' | 'calibrated_heuristics' | 'error' | string;
+  xgboost_version?: string;
+  shap_version?: string;
+  sklearn_version?: string;
+  weights_exist?: boolean;
+  weights_path?: string;
+  capabilities: string[];
+}
+
+export interface SystemToolsTelemetry {
+  ffmpeg: FFmpegToolTelemetry;
+  ytdlp: YtDlpToolTelemetry;
+  whisper: WhisperToolTelemetry;
+  ollama: OllamaToolTelemetry;
+  cv_forensics: CVForensicsToolTelemetry;
+  ml_fusion: MLFusionToolTelemetry;
+}
