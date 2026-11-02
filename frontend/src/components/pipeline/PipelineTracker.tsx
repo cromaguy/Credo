@@ -7,6 +7,7 @@ import {
   Layers,
   Cpu,
   Film,
+  X,
 } from 'lucide-react';
 import type { JobProgress } from '../../types/credo';
 import { PlatformBadge } from '../common/PlatformBadge';
@@ -16,21 +17,32 @@ interface PipelineTrackerProps {
   progress: JobProgress;
   onCancel?: () => void;
   developerMode?: boolean;
+  startedAt?: number;
 }
 
 export const PipelineTracker: React.FC<PipelineTrackerProps> = ({
   sourceUrl,
   progress,
+  onCancel,
   developerMode = false,
+  startedAt,
 }) => {
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [elapsedSeconds, setElapsedSeconds] = useState(() => {
+    return startedAt ? Math.max(0, Math.floor((Date.now() - startedAt) / 1000)) : 0;
+  });
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      setElapsedSeconds((s) => s + 1);
-    }, 1000);
+    const updateElapsed = () => {
+      if (startedAt) {
+        setElapsedSeconds(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
+      } else {
+        setElapsedSeconds((s) => s + 1);
+      }
+    };
+    updateElapsed();
+    const timer = setInterval(updateElapsed, 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [startedAt]);
 
   const formatTimer = (sec: number) => {
     const m = Math.floor(sec / 60)
@@ -131,6 +143,20 @@ export const PipelineTracker: React.FC<PipelineTrackerProps> = ({
             <p className="text-xs text-[var(--text-muted)] italic pt-1 leading-relaxed">
               "{progress.message || 'Executing verification pipeline...'}"
             </p>
+
+            {onCancel && (
+              <div className="pt-3">
+                <button
+                  type="button"
+                  onClick={onCancel}
+                  title="Cancel this scan"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-[var(--accent-danger-bg)] text-[var(--accent-danger)] hover:opacity-80 transition-opacity cursor-pointer shadow-sm"
+                >
+                  <X className="w-3.5 h-3.5 stroke-[2.5]" />
+                  <span>Cancel Scan</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
 

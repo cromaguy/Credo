@@ -1,7 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X, Search, History, ArrowRight, Trash2, Loader2, Inbox, RotateCw, ChevronDown } from 'lucide-react';
-import type { ReportSummary } from '../../types/credo';
+import type { ReportSummary, JobProgress } from '../../types/credo';
 import { PlatformBadge } from '../common/PlatformBadge';
+
+export interface ActiveScanInfo {
+  sourceUrl: string;
+  progress: JobProgress;
+  startedAt?: number | null;
+}
 
 interface AuditDrawerProps {
   isOpen: boolean;
@@ -14,6 +20,9 @@ interface AuditDrawerProps {
   onClearHistory?: () => Promise<void> | void;
   /** Bumped by the shell's search action so the search field takes focus. */
   focusSearchToken?: number;
+  activeScan?: ActiveScanInfo | null;
+  onRestoreActiveScan?: () => void;
+  onCancelActiveScan?: () => void;
 }
 
 const DRAWER_EXIT_MS = 200;
@@ -63,6 +72,9 @@ export const AuditDrawer: React.FC<AuditDrawerProps> = ({
   onDeleteReport,
   onClearHistory,
   focusSearchToken = 0,
+  activeScan = null,
+  onRestoreActiveScan,
+  onCancelActiveScan,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [dateRange, setDateRange] = useState('all_time');
@@ -72,6 +84,26 @@ export const AuditDrawer: React.FC<AuditDrawerProps> = ({
   const [isClearing, setIsClearing] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [rerunningId, setRerunningId] = useState<string | null>(null);
+  const [activeElapsedSec, setActiveElapsedSec] = useState<number>(0);
+
+  useEffect(() => {
+    if (!activeScan?.startedAt) {
+      setActiveElapsedSec(0);
+      return;
+    }
+    const update = () => {
+      setActiveElapsedSec(Math.max(0, Math.floor((Date.now() - activeScan.startedAt!) / 1000)));
+    };
+    update();
+    const timer = setInterval(update, 1000);
+    return () => clearInterval(timer);
+  }, [activeScan?.startedAt]);
+
+  const formatElapsed = (sec: number) => {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+  };
 
   const [isMounted, setIsMounted] = useState(isOpen);
   const [phase, setPhase] = useState<'in' | 'out'>('in');
@@ -129,6 +161,16 @@ export const AuditDrawer: React.FC<AuditDrawerProps> = ({
       (r.verdict || '').toLowerCase().includes(q)
     );
   });
+
+  const showActiveScan = Boolean(
+    activeScan &&
+    (!searchQuery ||
+      activeScan.sourceUrl.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (activeScan.progress.message || '').toLowerCase().includes(searchQuery.toLowerCase())) &&
+    (sourceFilter === 'all' ||
+      (sourceFilter === 'upload' && !activeScan.sourceUrl.startsWith('http')) ||
+      activeScan.sourceUrl.toLowerCase().includes(sourceFilter))
+  );
 
   const handleClearAll = async () => {
     if (!onClearHistory || isClearing) return;
@@ -303,8 +345,83 @@ export const AuditDrawer: React.FC<AuditDrawerProps> = ({
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 space-y-2.5 bg-[var(--bg-surface)] rounded-t-[2rem]">
+          {showActiveScan && activeScan && (
+            (() => {
+              const activePercent = Math.max(0, Math.min(100, Math.round(activeScan.progress.percent || 0)));
+              return (
+                <div
+                  onClick={() => {
+                    onRestoreActiveScan?.();
+                    onClose();
+                  }}
+                  className="p-3.5 rounded-2xl bg-[var(--accent-lime-bg)] hover:opacity-95 cursor-pointer group transition-all relative overflow-hidden"
+                >
+                  <div className="space-y-2 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <PlatformBadge urlOrPath={activeScan.sourceUrl} size="sm" />
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider bg-[var(--accent-lime)] text-[var(--text-on-accent)]">
+                          Scanning
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <Loader2 className="w-3.5 h-3.5 text-[var(--accent-lime)] animate-spin" />
+                        <span className="font-mono text-xs font-bold text-[var(--accent-lime)]">
+                          {activePercent}%
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="space-y-0.5 min-w-0">
+                      <p className="text-xs font-semibold text-[var(--text-primary)] truncate font-mono" title={activeScan.sourceUrl}>
+                        {activeScan.sourceUrl}
+                      </p>
+                      <p className="text-[11px] text-[var(--text-secondary)] truncate">
+                        {activeScan.progress.message || 'Analyzing media across detection layers...'}
+                      </p>
+                    </div>
+
+                    <div className="h-1.5 w-full bg-[var(--bg-app)] rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-[var(--accent-lime)] rounded-full transition-all duration-300 ease-out"
+                        style={{ width: `${activePercent}%` }}
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <span className="text-[10px] font-mono uppercase tracking-wider font-semibold text-[var(--text-secondary)] truncate">
+                        {activeScan.progress.stage || 'VERIFYING'}
+                        {activeElapsedSec > 0 ? ` · ${formatElapsed(activeElapsedSec)}` : ''}
+                      </span>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {onCancelActiveScan && (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onCancelActiveScan();
+                            }}
+                            title="Cancel running scan"
+                            className="flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[var(--accent-danger-bg)] text-[var(--accent-danger)] hover:opacity-80 transition-opacity cursor-pointer"
+                          >
+                            <X className="w-3 h-3 stroke-[2.5]" />
+                            <span>Cancel</span>
+                          </button>
+                        )}
+                        <div className="flex items-center gap-1 text-[11px] font-bold text-[var(--accent-lime)] group-hover:translate-x-0.5 transition-transform">
+                          <span>Open</span>
+                          <ArrowRight className="w-3.5 h-3.5 stroke-[2]" />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()
+          )}
+
           {isLoading && filtered.length === 0 ? (
-            <div className="h-full flex flex-col items-center justify-center text-center px-6 gap-2.5">
+            <div className={`${showActiveScan ? 'py-10' : 'h-full'} flex flex-col items-center justify-center text-center px-6 gap-2.5`}>
               <Loader2 className="w-5 h-5 text-[var(--accent-lime)] animate-spin" />
               <p className="text-xs font-semibold text-[var(--text-primary)]">
                 Loading audit history…
@@ -314,7 +431,7 @@ export const AuditDrawer: React.FC<AuditDrawerProps> = ({
               </p>
             </div>
           ) : filtered.length === 0 ? (
-            <div className="h-full flex flex-col items-center justify-center text-center px-6 gap-2.5">
+            <div className={`${showActiveScan ? 'py-10' : 'h-full'} flex flex-col items-center justify-center text-center px-6 gap-2.5`}>
               <div className="w-12 h-12 rounded-2xl bg-[var(--bg-pill)] flex items-center justify-center">
                 <Inbox className="w-5 h-5 text-[var(--text-muted)] stroke-[1.8]" />
               </div>

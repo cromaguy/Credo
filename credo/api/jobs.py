@@ -3,11 +3,13 @@
 import asyncio
 import logging
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
 from credo.detectors.llm_client import create_llm_client
 from credo.orchestrator import CredoPipeline
+from credo.preprocessing.pipeline import ScanCancelledException
 from credo.schemas import TrustScoreCard
 
 logger = logging.getLogger(__name__)
@@ -90,6 +92,18 @@ class JobManager:
     def __init__(self, pipeline: Optional[CredoPipeline] = None):
         self.pipeline = pipeline or CredoPipeline()
         self.jobs: Dict[str, VerificationJob] = {}
+        self._executor = ThreadPoolExecutor(max_workers=3, thread_name_prefix="credo_worker")
+
+    def shutdown(self) -> None:
+        """Shuts down worker pool without blocking process termination."""
+        logger.info("JobManager shutting down worker threads...")
+        for job in self.jobs.values():
+            if job.status in ("queued", "running"):
+                job.cancel_requested = True
+        try:
+            self._executor.shutdown(wait=False, cancel_futures=True)
+        except Exception as e:
+            logger.debug(f"Error terminating worker executor: {e}")
 
     def create_job(
         self,
@@ -115,15 +129,15 @@ class JobManager:
 
         job.cancel_requested = True
         job.status = "cancelled"
-        job.progress = {**job.progress, "stage": "cancelled", "message": "Scan cancelled."}
-        job.broadcast("cancel", {"message": "Scan cancelled."})
+        job.progress = {**job.progress, "stage": "cancelled", "message": "Scan cancelled by user."}
+        job.broadcast("cancel", {"message": "Scan cancelled by user."})
         return True
 
     def list_jobs(self) -> List[Dict[str, Any]]:
         return [job.to_dict() for job in sorted(self.jobs.values(), key=lambda j: j.created_at, reverse=True)]
 
     async def run_job(self, job_id: str) -> None:
-        """Executes a job in an asynchronous background thread pool."""
+        """Executes a job in a dedicated background worker thread."""
         job = self.get_job(job_id)
         if not job:
             return
@@ -153,13 +167,17 @@ class JobManager:
                 progress_callback=_progress_cb,
                 llm_client=llm_client,
                 target_video_id=job.target_video_id,
+                is_cancelled=lambda: job.cancel_requested,
             )
 
         try:
-            scorecard = await asyncio.to_thread(_execute)
+            scorecard = await loop.run_in_executor(self._executor, _execute)
             if job.cancel_requested:
                 job.status = "cancelled"
+                job.progress = {**job.progress, "stage": "cancelled", "message": "Verification cancelled."}
+                job.broadcast("cancel", {"message": "Verification cancelled."})
                 return
+
             job.scorecard = scorecard
             job.status = "completed"
             job.progress = {
@@ -169,14 +187,25 @@ class JobManager:
                 "percent": 100,
             }
             job.broadcast("complete", scorecard.model_dump())
+        except ScanCancelledException:
+            logger.info(f"Verification job {job_id} cancelled by user.")
+            job.status = "cancelled"
+            job.progress = {**job.progress, "stage": "cancelled", "message": "Verification cancelled."}
+            job.broadcast("cancel", {"message": "Verification cancelled."})
         except Exception as e:
+            if job.cancel_requested:
+                logger.info(f"Verification job {job_id} cancelled during exception handling.")
+                job.status = "cancelled"
+                job.progress = {**job.progress, "stage": "cancelled", "message": "Verification cancelled."}
+                job.broadcast("cancel", {"message": "Verification cancelled."})
+                return
             logger.exception(f"Verification job {job_id} failed: {e}")
             job.status = "failed"
             job.error = str(e)
             job.broadcast("error", {"message": str(e)})
 
     async def subscribe(self, job_id: str) -> AsyncGenerator[str, None]:
-        """Subscribes a client to job SSE progress events."""
+        """Subscribes a client to job SSE progress events with keepalive heartbeat."""
         job = self.get_job(job_id)
         if not job:
             yield f"event: error\ndata: {{\"message\": \"Job '{job_id}' not found.\"}}\n\n"
@@ -187,6 +216,7 @@ class JobManager:
 
         import json
 
+        initial_status = job.status
         initial_event = {
             "event": "status",
             "data": {
@@ -194,18 +224,24 @@ class JobManager:
                 "progress": job.progress,
                 "scorecard": job.scorecard.model_dump() if job.scorecard else None,
                 "error": job.error,
+                "source_url": job.source_url,
             },
         }
         yield f"event: {initial_event['event']}\ndata: {json.dumps(initial_event['data'])}\n\n"
 
-        if job.status in ("completed", "failed"):
+        if initial_status in ("completed", "failed", "cancelled"):
             if queue in job.subscribers:
                 job.subscribers.remove(queue)
             return
 
         try:
             while True:
-                msg = await queue.get()
+                try:
+                    msg = await asyncio.wait_for(queue.get(), timeout=8.0)
+                except asyncio.TimeoutError:
+                    yield ": ping\n\n"
+                    continue
+
                 ev = msg.get("event", "message")
                 data_str = json.dumps(msg.get("data", {}))
                 yield f"event: {ev}\ndata: {data_str}\n\n"

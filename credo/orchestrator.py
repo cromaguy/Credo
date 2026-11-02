@@ -13,7 +13,7 @@ from credo.fusion.explainer import SHAPExplainer
 from credo.fusion.meta_learner import MetaLearner
 from credo.ingestion.broker import IngestionBroker
 from credo.ingestion.content_lake import ContentLake
-from credo.preprocessing.pipeline import PreprocessingPipeline
+from credo.preprocessing.pipeline import PreprocessingPipeline, ScanCancelledException
 from credo.reporting.scorecard import ReportGenerator
 from credo.schemas import DetectorResults, TrustScoreCard
 
@@ -43,6 +43,7 @@ class CredoPipeline:
         progress_callback: Callable[[dict[str, Any]], None] | None = None,
         llm_client: BaseLLMClient | None = None,
         target_video_id: str | None = None,
+        is_cancelled: Callable[[], bool] | None = None,
     ) -> TrustScoreCard:
         """Runs end-to-end verification pipeline on a video URL or local file."""
 
@@ -55,16 +56,25 @@ class CredoPipeline:
                 except Exception as e:
                     logger.debug(f"Progress callback error: {e}")
 
+        def check_cancellation(checkpoint: str) -> None:
+            if is_cancelled and is_cancelled():
+                logger.info(f"Scan cancelled at checkpoint: {checkpoint}")
+                raise ScanCancelledException(f"Scan cancelled by user ({checkpoint}).")
+
+        check_cancellation("pre_ingestion")
         logger.info(f"Starting Level 0 Ingestion for: {url_or_path}")
         notify(0, "ingestion", "Fetching video stream and extracting metadata...", 15)
         ingestion = self.ingestion_broker.ingest(url_or_path, target_video_id=target_video_id)
 
+        check_cancellation("pre_level_1")
         logger.info(
             f"Starting Level 1 Intelligent Preprocessing for video_id: {ingestion.video_id}"
         )
-        notify(1, "preprocessing", "Conditioning audio, extracting frames, and speech transcription...", 35)
-        features = self.preprocessor.process(ingestion)
+        features = self.preprocessor.process(
+            ingestion, notify_fn=notify, is_cancelled=is_cancelled
+        )
 
+        check_cancellation("pre_level_2")
         logger.info("Executing Level 2 Parallel Forensic Detectors...")
         notify(2, "detectors", "Executing 4 parallel forensic detectors (Visual, Audio, Splice, Claim)...", 60)
         with ThreadPoolExecutor(max_workers=4) as executor:
@@ -82,6 +92,7 @@ class CredoPipeline:
                 splice=future_splice.result(),
             )
 
+        check_cancellation("pre_level_3")
         logger.info("Executing Level 3 Fusion & Meta-Learning...")
         notify(3, "fusion", "Synthesizing XGBoost meta-learner and computing SHAP attributions...", 85)
         credibility_score, verdict, confidence, feature_vector = self.meta_learner.predict(
@@ -92,6 +103,7 @@ class CredoPipeline:
             feature_vector, use_tree=self.meta_learner.last_used_model
         )
 
+        check_cancellation("pre_reporting")
         logger.info("Generating Final Trust Score Card & Exporting Evidence...")
         notify(3, "reporting", "Generating Trust Score Card and audit reports...", 95)
         card = self.report_generator.generate_scorecard(

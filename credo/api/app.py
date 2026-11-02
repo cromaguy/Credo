@@ -2,6 +2,7 @@
 real-time SSE job streaming, media serving, and model configuration.
 """
 
+import asyncio
 import json
 import logging
 import os
@@ -341,6 +342,9 @@ def cancel_verification_job(job_id: str):
     return {"status": "cancelled", "job_id": job_id}
 
 
+_LAKE_CACHE: Dict[str, Any] = {"size_mb": 0.0, "folders": 0, "last_check": 0.0}
+
+
 @app.get("/api/v1/system/status")
 def get_system_status(response: Response):
     """Returns real storage statistics, engine status, and cache size."""
@@ -352,17 +356,26 @@ def get_system_status(response: Response):
     reports_count = len(list(reports_dir.glob("report_*.json"))) if reports_dir.exists() else 0
 
     lake_dir = Path(settings.content_lake_dir)
-    lake_size_bytes = 0
-    lake_folders_count = 0
-    if lake_dir.exists():
-        for p in lake_dir.rglob("*"):
+    now = time.time()
+    if now - _LAKE_CACHE["last_check"] > 15.0:
+        lake_size_bytes = 0
+        lake_folders_count = 0
+        if lake_dir.exists():
             try:
-                if p.is_file():
-                    lake_size_bytes += p.stat().st_size
-                elif p.is_dir() and p.name.startswith("vid_"):
-                    lake_folders_count += 1
+                for entry in os.scandir(lake_dir):
+                    if entry.is_dir() and entry.name.startswith("vid_"):
+                        lake_folders_count += 1
+                        try:
+                            for sub in os.scandir(entry.path):
+                                if sub.is_file():
+                                    lake_size_bytes += sub.stat().st_size
+                        except Exception:
+                            pass
             except Exception:
                 pass
+        _LAKE_CACHE["size_mb"] = round(lake_size_bytes / (1024 * 1024), 2)
+        _LAKE_CACHE["folders"] = lake_folders_count
+        _LAKE_CACHE["last_check"] = now
 
     import shutil
     from credo.utils.ffmpeg import find_ffmpeg
@@ -371,8 +384,8 @@ def get_system_status(response: Response):
     return {
         "status": "online",
         "reports_cached": reports_count,
-        "content_lake_folders": lake_folders_count,
-        "content_lake_size_mb": round(lake_size_bytes / (1024 * 1024), 2),
+        "content_lake_folders": _LAKE_CACHE["folders"],
+        "content_lake_size_mb": _LAKE_CACHE["size_mb"],
         "ffmpeg_available": has_ffmpeg,
         "active_jobs": len([j for j in job_manager.jobs.values() if j.status in ("queued", "running")]),
     }
@@ -554,6 +567,7 @@ async def rerun_report(video_id: str, background_tasks: BackgroundTasks):
         "job_id": job.job_id,
         "status": job.status,
         "video_id": video_id,
+        "source_url": source_url,
         "message": "Re-run started from the cached media.",
     }
 
@@ -1144,7 +1158,7 @@ def delete_ollama_model(
 
 
 @app.get("/api/v1/settings/ollama/status")
-def get_ollama_status(base_url: str = Query(default="http://localhost:11434")):
+async def get_ollama_status(base_url: str = Query(default="http://localhost:11434")):
     """Reports whether the local Ollama daemon is reachable, its version, and installed model names.
 
     This is the single probe the UI needs to distinguish "Ollama is ready" from
@@ -1152,58 +1166,61 @@ def get_ollama_status(base_url: str = Query(default="http://localhost:11434")):
     """
     clean_url = (base_url or "http://localhost:11434").rstrip("/")
 
-    try:
-        version_resp = requests.get(f"{clean_url}/api/version", timeout=4)
-    except requests.exceptions.ConnectionError:
-        return {
-            "status": "stopped",
-            "running": False,
-            "base_url": clean_url,
-            "version": None,
-            "models": [],
-            "model_count": 0,
-            "message": (
-                "Ollama is not reachable. Start it with 'ollama serve' (or launch the Ollama "
-                "desktop app). If it is not installed yet, get it from https://ollama.com/download."
-            ),
-        }
-    except Exception as e:
-        return {
-            "status": "error",
-            "running": False,
-            "base_url": clean_url,
-            "version": None,
-            "models": [],
-            "model_count": 0,
-            "message": f"Ollama probe failed: {e!s}",
-        }
-
-    version = None
-    if version_resp.status_code == 200:
+    def _probe():
         try:
-            version = version_resp.json().get("version")
-        except Exception:
-            version = None
+            version_resp = requests.get(f"{clean_url}/api/version", timeout=(1.5, 2.0))
+        except (requests.exceptions.ConnectionError, requests.exceptions.Timeout):
+            return {
+                "status": "stopped",
+                "running": False,
+                "base_url": clean_url,
+                "version": None,
+                "models": [],
+                "model_count": 0,
+                "message": (
+                    "Ollama is not reachable. Start it with 'ollama serve' (or launch the Ollama "
+                    "desktop app). If it is not installed yet, get it from https://ollama.com/download."
+                ),
+            }
+        except Exception as e:
+            return {
+                "status": "error",
+                "running": False,
+                "base_url": clean_url,
+                "version": None,
+                "models": [],
+                "model_count": 0,
+                "message": f"Ollama probe failed: {e!s}",
+            }
 
-    models: List[str] = []
-    try:
-        tags_resp = requests.get(f"{clean_url}/api/tags", timeout=5)
-        if tags_resp.status_code == 200:
-            models = [
-                m.get("name") for m in tags_resp.json().get("models", []) if m.get("name")
-            ]
-    except Exception as e:
-        logger.warning(f"Could not list installed Ollama models: {e}")
+        version = None
+        if version_resp.status_code == 200:
+            try:
+                version = version_resp.json().get("version")
+            except Exception:
+                version = None
 
-    return {
-        "status": "running",
-        "running": True,
-        "base_url": clean_url,
-        "version": version,
-        "models": models,
-        "model_count": len(models),
-        "message": f"Ollama {version or ''} is running with {len(models)} model(s) installed.".strip(),
-    }
+        models: List[str] = []
+        try:
+            tags_resp = requests.get(f"{clean_url}/api/tags", timeout=(1.5, 2.0))
+            if tags_resp.status_code == 200:
+                models = [
+                    m.get("name") for m in tags_resp.json().get("models", []) if m.get("name")
+                ]
+        except Exception as e:
+            logger.warning(f"Could not list installed Ollama models: {e}")
+
+        return {
+            "status": "running",
+            "running": True,
+            "base_url": clean_url,
+            "version": version,
+            "models": models,
+            "model_count": len(models),
+            "message": f"Ollama {version or ''} is running with {len(models)} model(s) installed.".strip(),
+        }
+
+    return await asyncio.to_thread(_probe)
 
 
 # --- Ollama daemon lifecycle ------------------------------------------------
@@ -1321,6 +1338,91 @@ def start_ollama_daemon(req: OllamaStartRequest):
         "message": (
             f"Launched '{binary} serve' but it did not answer at {clean_url} within "
             f"{int(req.timeout_s)}s. Check the Ollama log for a startup error."
+        ),
+    }
+
+
+@app.post("/api/v1/system/ollama/restart", status_code=status.HTTP_200_OK)
+def restart_ollama_daemon(req: OllamaStartRequest):
+    """Restarts the local Ollama daemon by terminating existing processes and re-spawning."""
+    clean_url = (req.base_url or getattr(settings, "ollama_base_url", "http://localhost:11434")).rstrip("/")
+
+    binary = _ollama_binary()
+    if not binary:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=(
+                "The ollama executable was not found. Install it from "
+                "https://ollama.com/download, or set OLLAMA_BIN to its full path."
+            ),
+        )
+
+    try:
+        if sys.platform == "win32":
+            subprocess.run(
+                ["taskkill", "/F", "/IM", "ollama.exe", "/T"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+            )
+        else:
+            subprocess.run(
+                ["pkill", "-f", "ollama serve"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+            )
+    except Exception as e:
+        logger.debug(f"Process termination note: {e}")
+
+    wait_dead = time.time() + 5.0
+    while time.time() < wait_dead:
+        if _ollama_version(clean_url) is None:
+            break
+        time.sleep(0.4)
+
+    try:
+        kwargs: Dict[str, Any] = {
+            "stdout": subprocess.DEVNULL,
+            "stderr": subprocess.DEVNULL,
+            "stdin": subprocess.DEVNULL,
+            "cwd": str(Path.home()),
+        }
+        if sys.platform == "win32":
+            kwargs["creationflags"] = (
+                subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+            )
+        else:
+            kwargs["start_new_session"] = True
+        subprocess.Popen([binary, "serve"], **kwargs)
+    except Exception as e:
+        logger.exception("Failed to re-launch Ollama daemon")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Could not re-launch '{binary} serve': {e!s}",
+        )
+
+    deadline = time.time() + max(5.0, min(req.timeout_s, 60.0))
+    while time.time() < deadline:
+        version = _ollama_version(clean_url)
+        if version is not None:
+            return {
+                "status": "restarted",
+                "running": True,
+                "base_url": clean_url,
+                "version": version or None,
+                "message": f"Ollama {version or ''} restarted successfully.".strip(),
+            }
+        time.sleep(0.8)
+
+    return {
+        "status": "timeout",
+        "running": False,
+        "base_url": clean_url,
+        "version": None,
+        "message": (
+            f"Restarted '{binary} serve' but it did not answer at {clean_url} within "
+            f"{int(req.timeout_s)}s."
         ),
     }
 
@@ -1563,3 +1665,10 @@ app.mount("/lake", StaticFiles(directory=str(content_lake_path)), name="lake")
 frontend_dist = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
 if frontend_dist.exists() and frontend_dist.is_dir():
     app.mount("/", StaticFiles(directory=str(frontend_dist), html=True), name="frontend")
+
+
+@app.on_event("shutdown")
+def on_shutdown():
+    """Ensures background threadpools and active tasks terminate cleanly."""
+    logger.info("Credo backend shutting down. Terminating worker pools...")
+    job_manager.shutdown()

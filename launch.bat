@@ -14,7 +14,7 @@ echo       __\///\\\__________\/\\\_____\//\\\__\/\\\_____________\/\\\_______/\
 echo        ____\////\\\\\\\\\_\/\\\______\//\\\_\/\\\\\\\\\\\\\\\_\/\\\\\\\\\\\\/______\///\\\\\/_____ 
 echo         _______\/////////__\///________\///__\///////////////__\////////////__________\/////_______ 
 echo.
-echo                                    Credo Platform v0.1.0
+echo                                    Credo Platform v0.2.3 Alpha
 echo   ================================================================================================
 echo.
 
@@ -201,7 +201,7 @@ curl.exe -m 2 -sf "http://127.0.0.1:8000/health" >nul 2>nul && set "BACKEND_READ
 
 if not defined BACKEND_READY (
   echo       [+] Starting Credo API backend on http://127.0.0.1:8000 ...
-  start "Credo API" /min cmd /c "call .venv\Scripts\activate.bat && python -m uvicorn credo.api.app:app --host 127.0.0.1 --port 8000"
+  start "Credo API" /min cmd /c "call .venv\Scripts\activate.bat && set \"PYTHONUTF8=1\" && set \"PYTHONIOENCODING=utf-8\" && python -m uvicorn credo.api.app:app --host 127.0.0.1 --port 8000"
   for /l %%i in (1,1,30) do (
     if not defined BACKEND_READY (
       curl.exe -m 2 -sf "http://127.0.0.1:8000/health" >nul 2>nul && (

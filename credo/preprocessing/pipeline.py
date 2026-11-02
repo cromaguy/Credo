@@ -3,6 +3,8 @@
 import json
 import logging
 
+from typing import Any, Callable, Optional
+
 from credo.config import settings
 from credo.ingestion.content_lake import ContentLake
 from credo.schemas import (
@@ -13,14 +15,27 @@ from credo.schemas import (
 logger = logging.getLogger(__name__)
 
 
+class ScanCancelledException(Exception):
+    """Raised when an active verification scan has been cancelled by the user."""
+    pass
+
+
 class PreprocessingPipeline:
     """Repairs compression damage, isolates speech, and extracts multimodal features."""
 
     def __init__(self, content_lake: ContentLake | None = None):
         self.content_lake = content_lake or ContentLake()
 
-    def process(self, ingestion: IngestionResult) -> PreprocessedFeatures:
-        """Executes full Level 1 feature engineering flow."""
+    def process(
+        self,
+        ingestion: IngestionResult,
+        notify_fn: Optional[Callable[[int, str, str, int], None]] = None,
+        is_cancelled: Optional[Callable[[], bool]] = None,
+    ) -> PreprocessedFeatures:
+        """Executes full Level 1 feature engineering flow with sub-level progress events."""
+        if is_cancelled and is_cancelled():
+            raise ScanCancelledException("Verification job cancelled before Level 1 processing.")
+
         video_dir = self.content_lake.get_video_dir(ingestion.video_id)
         frames_dir = video_dir / "frames"
         audio_dir = video_dir / "audio"
@@ -37,6 +52,9 @@ class PreprocessingPipeline:
         duration_s = float(ingestion.duration_seconds or 0.0)
         sampling_fps = min(2.0, frame_budget / duration_s) if duration_s > 0 else 2.0
 
+        if notify_fn:
+            notify_fn(1, "preprocessing", "Extracting keyframes across video duration...", 20)
+
         enhanced_frames = extract_frames(
             video_path=ingestion.local_video_path,
             output_dir=frames_dir,
@@ -45,11 +63,24 @@ class PreprocessingPipeline:
             duration_s=duration_s or None,
         )
 
+        if is_cancelled and is_cancelled():
+            raise ScanCancelledException("Verification job cancelled during frame extraction.")
+
+        if notify_fn:
+            notify_fn(1, "preprocessing", "Conditioning and isolating 16kHz speech audio...", 25)
+
         extract_conditioned_audio(
             video_path=ingestion.local_video_path,
             output_wav_path=audio_wav_path,
             sample_rate=16000,
+            max_duration_s=180.0,
         )
+
+        if is_cancelled and is_cancelled():
+            raise ScanCancelledException("Verification job cancelled during audio conditioning.")
+
+        if notify_fn:
+            notify_fn(1, "preprocessing", "Computing STFT mel-spectrogram & frequency power spectrum...", 30)
 
         mel_img_path = audio_dir / "mel_spectrogram.png"
         compute_stft_spectrogram(
@@ -57,6 +88,12 @@ class PreprocessingPipeline:
             output_npy_path=str(mel_spec_path),
             output_img_path=str(mel_img_path),
         )
+
+        if is_cancelled and is_cancelled():
+            raise ScanCancelledException("Verification job cancelled during spectrogram generation.")
+
+        if notify_fn:
+            notify_fn(1, "preprocessing", "Running speech transcription & alignment...", 35)
 
         from credo.preprocessing.transcriber import extract_transcript
 
@@ -67,6 +104,9 @@ class PreprocessingPipeline:
             description=ingestion.description or "",
             duration_s=ingestion.duration_seconds or 30.0,
         )
+
+        if is_cancelled and is_cancelled():
+            raise ScanCancelledException("Verification job cancelled during transcription.")
 
         try:
             (video_dir / "transcript.json").write_text(

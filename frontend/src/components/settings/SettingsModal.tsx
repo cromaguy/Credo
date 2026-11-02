@@ -34,6 +34,7 @@ import {
   Wrench,
   FolderOpen,
   Download,
+  RotateCw,
 } from 'lucide-react';
 import type { SystemToolsTelemetry } from '../../types/credo';
 import {
@@ -41,6 +42,7 @@ import {
   saveFFmpegConfig,
   resetFFmpegConfig,
   installFFmpeg,
+  restartOllama,
 } from '../../utils/system';
 import type { LLMConfig, OllamaStatus, VerificationJob } from '../../types/credo';
 import { ACCENTS, type AccentId, type ThemeMode } from '../../hooks/useTheme';
@@ -371,7 +373,7 @@ const NAV: NavNode[] = [
 ];
 
 const LEGACY_LEAF: Record<SettingsTab, string> = {
-  general: 'general.setup',
+  general: 'general.runtime',
   appearance: 'appearance.theme',
   productivity: 'productivity.automation',
   engine: 'engine',
@@ -1183,7 +1185,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="flex flex-col items-center justify-center text-center gap-3 py-8">
               <CredoLogo size="xl" />
               <span className="px-2.5 py-1 rounded-full bg-[var(--bg-pill)] text-[11px] font-mono font-semibold text-[var(--text-secondary)]">
-                v{appInfo?.version ?? '0.1.0'}
+                v{appInfo?.version ? appInfo.version.replace(/^v/i, '') : '0.2.3 Alpha'}
               </span>
             </div>
 
@@ -1445,9 +1447,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               right={
                 <div className="flex items-center gap-2">
                   <button
+                    onClick={async () => {
+                      setStatusProbing(true);
+                      await restartOllama(localConfig.base_url || 'http://localhost:11434');
+                      await probeEngine();
+                    }}
+                    disabled={statusProbing}
+                    aria-label="Restart Ollama daemon"
+                    title="Restart Ollama daemon"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[10px] font-bold bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    <RotateCw className={`w-3 h-3 ${statusProbing ? 'animate-spin' : ''}`} />
+                    <span>Restart</span>
+                  </button>
+                  <button
                     onClick={() => void probeEngine()}
                     disabled={statusProbing}
                     aria-label="Refresh Ollama status"
+                    title="Refresh Ollama status"
                     className="w-7 h-7 rounded-full flex items-center justify-center bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer disabled:opacity-60"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${statusProbing ? 'animate-spin' : ''}`} />

@@ -58,7 +58,13 @@ export function detectPlatform(urlOrPath: string): {
     }
   }
 
-  if (clean.includes('youtube.com') || clean.includes('youtu.be')) {
+  if (
+    clean === 'youtube' ||
+    clean.startsWith('yt_') ||
+    clean.includes('youtube.com') ||
+    clean.includes('youtu.be') ||
+    clean.includes('youtube')
+  ) {
     const isShort = clean.includes('/shorts/') || clean.includes('shorts');
     return {
       platform: 'youtube',
@@ -74,7 +80,12 @@ export function detectPlatform(urlOrPath: string): {
     };
   }
 
-  if (clean.includes('instagram.com')) {
+  if (
+    clean === 'instagram' ||
+    clean.startsWith('ig_') ||
+    clean.includes('instagram.com') ||
+    clean.includes('instagram')
+  ) {
     const isReel = clean.includes('/reel/') || clean.includes('/reels/');
     return {
       platform: 'instagram',
@@ -90,7 +101,12 @@ export function detectPlatform(urlOrPath: string): {
     };
   }
 
-  if (clean.includes('tiktok.com')) {
+  if (
+    clean === 'tiktok' ||
+    clean.startsWith('tt_') ||
+    clean.includes('tiktok.com') ||
+    clean.includes('tiktok')
+  ) {
     return {
       platform: 'tiktok',
       meta: {
@@ -105,7 +121,13 @@ export function detectPlatform(urlOrPath: string): {
     };
   }
 
-  if (clean.includes('twitter.com') || clean.includes('x.com')) {
+  if (
+    clean === 'x' ||
+    clean === 'twitter' ||
+    clean.startsWith('x_') ||
+    clean.includes('twitter.com') ||
+    clean.includes('x.com')
+  ) {
     return {
       platform: 'x',
       meta: {
@@ -116,6 +138,21 @@ export function detectPlatform(urlOrPath: string): {
         accentBg: 'rgba(255, 255, 255, 0.1)',
         borderColor: 'rgba(255, 255, 255, 0.25)',
         glowColor: 'rgba(255, 255, 255, 0.15)',
+      },
+    };
+  }
+
+  if (clean === 'local' || clean.startsWith('upload')) {
+    return {
+      platform: 'local',
+      meta: {
+        id: 'local',
+        name: 'Local Media',
+        badgeLabel: 'Local File',
+        color: '#A855F7',
+        accentBg: 'rgba(168, 85, 247, 0.12)',
+        borderColor: 'rgba(168, 85, 247, 0.4)',
+        glowColor: 'rgba(168, 85, 247, 0.25)',
       },
     };
   }

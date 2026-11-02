@@ -15,9 +15,15 @@ export const PlatformBadge: React.FC<PlatformBadgeProps> = ({
   size = 'md',
   className = '',
 }) => {
-  const detected = urlOrPath
-    ? detectPlatform(urlOrPath)
-    : detectPlatform(platform || '');
+  let detected = urlOrPath ? detectPlatform(urlOrPath) : null;
+  if (!detected || detected.platform === 'unknown') {
+    if (platform) {
+      detected = detectPlatform(platform);
+    }
+  }
+  if (!detected) {
+    detected = detectPlatform('');
+  }
   const { meta } = detected;
 
   const iconSizes = {

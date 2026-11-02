@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Clock,
   Check,
   Loader2,
   Play,
@@ -11,6 +12,7 @@ import {
 import {
   fetchSupervisorStatus,
   restartBackend,
+  restartOllama,
   startBackend,
   startOllama,
   type SupervisorStatus,
@@ -29,7 +31,7 @@ interface EngineRecoveryPanelProps {
   variant?: 'surface' | 'page';
 }
 
-type Busy = null | 'backend-start' | 'backend-restart' | 'ollama';
+type Busy = null | 'backend-start' | 'backend-restart' | 'ollama-start' | 'ollama-restart';
 
 const POLL_MS = 5000;
 
@@ -48,6 +50,22 @@ export const EngineRecoveryPanel: React.FC<EngineRecoveryPanelProps> = ({
   const [busy, setBusy] = useState<Busy>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [showLog, setShowLog] = useState(false);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+
+  useEffect(() => {
+    let timer: number | null = null;
+    if (busy !== null) {
+      setElapsedSeconds(0);
+      timer = window.setInterval(() => {
+        setElapsedSeconds((s) => s + 1);
+      }, 1000);
+    } else {
+      setElapsedSeconds(0);
+    }
+    return () => {
+      if (timer) clearInterval(timer);
+    };
+  }, [busy]);
 
   const onStatusChangeRef = useRef(onStatusChange);
   useEffect(() => {
@@ -60,7 +78,6 @@ export const EngineRecoveryPanel: React.FC<EngineRecoveryPanelProps> = ({
       setStatus(next);
       onStatusChangeRef.current?.(next.backend.reachable, next.ollama.running);
     } catch {
-      // Keep the last known state rather than flashing "unknown" every poll.
     }
   }, []);
 
@@ -79,7 +96,9 @@ export const EngineRecoveryPanel: React.FC<EngineRecoveryPanelProps> = ({
           ? await startBackend()
           : kind === 'backend-restart'
             ? await restartBackend()
-            : await startOllama(ollamaBaseUrl);
+            : kind === 'ollama-restart'
+              ? await restartOllama(ollamaBaseUrl)
+              : await startOllama(ollamaBaseUrl);
       setNote({ ok: result.ok, text: result.message });
       await refresh();
     } finally {
@@ -91,7 +110,18 @@ export const EngineRecoveryPanel: React.FC<EngineRecoveryPanelProps> = ({
   const ollamaOnline = status?.ollama.running ?? null;
   const anyBusy = busy !== null;
 
-  const stateChip = (online: boolean | null) => {
+  const backendRestarting = busy === 'backend-restart' || status?.backend.operation === 'restarting';
+  const backendStarting = busy === 'backend-start' || status?.backend.operation === 'starting';
+  const ollamaRestarting = busy === 'ollama-restart' || status?.ollama.operation === 'restarting';
+  const ollamaStarting = busy === 'ollama-start' || status?.ollama.operation === 'starting';
+
+  const stateChip = (online: boolean | null, isRestarting: boolean, isStarting: boolean) => {
+    if (isRestarting) {
+      return { label: 'Restarting...', cls: 'text-[var(--accent-orange)]', Icon: Loader2, spin: true };
+    }
+    if (isStarting) {
+      return { label: 'Starting...', cls: 'text-[var(--accent-orange)]', Icon: Loader2, spin: true };
+    }
     if (online === null) {
       return { label: 'Checking', cls: 'text-[var(--text-muted)]', Icon: Loader2, spin: true };
     }
@@ -100,8 +130,8 @@ export const EngineRecoveryPanel: React.FC<EngineRecoveryPanelProps> = ({
       : { label: 'Offline', cls: 'text-[var(--accent-danger)]', Icon: AlertTriangle, spin: false };
   };
 
-  const backendChip = stateChip(backendOnline);
-  const ollamaChip = stateChip(ollamaOnline);
+  const backendChip = stateChip(backendOnline, backendRestarting, backendStarting);
+  const ollamaChip = stateChip(ollamaOnline, ollamaRestarting, ollamaStarting);
   const panelBg =
     variant === 'page' ? 'bg-[var(--bg-surface)]' : 'bg-[var(--bg-app)]';
   const rowBg =
@@ -163,7 +193,15 @@ export const EngineRecoveryPanel: React.FC<EngineRecoveryPanelProps> = ({
                 ) : (
                   <Play className="w-3 h-3" />
                 )}
-                <span>{backendOnline ? 'Restart' : 'Start'}</span>
+                <span>
+                  {backendRestarting
+                    ? 'Restarting...'
+                    : backendStarting
+                      ? 'Starting...'
+                      : backendOnline
+                        ? 'Restart'
+                        : 'Start'}
+                </span>
               </button>
             </div>
           </div>
@@ -183,20 +221,80 @@ export const EngineRecoveryPanel: React.FC<EngineRecoveryPanelProps> = ({
                 {ollamaChip.label}
               </span>
               <button
-                onClick={() => run('ollama')}
-                disabled={anyBusy || ollamaOnline === true}
+                onClick={() => run(ollamaOnline ? 'ollama-restart' : 'ollama-start')}
+                disabled={anyBusy}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[10px] font-bold bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[var(--text-primary)] transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
-                {busy === 'ollama' ? (
+                {anyBusy && busy?.startsWith('ollama') ? (
                   <Loader2 className="w-3 h-3 animate-spin" />
+                ) : ollamaOnline ? (
+                  <RotateCw className="w-3 h-3" />
                 ) : (
                   <Play className="w-3 h-3" />
                 )}
-                <span>{ollamaOnline ? 'Running' : 'Start'}</span>
+                <span>
+                  {ollamaRestarting
+                    ? 'Restarting...'
+                    : ollamaStarting
+                      ? 'Starting...'
+                      : ollamaOnline
+                        ? 'Restart'
+                        : 'Start'}
+                </span>
               </button>
             </div>
           </div>
         </div>
+
+        {(backendRestarting || backendStarting || ollamaRestarting || ollamaStarting) && (
+          <div className={`p-3.5 rounded-xl ${rowBg} border border-[var(--border-subtle)] space-y-2 animate-fade-in`}>
+            <div className="flex items-center justify-between text-xs">
+              <span className="flex items-center gap-2 font-bold text-[var(--text-primary)]">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-lime)]" />
+                {backendRestarting
+                  ? 'Restarting Credo Backend'
+                  : backendStarting
+                    ? 'Starting Credo Backend'
+                    : ollamaRestarting
+                      ? 'Restarting Ollama Daemon'
+                      : 'Starting Ollama Daemon'}
+              </span>
+              <span className="flex items-center gap-1 font-mono text-[10px] text-[var(--text-muted)]">
+                <Clock className="w-3 h-3 text-[var(--accent-lime)]" />
+                <span>{elapsedSeconds}s elapsed</span>
+              </span>
+            </div>
+
+            <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+              {backendRestarting
+                ? elapsedSeconds < 3
+                  ? 'Step 1/3: Terminating in-flight workers and releasing port 8000...'
+                  : elapsedSeconds < 7
+                    ? 'Step 2/3: Launching Python uvicorn server with UTF-8 encoding...'
+                    : 'Step 3/3: Probing http://127.0.0.1:8000/health for readiness...'
+                : backendStarting
+                  ? elapsedSeconds < 4
+                    ? 'Step 1/2: Spawning backend process...'
+                    : 'Step 2/2: Waiting for http://127.0.0.1:8000/health to respond...'
+                : ollamaRestarting
+                  ? elapsedSeconds < 3
+                    ? 'Step 1/3: Terminating active Ollama processes and freeing port 11434...'
+                    : elapsedSeconds < 6
+                      ? 'Step 2/3: Spawning background "ollama serve" daemon...'
+                      : 'Step 3/3: Probing http://localhost:11434/api/version...'
+                  : 'Step 1/2: Launching Ollama daemon...'}
+            </p>
+
+            <div className="w-full bg-[var(--bg-surface)] h-1.5 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-[var(--accent-lime)] rounded-full transition-all duration-300"
+                style={{
+                  width: `${Math.min(95, Math.max(15, elapsedSeconds * 12))}%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
 
         {note && (
           <div

@@ -65,14 +65,27 @@ class IngestionBroker:
         local_src = Path(url_or_path)
         if local_src.exists() and local_src.is_file():
             import shutil
+            from credo.utils.ffmpeg import probe_media_metadata
 
             target_ext = local_src.suffix or ".mp4"
             dest_video_path = video_dir / f"raw_video{target_ext}"
-            shutil.copy2(local_src, dest_video_path)
+            if local_src.resolve() != dest_video_path.resolve():
+                shutil.copy2(local_src, dest_video_path)
+
+            probed = probe_media_metadata(str(dest_video_path))
+            actual_duration = probed.get("duration") or 30.0
+            actual_fps = probed.get("fps") or 30.0
+            resolution = probed.get("resolution")
+            bitrate_kbps = probed.get("bitrate_kbps") or 1200.0
+
             meta = {
                 "source": "local_file",
                 "filename": local_src.name,
                 "size_bytes": local_src.stat().st_size,
+                "duration": actual_duration,
+                "fps": actual_fps,
+                "resolution": resolution,
+                "bitrate_kbps": bitrate_kbps,
             }
             self.content_lake.save_metadata(video_id, meta)
             return IngestionResult(
@@ -81,8 +94,9 @@ class IngestionBroker:
                 platform=platform,
                 local_video_path=str(dest_video_path),
                 title=local_src.stem,
-                duration_seconds=30.0,
-                fps=30.0,
+                duration_seconds=actual_duration,
+                fps=actual_fps,
+                bitrate_kbps=bitrate_kbps,
                 raw_metadata=meta,
             )
 

@@ -84,7 +84,17 @@ def _extract_frames_across_duration(
             "1",
             str(out_path),
         ]
-        subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+        try:
+            subprocess.run(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                stdin=subprocess.DEVNULL,
+                timeout=15,
+                check=True,
+            )
+        except Exception as e:
+            logger.debug(f"Frame {idx + 1} extraction skipped: {e}")
 
     return [str(p) for p in sorted(output_dir.glob("frame_*.png"))]
 
@@ -133,7 +143,14 @@ def extract_frames(
                     str(max_frames),
                     output_pattern,
                 ]
-                subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+                subprocess.run(
+                    cmd,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    stdin=subprocess.DEVNULL,
+                    timeout=30,
+                    check=True,
+                )
                 extracted = sorted(list(output_dir.glob("frame_*.png")))
             if extracted:
                 return [str(p) for p in extracted]
@@ -146,10 +163,14 @@ def extract_frames(
 
 
 def extract_conditioned_audio(
-    video_path: str, output_wav_path: Path, sample_rate: int = 16000
+    video_path: str,
+    output_wav_path: Path,
+    sample_rate: int = 16000,
+    max_duration_s: float = 180.0,
 ) -> str:
     """
     Extracts and conditions a 16kHz mono WAV audio file from a video file.
+    Limits to max_duration_s (default 180s) to prevent memory and ASR exhaustion.
     Returns path to the output WAV.
     """
     output_wav_path.parent.mkdir(parents=True, exist_ok=True)
@@ -163,6 +184,8 @@ def extract_conditioned_audio(
                 "-y",
                 "-i",
                 str(video_file),
+                "-t",
+                str(max_duration_s),
                 "-vn",
                 "-acodec",
                 "pcm_s16le",
@@ -172,7 +195,14 @@ def extract_conditioned_audio(
                 str(sample_rate),
                 str(output_wav_path),
             ]
-            subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+            subprocess.run(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                stdin=subprocess.DEVNULL,
+                timeout=35,
+                check=True,
+            )
             if output_wav_path.exists() and output_wav_path.stat().st_size > 100:
                 return str(output_wav_path)
         except Exception as e:

@@ -1,5 +1,6 @@
 """FFmpeg and FFprobe system discovery, verification, and environment path injection."""
 
+import json
 import logging
 import os
 import re
@@ -130,6 +131,72 @@ def _inject_dir(directory: Path) -> None:
 def ensure_ffmpeg_in_path() -> Optional[str]:
     """Ensures FFmpeg is located and available in the process environment PATH."""
     return find_ffmpeg()
+
+
+def probe_media_metadata(file_path: str) -> Dict[str, Any]:
+    """Uses ffprobe to extract real duration, fps, and resolution from a local media file."""
+    ffprobe_bin = find_ffprobe()
+    target = Path(file_path)
+    if not ffprobe_bin or not target.is_file() or target.stat().st_size == 0:
+        return {}
+
+    try:
+        cmd = [
+            ffprobe_bin,
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration,bit_rate:stream=width,height,r_frame_rate,duration",
+            "-of",
+            "json",
+            str(target.resolve()),
+        ]
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            stdin=subprocess.DEVNULL,
+        )
+        if proc.returncode == 0 and proc.stdout:
+            data = json.loads(proc.stdout)
+            format_info = data.get("format", {})
+            streams = data.get("streams", [])
+            video_stream = next((s for s in streams if s.get("width") and s.get("height")), {})
+
+            duration = float(format_info.get("duration") or video_stream.get("duration") or 0.0)
+            fps = 30.0
+            r_fps = video_stream.get("r_frame_rate", "")
+            if "/" in r_fps:
+                parts = r_fps.split("/")
+                if len(parts) == 2 and float(parts[1]) > 0:
+                    fps = float(parts[0]) / float(parts[1])
+            elif r_fps:
+                try:
+                    fps = float(r_fps)
+                except ValueError:
+                    fps = 30.0
+
+            width = video_stream.get("width")
+            height = video_stream.get("height")
+            resolution = f"{width}x{height}" if width and height else None
+            bitrate_kbps = None
+            if format_info.get("bit_rate"):
+                try:
+                    bitrate_kbps = round(float(format_info["bit_rate"]) / 1000.0, 1)
+                except ValueError:
+                    bitrate_kbps = None
+
+            return {
+                "duration": round(duration, 2),
+                "fps": round(fps, 2),
+                "resolution": resolution,
+                "bitrate_kbps": bitrate_kbps,
+            }
+    except Exception as e:
+        logger.debug(f"Failed to probe media {file_path} with ffprobe: {e}")
+
+    return {}
 
 
 def get_ffmpeg_version(binary_path: Optional[str] = None) -> Optional[str]:

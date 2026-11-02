@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { AlertCircle } from 'lucide-react';
-import { DockNav, type NavView } from './components/layout/DockNav';
+import { DockNav, type NavItem } from './components/layout/DockNav';
+import { CredoLogo } from './components/common/CredoLogo';
 import { TopBar, type ActiveTab } from './components/layout/TopBar';
 import { Subheader } from './components/layout/Subheader';
 import { OmniInput } from './components/input/OmniInput';
@@ -18,7 +19,7 @@ import { ContentTranscript } from './components/scorecard/ContentTranscript';
 import { ForensicInspectors } from './components/inspectors/ForensicInspectors';
 import { SettingsModal, type SettingsTab } from './components/settings/SettingsModal';
 import { OnboardingWizard } from './components/onboarding/OnboardingWizard';
-import { EngineRecoveryPanel } from './components/system/EngineRecoveryPanel';
+import { CatastrophicOutageView } from './components/system/CatastrophicOutageView';
 import { AuditDrawer } from './components/history/AuditDrawer';
 import { MonitoringView } from './components/views/MonitoringView';
 import { InsightsView } from './components/views/InsightsView';
@@ -41,7 +42,7 @@ export function App() {
   const [mode, setMode] = useState<'idle' | 'analyzing' | 'report'>('idle');
   const [activeTab, setActiveTab] = useState<ActiveTab>('verify');
   const [tabDirection, setTabDirection] = useState<'forward' | 'back'>('forward');
-  const [activeNavView, setActiveNavView] = useState<NavView>('dashboard');
+
   const [activeUrl, setActiveUrl] = useState('');
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
 
@@ -60,6 +61,14 @@ export function App() {
   const [searchToken, setSearchToken] = useState(0);
   const [shellToken, setShellToken] = useState(0);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
+
+  const activeNav: NavItem = isSettingsOpen
+    ? (settingsTab === 'engine' ? 'engine' : 'settings')
+    : isHistoryOpen
+    ? 'history'
+    : isOnboardingOpen
+    ? 'support'
+    : activeTab;
   const [reports, setReports] = useState<ReportSummary[]>([]);
   const [isLoadingReports, setIsLoadingReports] = useState(true);
   const [reportReveal, setReportReveal] = useState<'verdict' | 'score' | 'report' | null>(null);
@@ -68,20 +77,107 @@ export function App() {
   const engineCheckedRef = useRef(false);
   const streamRef = useRef<EventSource | null>(null);
   const jobIdRef = useRef<string | null>(null);
+  const pollTimerRef = useRef<number | null>(null);
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [activeScanUrl, setActiveScanUrl] = useState<string>('');
+  const [scanStartedAt, setScanStartedAt] = useState<number | null>(null);
 
   const clearRevealTimers = () => {
     revealTimersRef.current.forEach((timer) => window.clearTimeout(timer));
     revealTimersRef.current = [];
   };
 
-  useEffect(() => () => clearRevealTimers(), []);
+  const stopPolling = () => {
+    if (pollTimerRef.current) {
+      window.clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => () => {
+    clearRevealTimers();
+    stopPolling();
+  }, []);
+
+  const startJobPolling = (jobId: string) => {
+    stopPolling();
+    pollTimerRef.current = window.setInterval(async () => {
+      try {
+        const resp = await fetch(`/api/v1/jobs/${jobId}?_t=${Date.now()}`, { cache: 'no-store' });
+        if (!resp.ok) {
+          if (resp.status === 404) {
+            stopPolling();
+            setActiveJobId(null);
+            sessionStorage.removeItem('credo_active_job_id');
+            sessionStorage.removeItem('credo_active_url');
+          sessionStorage.removeItem('credo_scan_started_at');
+          setScanStartedAt(null);
+            setErrorMsg('Verification job was not found.');
+            setMode('idle');
+          }
+          return;
+        }
+        const data = await resp.json();
+        if (data.progress) setProgress(data.progress);
+        if (data.status === 'completed' && data.scorecard) {
+          stopPolling();
+          setActiveJobId(null);
+          sessionStorage.removeItem('credo_active_job_id');
+          sessionStorage.removeItem('credo_active_url');
+          sessionStorage.removeItem('credo_scan_started_at');
+          setScanStartedAt(null);
+          presentReport(data.scorecard);
+          fetchReports();
+          streamRef.current?.close();
+          streamRef.current = null;
+          jobIdRef.current = null;
+        } else if (data.status === 'cancelled') {
+          stopPolling();
+          setActiveJobId(null);
+          sessionStorage.removeItem('credo_active_job_id');
+          sessionStorage.removeItem('credo_active_url');
+          sessionStorage.removeItem('credo_scan_started_at');
+          setScanStartedAt(null);
+          streamRef.current?.close();
+          streamRef.current = null;
+          jobIdRef.current = null;
+          setMode('idle');
+        } else if (data.status === 'failed') {
+          stopPolling();
+          setActiveJobId(null);
+          sessionStorage.removeItem('credo_active_job_id');
+          sessionStorage.removeItem('credo_active_url');
+          sessionStorage.removeItem('credo_scan_started_at');
+          setScanStartedAt(null);
+          streamRef.current?.close();
+          streamRef.current = null;
+          jobIdRef.current = null;
+          setErrorMsg(data.error || 'Verification job failed.');
+          setMode('idle');
+        }
+      } catch (err) {
+        console.warn('Polling error for job:', err);
+      }
+    }, 2500);
+  };
 
   const handleReset = () => {
     clearRevealTimers();
+    stopPolling();
     setReportReveal(null);
+    const inFlightJob = jobIdRef.current;
     streamRef.current?.close();
     streamRef.current = null;
     jobIdRef.current = null;
+    setActiveJobId(null);
+    setActiveScanUrl('');
+    sessionStorage.removeItem('credo_active_job_id');
+    sessionStorage.removeItem('credo_active_url');
+          sessionStorage.removeItem('credo_scan_started_at');
+          setScanStartedAt(null);
+    if (inFlightJob) {
+      fetch(`/api/v1/jobs/${inFlightJob}`, { method: 'DELETE' }).catch(() => {});
+    }
     setMode('idle');
     setScorecard(null);
     setActiveUrl('');
@@ -89,14 +185,21 @@ export function App() {
   };
 
   const handleCancelScan = () => {
-    const jobId = jobIdRef.current;
+    stopPolling();
+    const inFlightJob = jobIdRef.current;
 
     streamRef.current?.close();
     streamRef.current = null;
     jobIdRef.current = null;
+    setActiveJobId(null);
+    setActiveScanUrl('');
+    sessionStorage.removeItem('credo_active_job_id');
+    sessionStorage.removeItem('credo_active_url');
+          sessionStorage.removeItem('credo_scan_started_at');
+          setScanStartedAt(null);
 
-    if (jobId) {
-      fetch(`/api/v1/jobs/${jobId}`, { method: 'DELETE' }).catch(() => {});
+    if (inFlightJob) {
+      fetch(`/api/v1/jobs/${inFlightJob}`, { method: 'DELETE' }).catch(() => {});
     }
 
     setMode('idle');
@@ -105,8 +208,8 @@ export function App() {
     setProgress({
       level: 0,
       stage: 'queued',
-      message: 'Initiating verification pipeline...',
-      percent: 5,
+      message: 'Verification scan cancelled.',
+      percent: 0,
     });
   };
 
@@ -141,7 +244,6 @@ export function App() {
     setErrorMsg(null);
     setIsHistoryOpen(false);
     setActiveTab('verify');
-    setActiveNavView('dashboard');
     setScorecard(null);
     setMode('analyzing');
     setProgress({
@@ -158,6 +260,16 @@ export function App() {
         throw new Error(err?.detail || 'Failed to start the re-run.');
       }
       const data = await resp.json();
+      const reportItem = reports.find((r) => r.video_id === videoId);
+      const targetUrl = data.source_url || reportItem?.source_url || videoId;
+      setActiveScanUrl(targetUrl);
+      setActiveUrl(targetUrl);
+      sessionStorage.setItem('credo_active_url', targetUrl);
+      setActiveJobId(data.job_id);
+      sessionStorage.setItem('credo_active_job_id', data.job_id);
+      const now = Date.now();
+      setScanStartedAt(now);
+      sessionStorage.setItem('credo_scan_started_at', String(now));
       subscribeToJobStream(data.job_id);
     } catch (e: any) {
       setErrorMsg(e?.message || 'Failed to re-run this audit.');
@@ -165,19 +277,39 @@ export function App() {
     }
   };
 
-  useEffect(() => {
-    const checkHealth = async () => {
-      try {
-        const resp = await fetch('/health?_t=' + Date.now(), { cache: 'no-store' });
-        setApiOnline(resp.ok);
-      } catch {
-        setApiOnline(false);
-      }
-    };
-    checkHealth();
-    const interval = setInterval(checkHealth, 25000);
-    return () => clearInterval(interval);
+  const checkHealth = useCallback(async () => {
+    try {
+      const resp = await fetch('/health?_t=' + Date.now(), { cache: 'no-store' });
+      setApiOnline(resp.ok);
+    } catch {
+      setApiOnline(false);
+    }
   }, []);
+
+  useEffect(() => {
+    checkHealth();
+    const interval = setInterval(checkHealth, apiOnline === false ? 3000 : 25000);
+    return () => clearInterval(interval);
+  }, [checkHealth, apiOnline]);
+
+  useEffect(() => {
+    if (!errorMsg) return;
+    if (apiOnline === true) {
+      const lower = errorMsg.toLowerCase();
+      if (
+        lower.includes('offline') ||
+        lower.includes('connect') ||
+        lower.includes('reach') ||
+        lower.includes('network') ||
+        lower.includes('failed to initiate') ||
+        lower.includes('failed to submit') ||
+        lower.includes('failed to fetch') ||
+        lower.includes('backend')
+      ) {
+        setErrorMsg(null);
+      }
+    }
+  }, [apiOnline, errorMsg]);
 
   // Open engine setup on a first visit, or once per session when the configured
   // engine is unusable (backend down, or Ollama stopped / missing the chosen model).
@@ -185,12 +317,6 @@ export function App() {
     if (engineCheckedRef.current || isOnboardingOpen) return;
 
     if (!localStorage.getItem(ONBOARDING_SEEN_KEY)) {
-      engineCheckedRef.current = true;
-      setIsOnboardingOpen(true);
-      return;
-    }
-
-    if (apiOnline === false) {
       engineCheckedRef.current = true;
       setIsOnboardingOpen(true);
       return;
@@ -333,9 +459,64 @@ export function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [preferences.shortcutsEnabled, toggleDeveloperMode, openSearch]);
 
+  useEffect(() => {
+    const savedJobId = sessionStorage.getItem('credo_active_job_id');
+    const savedUrl = sessionStorage.getItem('credo_active_url');
+    if (!savedJobId) return;
+
+    fetch(`/api/v1/jobs/${savedJobId}?_t=${Date.now()}`, { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!data) {
+          sessionStorage.removeItem('credo_active_job_id');
+          sessionStorage.removeItem('credo_active_url');
+          sessionStorage.removeItem('credo_scan_started_at');
+          setScanStartedAt(null);
+          return;
+        }
+        if (data.status === 'running' || data.status === 'queued') {
+          const savedStartedAt = sessionStorage.getItem('credo_scan_started_at');
+          if (savedStartedAt) {
+            setScanStartedAt(Number(savedStartedAt));
+          } else {
+            const now = Date.now();
+            setScanStartedAt(now);
+            sessionStorage.setItem('credo_scan_started_at', String(now));
+          }
+          setActiveJobId(savedJobId);
+          setActiveScanUrl(savedUrl || data.source_url || '');
+          setActiveUrl(savedUrl || data.source_url || '');
+          setMode('analyzing');
+          if (data.progress) setProgress(data.progress);
+          subscribeToJobStream(savedJobId);
+        } else if (data.status === 'completed' && data.scorecard) {
+          sessionStorage.removeItem('credo_active_job_id');
+          sessionStorage.removeItem('credo_active_url');
+          sessionStorage.removeItem('credo_scan_started_at');
+          setScanStartedAt(null);
+          setActiveUrl(savedUrl || data.source_url || '');
+          presentReport(data.scorecard);
+        } else {
+          sessionStorage.removeItem('credo_active_job_id');
+          sessionStorage.removeItem('credo_active_url');
+          sessionStorage.removeItem('credo_scan_started_at');
+          setScanStartedAt(null);
+        }
+      })
+      .catch(() => {
+        sessionStorage.removeItem('credo_active_job_id');
+        sessionStorage.removeItem('credo_active_url');
+          sessionStorage.removeItem('credo_scan_started_at');
+          setScanStartedAt(null);
+      });
+  }, []);
+
   const subscribeToJobStream = (jobId: string) => {
+    stopPolling();
     streamRef.current?.close();
     jobIdRef.current = jobId;
+    setActiveJobId(jobId);
+    sessionStorage.setItem('credo_active_job_id', jobId);
 
     const eventSource = new EventSource(`/api/v1/jobs/${jobId}/stream`);
     streamRef.current = eventSource;
@@ -343,13 +524,35 @@ export function App() {
     eventSource.addEventListener('status', (e: MessageEvent) => {
       try {
         const data = JSON.parse(e.data);
+        if (data.source_url) {
+          setActiveScanUrl((prev) => prev || data.source_url);
+          setActiveUrl((prev) => prev || data.source_url);
+        }
         if (data.progress) setProgress(data.progress);
         if (data.status === 'completed' && data.scorecard) {
+          stopPolling();
+          setActiveJobId(null);
+          sessionStorage.removeItem('credo_active_job_id');
+          sessionStorage.removeItem('credo_active_url');
+          sessionStorage.removeItem('credo_scan_started_at');
+          setScanStartedAt(null);
           presentReport(data.scorecard);
           fetchReports();
           eventSource.close();
           streamRef.current = null;
           jobIdRef.current = null;
+        } else if (data.status === 'failed') {
+          stopPolling();
+          setActiveJobId(null);
+          sessionStorage.removeItem('credo_active_job_id');
+          sessionStorage.removeItem('credo_active_url');
+          sessionStorage.removeItem('credo_scan_started_at');
+          setScanStartedAt(null);
+          setErrorMsg(data.error || 'Verification job failed.');
+          eventSource.close();
+          streamRef.current = null;
+          jobIdRef.current = null;
+          setMode('idle');
         }
       } catch (err) {
         console.error('Error parsing SSE status:', err);
@@ -366,6 +569,12 @@ export function App() {
 
     eventSource.addEventListener('complete', (e: MessageEvent) => {
       try {
+        stopPolling();
+        setActiveJobId(null);
+        sessionStorage.removeItem('credo_active_job_id');
+        sessionStorage.removeItem('credo_active_url');
+          sessionStorage.removeItem('credo_scan_started_at');
+          setScanStartedAt(null);
         presentReport(JSON.parse(e.data));
         fetchReports();
         eventSource.close();
@@ -377,6 +586,12 @@ export function App() {
     });
 
     eventSource.addEventListener('cancel', () => {
+      stopPolling();
+      setActiveJobId(null);
+      sessionStorage.removeItem('credo_active_job_id');
+      sessionStorage.removeItem('credo_active_url');
+          sessionStorage.removeItem('credo_scan_started_at');
+          setScanStartedAt(null);
       eventSource.close();
       streamRef.current = null;
       jobIdRef.current = null;
@@ -387,21 +602,35 @@ export function App() {
       try {
         if (e.data) {
           const data = JSON.parse(e.data);
+          stopPolling();
+          setActiveJobId(null);
+          sessionStorage.removeItem('credo_active_job_id');
+          sessionStorage.removeItem('credo_active_url');
+          sessionStorage.removeItem('credo_scan_started_at');
+          setScanStartedAt(null);
           setErrorMsg(data.message || 'Verification job failed.');
+          eventSource.close();
+          streamRef.current = null;
+          jobIdRef.current = null;
           setMode('idle');
+          return;
         }
       } catch (err) {
         console.warn('SSE parse error:', err);
       }
-      eventSource.close();
-      streamRef.current = null;
-      jobIdRef.current = null;
+      console.warn('SSE connection interrupted; switching to polling fallback...');
+      startJobPolling(jobId);
     });
   };
 
   const handleAnalyzeUrl = async (url: string) => {
     setErrorMsg(null);
     setActiveUrl(url);
+    setActiveScanUrl(url);
+    const now = Date.now();
+    setScanStartedAt(now);
+    sessionStorage.setItem('credo_scan_started_at', String(now));
+    sessionStorage.setItem('credo_active_url', url);
     setMode('analyzing');
     setProgress({
       level: 0,
@@ -426,6 +655,7 @@ export function App() {
       }
 
       const data = await resp.json();
+      setActiveJobId(data.job_id);
       subscribeToJobStream(data.job_id);
     } catch (e: any) {
       setErrorMsg(e?.message || 'Failed to initiate video verification.');
@@ -436,6 +666,11 @@ export function App() {
   const handleUploadFile = async (file: File) => {
     setErrorMsg(null);
     setActiveUrl(file.name);
+    setActiveScanUrl(file.name);
+    const now = Date.now();
+    setScanStartedAt(now);
+    sessionStorage.setItem('credo_scan_started_at', String(now));
+    sessionStorage.setItem('credo_active_url', file.name);
     setMode('analyzing');
     setProgress({
       level: 0,
@@ -460,6 +695,7 @@ export function App() {
 
       const data = await resp.json();
       if (data.job_id) {
+        setActiveJobId(data.job_id);
         subscribeToJobStream(data.job_id);
       } else {
         throw new Error('Upload succeeded but no verification job was returned.');
@@ -477,29 +713,74 @@ export function App() {
     setIsSettingsOpen(true);
   };
 
-  const handleNavSelect = (view: NavView) => {
-    setActiveNavView(view);
-    if (view === 'settings') {
-      openSettings('general');
-    } else if (view === 'history') {
-      setIsHistoryOpen(true);
+  const handleNavSelect = (item: NavItem) => {
+    if (item === 'engine') {
+      setIsHistoryOpen(false);
+      setIsOnboardingOpen(false);
+      if (isSettingsOpen && settingsTab === 'engine') {
+        setIsSettingsOpen(false);
+      } else {
+        openSettings('engine');
+      }
+      return;
     }
+
+    if (item === 'settings') {
+      setIsHistoryOpen(false);
+      setIsOnboardingOpen(false);
+      if (isSettingsOpen && settingsTab !== 'engine') {
+        setIsSettingsOpen(false);
+      } else {
+        openSettings('general');
+      }
+      return;
+    }
+
+    if (item === 'history') {
+      setIsSettingsOpen(false);
+      setIsOnboardingOpen(false);
+      setIsHistoryOpen((prev) => !prev);
+      return;
+    }
+
+    setIsSettingsOpen(false);
+    setIsHistoryOpen(false);
+    setIsOnboardingOpen(false);
+    selectTab(item);
+  };
+
+  const handleRestoreScan = () => {
+    setIsSettingsOpen(false);
+    setIsHistoryOpen(false);
+    setIsOnboardingOpen(false);
+    selectTab('verify');
+    if (activeScanUrl) setActiveUrl(activeScanUrl);
+    setMode('analyzing');
   };
 
   const handleNewScan = () => {
-    setActiveTab('verify');
-    setActiveNavView('dashboard');
+    setIsSettingsOpen(false);
     setIsHistoryOpen(false);
+    setIsOnboardingOpen(false);
+    selectTab('verify');
     handleReset();
   };
 
   return (
     <div className="min-h-screen w-full flex bg-[var(--bg-app)] text-[var(--text-primary)] transition-colors duration-200 font-sans antialiased overflow-x-hidden">
       <DockNav
-        activeView={activeNavView}
-        onSelectView={handleNavSelect}
+        activeItem={activeNav}
+        onSelectItem={handleNavSelect}
         onNewScan={handleNewScan}
-        onOpenEngine={() => openSettings('engine')}
+        onOpenEngine={() => {
+          setIsHistoryOpen(false);
+          setIsOnboardingOpen(false);
+          if (isSettingsOpen && settingsTab === 'engine') {
+            setIsSettingsOpen(false);
+          } else {
+            openSettings('engine');
+          }
+        }}
         historyCount={reports.length}
         apiOnline={apiOnline}
       />
@@ -518,44 +799,30 @@ export function App() {
           onSelectTheme={setTheme}
           isRunning={mode === 'analyzing'}
           runningProgress={progress.percent}
+          showLogo={activeTab !== 'verify' || mode !== 'idle'}
+          title={preferences.developerMode ? 'FORENSIC AUDIT' : 'VERIFICATION'}
         />
 
         <main className="flex-1 px-6 sm:px-12 py-6 sm:py-8 max-w-[1500px] w-full mx-auto flex flex-col gap-8">
-          <Subheader
-            title={
-              activeTab === 'monitoring'
-                ? 'SYSTEM HEALTH'
-                : activeTab === 'support'
-                  ? 'HOW CREDO WORKS'
-                  : 'VERIFICATION'
-            }
-            devTitle={
-              activeTab === 'monitoring'
-                ? 'ENGINE TELEMETRY'
-                : activeTab === 'support'
-                  ? 'METHODOLOGY & SIGNALS'
-                  : 'FORENSIC AUDIT'
-            }
-            onRefresh={handleReset}
-            developerMode={preferences.developerMode}
-          />
-
-          {apiOnline === false && (
-            <div className="bento-card p-5 space-y-3">
-              <div>
-                <h3 className="text-sm font-bold font-display text-[var(--text-primary)]">
-                  Credo backend is offline
-                </h3>
-                <p className="text-[11px] text-[var(--text-muted)] mt-1">
-                  Verification cannot run until the backend is up. Start it here, or start
-                  the Ollama daemon as well if you use a local model.
-                </p>
-              </div>
-              <EngineRecoveryPanel
-                ollamaBaseUrl={llmConfig.base_url}
-                onStatusChange={(backendOnline) => setApiOnline(backendOnline)}
-              />
-            </div>
+          {!(activeTab === 'verify' && mode === 'idle') && (
+            <Subheader
+              title={
+                activeTab === 'monitoring'
+                  ? 'SYSTEM HEALTH'
+                  : activeTab === 'support'
+                    ? 'HOW CREDO WORKS'
+                    : 'VERIFICATION'
+              }
+              devTitle={
+                activeTab === 'monitoring'
+                  ? 'ENGINE TELEMETRY'
+                  : activeTab === 'support'
+                    ? 'METHODOLOGY & SIGNALS'
+                    : 'FORENSIC AUDIT'
+              }
+              onRefresh={handleReset}
+              developerMode={preferences.developerMode}
+            />
           )}
 
           <div
@@ -580,16 +847,16 @@ export function App() {
 
           {activeTab === 'verify' && (
             <>
-              {errorMsg && (
-                <div className="w-full p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-300 flex items-start gap-3 shadow-lg">
-                  <AlertCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
+              {mode !== 'idle' && errorMsg && (
+                <div className="w-full max-w-2xl mx-auto p-4 rounded-3xl bg-[var(--accent-danger-bg)] text-[var(--text-primary)] flex items-start gap-3.5 shadow-lg animate-fade-in mb-2">
+                  <AlertCircle className="w-5 h-5 text-[var(--accent-danger)] shrink-0 mt-0.5" />
                   <div className="flex-1 text-xs">
-                    <span className="font-semibold block text-sm mb-0.5">Verification Notice</span>
-                    <p className="leading-relaxed opacity-90">{errorMsg}</p>
+                    <span className="font-semibold block text-sm mb-0.5 text-[var(--accent-danger)]">Verification Notice</span>
+                    <p className="leading-relaxed text-[var(--text-secondary)]">{errorMsg}</p>
                   </div>
                   <button
                     onClick={() => setErrorMsg(null)}
-                    className="text-xs text-rose-400 hover:text-white px-2 py-1 rounded bg-rose-500/10 cursor-pointer"
+                    className="text-xs font-semibold px-3 py-1.5 rounded-full bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-pill-hover)] transition-all cursor-pointer shrink-0 shadow-sm"
                   >
                     Dismiss
                   </button>
@@ -598,22 +865,44 @@ export function App() {
 
               <>
                   {mode === 'idle' && (
-                    <div key={mode} className="flex-1 flex items-center justify-center animate-view-in">
+                    <div key={mode} className="flex-1 flex flex-col items-center justify-center animate-view-in gap-6 w-full max-w-4xl mx-auto py-8">
+                      <div className="flex flex-col items-center justify-center animate-fade-in select-none mb-3">
+                        <CredoLogo size="xl" />
+                      </div>
+
                       <OmniInput
                         onAnalyzeUrl={handleAnalyzeUrl}
                         onUploadFile={handleUploadFile}
                         isAnalyzing={false}
                         autoAnalyzeOnPaste={preferences.autoAnalyzeOnPaste}
                       />
+
+                      {errorMsg && (
+                        <div className="w-full max-w-2xl p-4 rounded-3xl bg-[var(--accent-danger-bg)] text-[var(--text-primary)] flex items-start gap-3.5 shadow-lg animate-fade-in">
+                          <AlertCircle className="w-5 h-5 text-[var(--accent-danger)] shrink-0 mt-0.5" />
+                          <div className="flex-1 text-xs">
+                            <span className="font-semibold block text-sm mb-0.5 text-[var(--accent-danger)]">Verification Notice</span>
+                            <p className="leading-relaxed text-[var(--text-secondary)]">{errorMsg}</p>
+                          </div>
+                          <button
+                            onClick={() => setErrorMsg(null)}
+                            className="text-xs font-semibold px-3 py-1.5 rounded-full bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-pill-hover)] transition-all cursor-pointer shrink-0 shadow-sm"
+                          >
+                            Dismiss
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
 
                   {mode === 'analyzing' && (
                     <div key={mode} className="w-full my-auto animate-view-in">
                       <PipelineTracker
-                        sourceUrl={activeUrl}
+                        sourceUrl={activeScanUrl || activeUrl}
                         progress={progress}
+                        onCancel={handleCancelScan}
                         developerMode={preferences.developerMode}
+                        startedAt={scanStartedAt ?? undefined}
                       />
                     </div>
                   )}
@@ -715,18 +1004,27 @@ export function App() {
         </footer>
       </div>
 
-      {mode === 'analyzing' &&
-        (activeTab !== 'verify' || isSettingsOpen || isHistoryOpen || isOnboardingOpen) && (
+      {Boolean(activeJobId) &&
+        !isHistoryOpen &&
+        !(mode === 'analyzing' && activeTab === 'verify' && !isSettingsOpen && !isOnboardingOpen) && (
         <ScanDock
-          sourceUrl={activeUrl}
+          sourceUrl={activeScanUrl || activeUrl}
           progress={progress}
           developerMode={preferences.developerMode}
-          onRestore={() => {
-            setIsSettingsOpen(false);
-            setIsHistoryOpen(false);
-            setActiveTab('verify');
-          }}
+          onRestore={handleRestoreScan}
           onCancel={handleCancelScan}
+        />
+      )}
+
+      {apiOnline === false && localStorage.getItem(ONBOARDING_SEEN_KEY) && (
+        <CatastrophicOutageView
+          reason="The Credo Python API service stopped responding or is unreachable on port 8000."
+          errorCode="ERR_BACKEND_OFFLINE"
+          errorType="backend_offline"
+          ollamaBaseUrl={llmConfig.base_url}
+          onOpenSettings={() => openSettings('general')}
+          onRetry={checkHealth}
+          onSuccess={checkHealth}
         />
       )}
 
@@ -764,10 +1062,7 @@ export function App() {
 
       <AuditDrawer
         isOpen={isHistoryOpen}
-        onClose={() => {
-          setIsHistoryOpen(false);
-          setActiveNavView('dashboard');
-        }}
+        onClose={() => setIsHistoryOpen(false)}
         reports={reports}
         isLoading={isLoadingReports}
         onSelectReport={handleSelectReport}
@@ -775,6 +1070,17 @@ export function App() {
         onDeleteReport={handleDeleteSingleReport}
         onClearHistory={handleClearHistory}
         focusSearchToken={searchToken}
+        activeScan={
+          activeJobId
+            ? {
+                sourceUrl: activeScanUrl || activeUrl || 'Current scan',
+                progress,
+                startedAt: scanStartedAt,
+              }
+            : null
+        }
+        onRestoreActiveScan={handleRestoreScan}
+        onCancelActiveScan={handleCancelScan}
       />
     </div>
   );

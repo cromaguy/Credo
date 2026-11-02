@@ -34,7 +34,10 @@ export interface SupervisorResult {
 const SUPERVISOR = '/__credo/system';
 
 export const fetchSupervisorStatus = async (): Promise<SupervisorStatus> => {
-  const resp = await fetch(`${SUPERVISOR}/status?_t=${Date.now()}`, { cache: 'no-store' });
+  const resp = await fetch(`${SUPERVISOR}/status?_t=${Date.now()}`, {
+    cache: 'no-store',
+    signal: AbortSignal.timeout(3500),
+  });
   if (!resp.ok) throw new Error(`Supervisor returned HTTP ${resp.status}`);
   return (await resp.json()) as SupervisorStatus;
 };
@@ -94,6 +97,38 @@ export const startOllama = async (baseUrl?: string): Promise<SupervisorResult> =
       ok: false,
       message:
         'Neither the dev server supervisor nor the Credo backend is reachable, so Ollama cannot be started from here.',
+      status: null,
+    };
+  }
+};
+
+/**
+ * Restarts the Ollama daemon: through the supervisor when available, else by asking
+ * the running backend (which stops existing instances and re-spawns `ollama serve`).
+ */
+export const restartOllama = async (baseUrl?: string): Promise<SupervisorResult> => {
+  const supervised = await postSupervisor('/ollama/restart');
+  if (supervised.ok) return supervised;
+
+  try {
+    const resp = await fetch('/api/v1/system/ollama/restart', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ base_url: baseUrl }),
+    });
+    const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+    const message =
+      typeof data.message === 'string'
+        ? data.message
+        : typeof data.detail === 'string'
+          ? data.detail
+          : `Backend returned HTTP ${resp.status}`;
+    return { ok: resp.ok && data.running !== false, message, status: null };
+  } catch {
+    return {
+      ok: false,
+      message:
+        'Neither the dev server supervisor nor the Credo backend is reachable, so Ollama cannot be restarted from here.',
       status: null,
     };
   }
@@ -164,10 +199,8 @@ export const installFFmpeg = async (): Promise<{
   message: string;
   telemetry?: FFmpegToolTelemetry;
 }> => {
-  // First attempt via supervisor
   const supervised = await postSupervisor('/tools/ffmpeg/install');
   if (supervised.ok) {
-    // Re-query tools to get updated telemetry
     try {
       const tools = await fetchToolsTelemetry();
       return { ok: true, message: supervised.message, telemetry: tools.ffmpeg };
@@ -176,7 +209,6 @@ export const installFFmpeg = async (): Promise<{
     }
   }
 
-  // Fallback to backend route
   try {
     const resp = await fetch('/api/v1/system/tools/ffmpeg/install', { method: 'POST' });
     const data = await resp.json().catch(() => ({}));

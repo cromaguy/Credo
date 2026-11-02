@@ -113,6 +113,12 @@ def synthesize_transcript(
 
 def _load_faster_whisper(model_size: str, compute_type: str, device: str) -> Any:
     """Loads one CTranslate2 model per process and reuses it across scans."""
+    if device == "cpu" and model_size in ("medium", "large", "large-v2", "large-v3"):
+        logger.warning(
+            f"Model size '{model_size}' is too heavy for CPU execution. Calibrating to 'base'."
+        )
+        model_size = "base"
+
     key = (model_size, compute_type, device)
     if key not in _MODEL_CACHE:
         from faster_whisper import WhisperModel
@@ -120,6 +126,9 @@ def _load_faster_whisper(model_size: str, compute_type: str, device: str) -> Any
         logger.info(f"Loading faster-whisper model '{model_size}' ({compute_type} on {device})...")
         _MODEL_CACHE[key] = WhisperModel(model_size, device=device, compute_type=compute_type)
     return _MODEL_CACHE[key]
+
+
+MAX_ASR_AUDIO_DURATION_S = 120.0  # Cap speech transcription to the first 2 minutes for speed
 
 
 def transcribe_with_faster_whisper(
@@ -132,6 +141,11 @@ def transcribe_with_faster_whisper(
     sample_rate, audio = wavfile.read(str(wav_path))
     if audio.ndim > 1:
         audio = audio.mean(axis=1)
+
+    max_samples = int(sample_rate * MAX_ASR_AUDIO_DURATION_S)
+    if len(audio) > max_samples:
+        audio = audio[:max_samples]
+
     audio = audio.astype(np.float32) / 32768.0
 
     model = _load_faster_whisper(model_size, compute_type, device)
@@ -172,6 +186,7 @@ def extract_transcript(
     """
     Extracts speech transcripts from local VTT subtitles, a local faster-whisper model,
     or metadata statements, returning the segments, full text and the source used.
+    Enforces a strict 40s timeout so downloads or slow inference never stall the scan.
     """
     vtt_files = list(video_dir.glob("*.vtt"))
     if vtt_files:
@@ -184,37 +199,27 @@ def extract_transcript(
         segments, full_text = synthesize_transcript(title, description, duration_s)
         return segments, full_text, "metadata"
 
+    import concurrent.futures
+
     try:
         logger.info(f"Running local ASR on {wav_path} ({settings.asr_model})...")
-        segments = transcribe_with_faster_whisper(
-            wav_path, model_size=settings.asr_model, compute_type=settings.asr_compute_type
-        )
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(
+                transcribe_with_faster_whisper,
+                wav_path,
+                model_size=settings.asr_model,
+                compute_type=settings.asr_compute_type,
+            )
+            segments = future.result(timeout=40.0)
+
         if segments:
             full_text = " ".join(s.text for s in segments)
             return segments, full_text, "asr"
         logger.warning(f"No speech detected by local ASR in {wav_path}.")
+    except concurrent.futures.TimeoutError:
+        logger.warning("faster-whisper ASR timed out after 40s. Falling back to metadata.")
     except Exception as e:
-        logger.warning(f"faster-whisper ASR unavailable ({e}). Trying openai-whisper.")
-
-    try:
-        import whisper
-
-        model = whisper.load_model(settings.asr_model)
-        result = model.transcribe(wav_path)
-        segments = []
-        for s in result.get("segments", []):
-            start_ms = int(s["start"] * 1000)
-            end_ms = int(s["end"] * 1000)
-            text = s["text"].strip()
-            words = [TranscriptWord(word=w, start_ms=start_ms, end_ms=end_ms) for w in text.split()]
-            segments.append(
-                TranscriptSegment(text=text, start_ms=start_ms, end_ms=end_ms, words=words)
-            )
-        if segments:
-            full_text = " ".join(s.text for s in segments)
-            return segments, full_text, "asr"
-    except Exception as e:
-        logger.warning(f"openai-whisper ASR unavailable ({e}). Using metadata statements.")
+        logger.warning(f"faster-whisper ASR unavailable ({e}). Using metadata statements.")
 
     segments, full_text = synthesize_transcript(title, description, duration_s)
     return segments, full_text, "metadata"

@@ -19,6 +19,7 @@ export const OmniInput: React.FC<OmniInputProps> = ({
   const [inputVal, setInputVal] = useState('');
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const submittingRef = useRef(false);
 
   const detected = detectPlatform(inputVal);
   const isRecognizedPlatform = detected.platform !== 'unknown';
@@ -26,13 +27,17 @@ export const OmniInput: React.FC<OmniInputProps> = ({
   const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const clean = inputVal.trim();
-    if (!clean || isAnalyzing) return;
+    if (!clean || isAnalyzing || submittingRef.current) return;
+    submittingRef.current = true;
+    setTimeout(() => { submittingRef.current = false; }, 800);
     onAnalyzeUrl(clean);
   };
 
   const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
     const pasted = e.clipboardData.getData('text').trim();
-    if (autoAnalyzeOnPaste && pasted.startsWith('http')) {
+    if (autoAnalyzeOnPaste && pasted.startsWith('http') && !isAnalyzing && !submittingRef.current) {
+      submittingRef.current = true;
+      setTimeout(() => { submittingRef.current = false; }, 800);
       setInputVal(pasted);
       setTimeout(() => {
         onAnalyzeUrl(pasted);
@@ -42,6 +47,7 @@ export const OmniInput: React.FC<OmniInputProps> = ({
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
+    if (isAnalyzing) return;
     setIsDragging(true);
   };
 
@@ -52,6 +58,7 @@ export const OmniInput: React.FC<OmniInputProps> = ({
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragging(false);
+    if (isAnalyzing) return;
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
       const file = e.dataTransfer.files[0];
       if (file.type.startsWith('video/') || /\.(mp4|webm|mov|mkv)$/i.test(file.name)) {
@@ -61,6 +68,7 @@ export const OmniInput: React.FC<OmniInputProps> = ({
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (isAnalyzing) return;
     if (e.target.files && e.target.files.length > 0) {
       onUploadFile(e.target.files[0]);
     }

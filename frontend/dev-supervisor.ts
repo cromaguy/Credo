@@ -1,4 +1,4 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { exec, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { copyFileSync, existsSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -99,7 +99,7 @@ const runSetupCommand = (command: string, args: string[], cwd = REPO_ROOT) =>
     pushLog('setup', `$ ${command} ${args.join(' ')}`)
     const child = spawn(command, args, {
       cwd,
-      env: { ...process.env, PYTHONUNBUFFERED: '1' },
+      env: { ...process.env, PYTHONUNBUFFERED: '1', PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' },
       shell: process.platform === 'win32',
     })
     child.stdout.on('data', (chunk) => pushLog('setup', chunk))
@@ -165,7 +165,7 @@ const spawnBackend = () => {
   const child = spawn(
     pythonCommand(),
     ['-m', 'uvicorn', 'credo.api.app:app', '--host', API_HOST, '--port', String(API_PORT)],
-    { cwd: REPO_ROOT, env: { ...process.env, PYTHONUNBUFFERED: '1' } }
+    { cwd: REPO_ROOT, env: { ...process.env, PYTHONUNBUFFERED: '1', PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' } }
   )
   child.stdout.on('data', (chunk) => pushLog('backend', chunk))
   child.stderr.on('data', (chunk) => pushLog('backend', chunk))
@@ -230,6 +230,35 @@ const stopBackend = async () => {
     await sleep(500)
   }
   backendChild = null
+}
+
+const stopOllama = async () => {
+  pushLog('ollama', 'stopping Ollama process...')
+  if (ollamaChild) {
+    try {
+      ollamaChild.kill()
+    } catch {}
+  }
+  if (process.platform === 'win32') {
+    try {
+      await new Promise<void>((resolve) => {
+        exec('taskkill /F /IM ollama.exe /T', () => resolve())
+      })
+    } catch {}
+  } else {
+    try {
+      await new Promise<void>((resolve) => {
+        exec('pkill -f "ollama serve" || pkill ollama', () => resolve())
+      })
+    } catch {}
+  }
+
+  const deadline = Date.now() + 8_000
+  while (Date.now() < deadline) {
+    if ((await probe(ollamaVersionUrl)) === null) break
+    await sleep(400)
+  }
+  ollamaChild = null
 }
 
 const status = async () => {
@@ -339,6 +368,27 @@ export function credoSupervisor(): Plugin {
             });
           } finally {
             setupOperation = null;
+          }
+        }
+
+        if (req.method === 'POST' && url === '/__credo/system/ollama/restart') {
+          if (ollamaOperation) {
+            return sendJson(res, 409, { detail: 'An Ollama operation is already running.' })
+          }
+          ollamaOperation = 'restarting'
+          try {
+            await stopOllama()
+            spawnOllama()
+            const ready = await waitForOllama(OLLAMA_START_TIMEOUT_MS)
+            return sendJson(res, ready ? 200 : 500, {
+              ok: ready,
+              message: ready
+                ? 'Ollama restarted successfully.'
+                : `Ollama did not answer ${OLLAMA_URL} after restart. Check the log below.`,
+              ...(await status()),
+            })
+          } finally {
+            ollamaOperation = null
           }
         }
 
