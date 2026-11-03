@@ -80,6 +80,30 @@ class ClaimVerifierResult(BaseModel):
     matched_historical_events: list[str] = Field(default_factory=list)
 
 
+class FrameInspection(BaseModel):
+    """Per-frame record of what the visual detector measured and decided."""
+
+    index: int
+    filename: str = ""
+    timestamp_s: float | None = None
+    fake_probability: float = Field(default=0.0, ge=0.0, le=1.0)
+    heuristic_score: float = Field(default=0.0, ge=0.0, le=1.0)
+    model_fake_probability: float | None = Field(default=None, ge=0.0, le=1.0)
+    model_label: str | None = None
+    fft_anomaly: float = 0.0
+    ela_score: float = 0.0
+    compression_rate: float = 0.0
+    sharpness: float = 0.0
+    high_frequency_ratio: float = 0.0
+    chroma_smoothness: float = 0.0
+    noise_uniformity: float = 0.0
+    blockiness: float = 0.0
+    verdict: str = Field(
+        default="inconclusive", description="natural, inconclusive, suspicious or synthetic"
+    )
+    reasons: list[str] = Field(default_factory=list)
+
+
 class VisualDetectorResult(BaseModel):
     """Level 2.2: Visual Forgeries Detector output."""
 
@@ -92,6 +116,14 @@ class VisualDetectorResult(BaseModel):
     manipulation_mask_paths: list[str] = Field(default_factory=list)
     compression_rate: float = 0.0
     suspicious_frame_indices: list[int] = Field(default_factory=list)
+    # How the score was produced, so a heuristic-only run is never presented as
+    # a model verdict. ``mode`` is "hybrid_model" only when the learned
+    # classifier actually scored every usable frame.
+    mode: str = "heuristic"
+    model_id: str | None = None
+    model_error: str | None = None
+    frame_inspections: list[FrameInspection] = Field(default_factory=list)
+    signal_summary: dict[str, float] = Field(default_factory=dict)
 
 
 class AudioDetectorResult(BaseModel):
@@ -103,6 +135,9 @@ class AudioDetectorResult(BaseModel):
     voice_clone_label: int = Field(default=0, description="0 = Genuine human, 1 = Cloned/Synthetic")
     vocoder_type: str | None = None
     spectral_anomaly_freq_khz: float | None = None
+    mode: str = "heuristic"
+    metrics: dict[str, float] = Field(default_factory=dict)
+    reasons: list[str] = Field(default_factory=list)
 
 
 class SpliceDetectorResult(BaseModel):

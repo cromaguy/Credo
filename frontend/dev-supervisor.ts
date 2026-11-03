@@ -123,7 +123,7 @@ const runSetup = async (): Promise<{ ok: boolean; message: string }> => {
     }
   }
 
-  const marker = join(REPO_ROOT, '.venv', '.credo-installed')
+  const marker = join(REPO_ROOT, '.venv', '.credo-deps-v3')
   if (!existsSync(marker)) {
     if ((await runSetupCommand(venv, ['-m', 'pip', 'install', '--upgrade', 'pip'])) !== 0) {
       return { ok: false, message: 'Could not upgrade pip in the virtual environment.' }

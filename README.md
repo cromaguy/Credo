@@ -141,7 +141,7 @@ Credo/
 type launch.bat    # Windows (or double-click it)
 ```
 
-The launcher creates `.venv`, installs `requirements.txt` plus the package itself, copies `.env.example` to `.env` on first run, installs `frontend/node_modules`, then starts the backend on port 8000 and the UI on <http://localhost:5173>. It only reinstalls when `.venv/.credo-installed` is missing or `requirements.txt` is newer, so later runs start straight away.
+The launcher creates `.venv`, installs `requirements.txt` plus the package itself, copies `.env.example` to `.env` on first run, installs `frontend/node_modules`, then starts the backend on port 8000 and the UI on <http://localhost:5173>. It only reinstalls when `.venv/.credo-deps-v3` is missing or `requirements.txt` is newer, so later runs start straight away.
 
 You can also do this without the terminal: start the UI in dev mode and use the **Set up Credo** button on the onboarding screen, which drives the same steps through the dev server.
 

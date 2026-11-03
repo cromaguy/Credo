@@ -6,8 +6,10 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlparse, urlunparse
 
+from credo.errors import PipelineToolError
 from credo.schemas import IngestionResult, PlatformSource
-from credo.utils.ffmpeg import ensure_ffmpeg_in_path, find_ffmpeg
+from credo.utils.ffmpeg import ensure_ffmpeg_in_path, find_ffmpeg, probe_media_metadata
+from credo.utils.tool_health import record_tool_run
 
 from .content_lake import ContentLake
 
@@ -63,9 +65,17 @@ class IngestionBroker:
         local_video_path = video_dir / "raw_video.mp4"
 
         local_src = Path(url_or_path)
+        if not url_or_path.startswith("http") and not (
+            local_src.exists() and local_src.is_file()
+        ):
+            raise PipelineToolError(
+                "ingestion",
+                f"Local media file not found: {url_or_path}",
+                stage="level_0_ingestion",
+            )
+
         if local_src.exists() and local_src.is_file():
             import shutil
-            from credo.utils.ffmpeg import probe_media_metadata
 
             target_ext = local_src.suffix or ".mp4"
             dest_video_path = video_dir / f"raw_video{target_ext}"
@@ -73,10 +83,28 @@ class IngestionBroker:
                 shutil.copy2(local_src, dest_video_path)
 
             probed = probe_media_metadata(str(dest_video_path))
-            actual_duration = probed.get("duration") or 30.0
-            actual_fps = probed.get("fps") or 30.0
+            has_duration = bool(probed.get("duration"))
+            record_tool_run(
+                "ffprobe",
+                has_duration,
+                (
+                    f"Probed {dest_video_path.name}"
+                    if has_duration
+                    else "ffprobe returned no duration for the local file"
+                ),
+            )
+            if not has_duration:
+                raise PipelineToolError(
+                    "ffprobe",
+                    f"Could not read a duration from '{local_src.name}'. "
+                    "The file may be corrupt or not a media file.",
+                    stage="level_0_ingestion",
+                )
+
+            actual_duration = float(probed["duration"])
+            actual_fps = float(probed.get("fps") or 30.0)
             resolution = probed.get("resolution")
-            bitrate_kbps = probed.get("bitrate_kbps") or 1200.0
+            bitrate_kbps = float(probed.get("bitrate_kbps") or 1200.0)
 
             meta = {
                 "source": "local_file",
@@ -132,109 +160,159 @@ class IngestionBroker:
 
         try:
             import yt_dlp
+        except Exception as e:
+            record_tool_run("ytdlp", False, f"yt-dlp is not installed: {e}")
+            raise PipelineToolError(
+                "yt-dlp",
+                "yt-dlp is not installed, so remote URLs cannot be ingested. "
+                "Install it with `pip install yt-dlp`.",
+                stage="level_0_ingestion",
+            ) from e
 
-            ffmpeg_bin = find_ffmpeg()
+        ffmpeg_bin = find_ffmpeg()
+        if not ffmpeg_bin:
+            record_tool_run("ffmpeg", False, "FFmpeg is not installed")
+            raise PipelineToolError(
+                "ffmpeg",
+                "FFmpeg is required to merge remote streams but was not found. "
+                "Install it from Settings -> Tools -> FFmpeg & Media.",
+                stage="level_0_ingestion",
+            )
 
-            info_opts: dict[str, Any] = {
-                "quiet": True,
-                "no_warnings": True,
-                "ignoreerrors": True,
-            }
-            if ffmpeg_bin:
-                info_opts["ffmpeg_location"] = ffmpeg_bin
+        info_opts: dict[str, Any] = {
+            "quiet": True,
+            "no_warnings": True,
+            "noplaylist": True,
+            "ffmpeg_location": ffmpeg_bin,
+        }
 
-            info: dict[str, Any] = {}
+        try:
             with yt_dlp.YoutubeDL(info_opts) as ydl:
                 extracted = ydl.extract_info(url_or_path, download=False)
-                if isinstance(extracted, dict):
-                    info = extracted
-
-            title = info.get("title") or "Social Media Video"
-            desc = info.get("description") or ""
-            actual_duration = float(info.get("duration", 0.0) or 0.0)
-            fps_val = float(info.get("fps", 30.0) or 30.0)
-
-            meta = {
-                "title": title,
-                "description": desc,
-                "uploader": info.get("uploader"),
-                "duration": actual_duration,
-                "upload_date": info.get("upload_date"),
-                "view_count": info.get("view_count"),
-                "webpage_url": info.get("webpage_url", url_or_path),
-                "subtitles": info.get("subtitles", {}),
-                "automatic_captions": info.get("automatic_captions", {}),
-            }
-
-            valid_exts = {".mp4", ".webm", ".mkv", ".mov", ".avi"}
-            for stale in video_dir.glob("raw_video.*"):
-                if stale.stat().st_size == 0 or stale.suffix.lower() == ".part" or stale.suffix.lower() not in valid_exts:
-                    try:
-                        stale.unlink()
-                    except Exception:
-                        pass
-
-            outtmpl_pattern = str(video_dir / "raw_video.%(ext)s")
-            download_opts: dict[str, Any] = {
-                "outtmpl": outtmpl_pattern,
-                "format": "bestvideo[height<=480]+bestaudio/best[height<=480]/best",
-                "merge_output_format": "mp4",
-                "overwrites": True,
-                "quiet": True,
-                "no_warnings": True,
-                "ignoreerrors": True,
-                "writesubtitles": False,
-                "writeautomaticsub": False,
-            }
-            if ffmpeg_bin:
-                download_opts["ffmpeg_location"] = ffmpeg_bin
-
-            with yt_dlp.YoutubeDL(download_opts) as ydl:
-                ydl.download([url_or_path])
-
-            video_candidates = [
-                f
-                for f in video_dir.glob("raw_video.*")
-                if f.suffix.lower() in valid_exts and f.stat().st_size > 1024
-            ]
-            if video_candidates:
-                resolved_video_path = video_candidates[0]
-                self.content_lake.save_metadata(video_id, meta)
-                return IngestionResult(
-                    video_id=video_id,
-                    source_url=url_or_path,
-                    platform=platform,
-                    local_video_path=str(resolved_video_path),
-                    title=title,
-                    description=desc,
-                    duration_seconds=actual_duration or 30.0,
-                    fps=fps_val,
-                    upload_timestamp=str(info.get("upload_date") or ""),
-                    uploader=str(info.get("uploader") or ""),
-                    raw_metadata=meta,
-                )
         except Exception as e:
-            logger.warning(f"Remote extraction failed for {url_or_path}: {e}")
+            record_tool_run("ytdlp", False, f"Metadata extraction failed: {e}")
+            raise PipelineToolError(
+                "yt-dlp",
+                f"Could not read metadata for {url_or_path}: {e}",
+                stage="level_0_ingestion",
+            ) from e
 
-        if not local_video_path.exists():
-            local_video_path.touch()
+        if not isinstance(extracted, dict):
+            record_tool_run("ytdlp", False, "yt-dlp returned no media metadata")
+            raise PipelineToolError(
+                "yt-dlp",
+                f"yt-dlp returned no media metadata for {url_or_path}. The URL may be "
+                "unsupported, private or offline.",
+                stage="level_0_ingestion",
+            )
+        info = extracted
+
+        title = info.get("title") or "Social Media Video"
+        desc = info.get("description") or ""
+        actual_duration = float(info.get("duration", 0.0) or 0.0)
+        fps_val = float(info.get("fps", 30.0) or 30.0)
 
         meta = {
-            "source_url": url_or_path,
-            "platform": platform.value,
-            "is_offline_fallback": True,
+            "title": title,
+            "description": desc,
+            "uploader": info.get("uploader"),
+            "duration": actual_duration,
+            "upload_date": info.get("upload_date"),
+            "view_count": info.get("view_count"),
+            "webpage_url": info.get("webpage_url", url_or_path),
+            "subtitles": info.get("subtitles", {}),
+            "automatic_captions": info.get("automatic_captions", {}),
         }
-        self.content_lake.save_metadata(video_id, meta)
 
+        valid_exts = {".mp4", ".webm", ".mkv", ".mov", ".avi"}
+        for stale in video_dir.glob("raw_video.*"):
+            if stale.stat().st_size == 0 or stale.suffix.lower() == ".part" or stale.suffix.lower() not in valid_exts:
+                try:
+                    stale.unlink()
+                except Exception:
+                    pass
+
+        outtmpl_pattern = str(video_dir / "raw_video.%(ext)s")
+        download_opts: dict[str, Any] = {
+            "outtmpl": outtmpl_pattern,
+            "format": "bestvideo[height<=480]+bestaudio/best[height<=480]/best",
+            "merge_output_format": "mp4",
+            "overwrites": True,
+            "quiet": True,
+            "no_warnings": True,
+            "noplaylist": True,
+            "writesubtitles": False,
+            "writeautomaticsub": False,
+            "ffmpeg_location": ffmpeg_bin,
+        }
+
+        try:
+            with yt_dlp.YoutubeDL(download_opts) as ydl:
+                ydl.download([url_or_path])
+        except Exception as e:
+            record_tool_run("ytdlp", False, f"Download failed: {e}")
+            raise PipelineToolError(
+                "yt-dlp",
+                f"Download failed for {url_or_path}: {e}",
+                stage="level_0_ingestion",
+            ) from e
+
+        video_candidates = [
+            f
+            for f in video_dir.glob("raw_video.*")
+            if f.suffix.lower() in valid_exts and f.stat().st_size > 1024
+        ]
+        if not video_candidates:
+            record_tool_run("ytdlp", False, "Download finished without a usable media file")
+            raise PipelineToolError(
+                "yt-dlp",
+                f"Download finished but produced no usable video file for {url_or_path}.",
+                stage="level_0_ingestion",
+            )
+
+        record_tool_run("ytdlp", True, f"Downloaded {video_candidates[0].name}")
+        resolved_video_path = video_candidates[0]
+
+        probed = probe_media_metadata(str(resolved_video_path))
+        probed_duration = float(probed.get("duration") or 0.0)
+        record_tool_run(
+            "ffprobe",
+            bool(probed_duration),
+            (
+                f"Probed {resolved_video_path.name}"
+                if probed_duration
+                else "ffprobe returned no stream metadata for the download"
+            ),
+        )
+        if probed_duration <= 0:
+            raise PipelineToolError(
+                "ffprobe",
+                f"Downloaded media '{resolved_video_path.name}' has no readable duration.",
+                stage="level_0_ingestion",
+            )
+
+        actual_duration = probed_duration
+        fps_val = float(probed.get("fps") or fps_val)
+        meta.update(
+            {
+                "duration": actual_duration,
+                "fps": fps_val,
+                "resolution": probed.get("resolution"),
+                "bitrate_kbps": probed.get("bitrate_kbps"),
+            }
+        )
+        self.content_lake.save_metadata(video_id, meta)
         return IngestionResult(
             video_id=video_id,
             source_url=url_or_path,
             platform=platform,
-            local_video_path=str(local_video_path),
-            title=None,
-            description="",
-            duration_seconds=30.0,
-            fps=30.0,
-            bitrate_kbps=1200.0,
+            local_video_path=str(resolved_video_path),
+            title=title,
+            description=desc,
+            duration_seconds=actual_duration,
+            fps=fps_val,
+            resolution=probed.get("resolution"),
+            upload_timestamp=str(info.get("upload_date") or ""),
+            uploader=str(info.get("uploader") or ""),
             raw_metadata=meta,
         )

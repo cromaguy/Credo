@@ -262,7 +262,8 @@ def get_ffmpeg_telemetry() -> Dict[str, Any]:
 
     return {
         "name": "FFmpeg & FFprobe",
-        "available": active_path is not None,
+        # "Available" means the binary actually runs, not just that a path exists.
+        "available": bool(active_path and version),
         "version": version,
         "path": active_path,
         "ffprobe_path": ffprobe_path,

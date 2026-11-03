@@ -17,7 +17,9 @@ export const AudioVoiceCard: React.FC<AudioVoiceCardProps> = ({
   const organicRate = Math.max(0, Math.min(100, Math.round((1 - audioScore) * 100 * 10) / 10));
   const synthRate = Math.max(0, Math.min(100, Math.round(audioScore * 100 * 10) / 10));
   const vocoder = audioDetector?.vocoder_type || (hasData ? 'Natural Acoustics' : 'None');
-  const cutoffKhz = audioDetector?.spectral_anomaly_freq_khz || 14.5;
+  const cutoffKhz = audioDetector?.spectral_anomaly_freq_khz ?? null;
+  // Only the dot matrix needs a number to plot against; the footer reports the real value.
+  const cutoffForPlot = cutoffKhz ?? 15;
   const isClone = Boolean(audioDetector?.voice_clone_label);
 
   const numRows = 7;
@@ -35,8 +37,8 @@ export const AudioVoiceCard: React.FC<AudioVoiceCardProps> = ({
         const freqKhz = 1.0 + (c / (numCols - 1)) * 14.0;
 
         if (isClone) {
-          const isNearCutoff = Math.abs(freqKhz - cutoffKhz) < 1.8;
-          const isAboveCutoff = freqKhz > cutoffKhz;
+          const isNearCutoff = Math.abs(freqKhz - cutoffForPlot) < 1.8;
+          const isAboveCutoff = freqKhz > cutoffForPlot;
 
           if (isAboveCutoff) {
             row.push(rowThreshold <= 0.15 ? 'neutral' : 'empty');
@@ -126,7 +128,13 @@ export const AudioVoiceCard: React.FC<AudioVoiceCardProps> = ({
         </div>
 
         <div className="w-full flex items-center justify-between mt-4 text-[10px] text-[var(--text-muted)] font-mono">
-          <span>{hasData ? `${cutoffKhz.toFixed(1)}kHz Spectral Envelope` : '16kHz Demucs Audio Isolate'}</span>
+          <span>
+            {hasData
+              ? cutoffKhz != null
+                ? `${cutoffKhz.toFixed(1)}kHz Spectral Envelope`
+                : 'Spectral envelope not measured'
+              : '16kHz Demucs Audio Isolate'}
+          </span>
           <span className={`font-semibold flex items-center gap-1.5 ${hasData && isClone ? 'text-[var(--accent-orange)]' : 'text-[var(--accent-lime)]'}`}>
             <Activity className="w-3 h-3" />
             {hasData ? (isClone ? `Cutoff Anomaly (${vocoder})` : 'Natural Resonance') : 'Standby'}

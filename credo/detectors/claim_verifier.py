@@ -24,6 +24,7 @@ class ClaimVerifier(BaseDetector):
         ingestion: IngestionResult,
         features: PreprocessedFeatures,
         llm_client: BaseLLMClient | None = None,
+        forensic_context: str = "",
     ) -> ClaimVerifierResult:
         active_client = llm_client or self.llm_client
         claim_text = features.full_transcript_text or ingestion.title or ""
@@ -35,7 +36,10 @@ class ClaimVerifier(BaseDetector):
         }
 
         eval_result = active_client.verify_claim(
-            claim_text=claim_text, context=context_str, upload_metadata=upload_meta
+            claim_text=claim_text,
+            context=context_str,
+            upload_metadata=upload_meta,
+            forensic_context=forensic_context,
         )
 
         return ClaimVerifierResult(

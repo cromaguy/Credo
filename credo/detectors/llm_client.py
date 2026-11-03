@@ -8,8 +8,26 @@ from typing import Any, Dict
 import requests
 
 from credo.config import settings
+from credo.errors import PipelineToolError
+from credo.utils.tool_health import record_tool_run
 
 logger = logging.getLogger(__name__)
+
+_OFFLINE_CAVEAT = (
+    "Offline rule heuristics evaluate narrative patterns only and cannot verify events against "
+    "live fact databases; enable an Ollama or cloud engine for source-grounded reasoning."
+)
+
+
+def _reasoning_suffix(forensic_context: str, caveat: str = "") -> str:
+    """Appends the measured detector signals so the trace is never a one-liner."""
+    context = " ".join((forensic_context or "").split())
+    parts = [caveat] if caveat else []
+    if context:
+        if len(context) > 700:
+            context = context[:697] + "..."
+        parts.append(f"Measured signals for this scan: {context}")
+    return (" " + " ".join(parts)) if parts else ""
 
 
 class BaseLLMClient(ABC):
@@ -17,7 +35,11 @@ class BaseLLMClient(ABC):
 
     @abstractmethod
     def verify_claim(
-        self, claim_text: str, context: str, upload_metadata: Dict[str, Any]
+        self,
+        claim_text: str,
+        context: str,
+        upload_metadata: Dict[str, Any],
+        forensic_context: str = "",
     ) -> Dict[str, Any]:
         """
         Evaluates veracity of social media claims against context.
@@ -30,7 +52,11 @@ class RuleBasedClaimVerifier(BaseLLMClient):
     """Deterministic heuristic rule engine used for zero-network environments or baseline verification."""
 
     def verify_claim(
-        self, claim_text: str, context: str, upload_metadata: Dict[str, Any]
+        self,
+        claim_text: str,
+        context: str,
+        upload_metadata: Dict[str, Any],
+        forensic_context: str = "",
     ) -> Dict[str, Any]:
         combined_text = (claim_text + " " + context).lower()
 
@@ -51,6 +77,7 @@ class RuleBasedClaimVerifier(BaseLLMClient):
                 "reasoning_trace": (
                     f"Narrative contains known fraudulent financial impersonation triggers ({', '.join(matched_scam)}). "
                     "Cryptographic wallet records and registry databases flag this format as social engineering scam."
+                    + _reasoning_suffix(forensic_context, _OFFLINE_CAVEAT)
                 ),
                 "retrieved_evidence": [
                     "Public Security Registry: Known cryptocurrency social media impersonation pattern.",
@@ -75,6 +102,7 @@ class RuleBasedClaimVerifier(BaseLLMClient):
                 "reasoning_trace": (
                     f"Transcribed narrative contains unverified crisis escalation claims ({', '.join(matched)}). "
                     "Cross-referencing with verified media archives indicates historical footage recycling."
+                    + _reasoning_suffix(forensic_context, _OFFLINE_CAVEAT)
                 ),
                 "retrieved_evidence": [
                     "Fact-Checking Registry: Verified footage originally dates back to historical demonstration.",
@@ -106,6 +134,7 @@ class RuleBasedClaimVerifier(BaseLLMClient):
                 "reasoning_trace": (
                     "Extracted statements and audiovisual presentation align with genuine consumer technology evaluation "
                     "and authentic editorial product commentary."
+                    + _reasoning_suffix(forensic_context, _OFFLINE_CAVEAT)
                 ),
                 "retrieved_evidence": [
                     "Consumer hardware registry: Commercial product specifications and releases verified.",
@@ -119,6 +148,7 @@ class RuleBasedClaimVerifier(BaseLLMClient):
             "claim_confidence": 0.88,
             "reasoning_trace": (
                 "Claim statements and metadata context are consistent with authentic broadcast media and public commentary."
+                + _reasoning_suffix(forensic_context, _OFFLINE_CAVEAT)
             ),
             "retrieved_evidence": ["Verified public domain publication and media records."],
             "matched_historical_events": [],
@@ -144,10 +174,13 @@ class OllamaClient(BaseLLMClient):
         # Local inference is CPU-bound on machines without a GPU, so a short read
         # timeout silently defeats the whole point by always falling back to rules.
         self.timeout = int(timeout or getattr(settings, "ollama_timeout", 300) or 300)
-        self.fallback = RuleBasedClaimVerifier()
 
     def verify_claim(
-        self, claim_text: str, context: str, upload_metadata: Dict[str, Any]
+        self,
+        claim_text: str,
+        context: str,
+        upload_metadata: Dict[str, Any],
+        forensic_context: str = "",
     ) -> Dict[str, Any]:
         prompt = f"""You are a specialized digital media forensics fact-checker analyzing a viral social media video reel.
 
@@ -155,13 +188,14 @@ Evaluate the video's claim against the provided multimodal context to identify c
 - Extracted Video Claim/Transcript: "{claim_text}"
 - Video Title & Context: "{context}"
 - Metadata: {json.dumps(upload_metadata)}
+- Measured forensic signals from the independent detectors: "{forensic_context or 'not provided'}"
 
 Assess if the video claim is authentic, out-of-context, or fabricated.
 Respond ONLY with a valid JSON object matching this exact schema:
 {{
   "veracity_label": "Supported" or "Refuted" or "Unrelated",
   "claim_confidence": <float between 0.0 and 1.0, where 1.0 is verified true and 0.0 is completely false>,
-  "reasoning_trace": "<chain-of-thought forensic reasoning>",
+  "reasoning_trace": "<5-7 sentences that cite the measured visual, audio and splice numbers above and explain how they support or contradict the claim>",
   "retrieved_evidence": ["<evidence snippet 1>", "<evidence snippet 2>"],
   "matched_historical_events": ["<event name if recycled, or empty>"]
 }}"""
@@ -174,6 +208,7 @@ Respond ONLY with a valid JSON object matching this exact schema:
                 data = resp.json()
                 raw_response = data.get("response", "{}")
                 parsed = json.loads(raw_response)
+                record_tool_run("llm", True, f"Ollama {self.model} verified the claim")
                 return {
                     "veracity_label": parsed.get("veracity_label", "Supported"),
                     "claim_confidence": float(parsed.get("claim_confidence", 0.5)),
@@ -186,11 +221,21 @@ Respond ONLY with a valid JSON object matching this exact schema:
                     "matched_historical_events": parsed.get("matched_historical_events", []),
                 }
         except Exception as e:
-            logger.info(
-                f"Ollama local LLM endpoint unavailable ({e}). Using rule-based verification engine."
-            )
+            record_tool_run("llm", False, f"Ollama unreachable: {e}")
+            raise PipelineToolError(
+                "LLM provider",
+                f"Ollama ({self.model}) at {self.base_url} is unreachable or returned an "
+                f"unusable response: {e}. Start the daemon or switch the AI Engine to "
+                "Offline Heuristics.",
+                stage="level_2_detectors",
+            ) from e
 
-        return self.fallback.verify_claim(claim_text, context, upload_metadata)
+        record_tool_run("llm", False, f"Ollama returned HTTP {resp.status_code}")
+        raise PipelineToolError(
+            "LLM provider",
+            f"Ollama ({self.model}) returned HTTP {resp.status_code}: {resp.text[:300]}",
+            stage="level_2_detectors",
+        )
 
 
 class OpenAIClient(BaseLLMClient):
@@ -205,13 +250,22 @@ class OpenAIClient(BaseLLMClient):
         self.api_key = api_key or getattr(settings, "openai_api_key", None)
         self.model = model
         self.base_url = (base_url or "https://api.openai.com/v1").rstrip("/")
-        self.fallback = RuleBasedClaimVerifier()
 
     def verify_claim(
-        self, claim_text: str, context: str, upload_metadata: Dict[str, Any]
+        self,
+        claim_text: str,
+        context: str,
+        upload_metadata: Dict[str, Any],
+        forensic_context: str = "",
     ) -> Dict[str, Any]:
         if not self.api_key:
-            return self.fallback.verify_claim(claim_text, context, upload_metadata)
+            record_tool_run("llm", False, "OpenAI API key is missing")
+            raise PipelineToolError(
+                "LLM provider",
+                "OpenAI is selected as the AI engine but no API key is configured. "
+                "Add one under Settings -> AI Engine -> OpenAI, or switch to Offline Heuristics.",
+                stage="level_2_detectors",
+            )
 
         endpoint = f"{self.base_url}/chat/completions"
         headers = {
@@ -223,13 +277,15 @@ class OpenAIClient(BaseLLMClient):
             "Assess whether the video claim is authentic, recycled, or fabricated. "
             "Respond ONLY with a valid JSON object matching keys: "
             "veracity_label (Supported/Refuted), claim_confidence (float 0.0-1.0), "
-            "reasoning_trace (string), retrieved_evidence (list of strings), "
+            "reasoning_trace (5-7 sentences citing the measured visual/audio/splice numbers), "
+            "retrieved_evidence (list of strings), "
             "matched_historical_events (list of strings)."
         )
         user_content = (
             f"Extracted Claim: {claim_text}\n"
             f"Context: {context}\n"
-            f"Upload Metadata: {json.dumps(upload_metadata)}"
+            f"Upload Metadata: {json.dumps(upload_metadata)}\n"
+            f"Measured forensic signals: {forensic_context or 'not provided'}"
         )
         payload = {
             "model": self.model,
@@ -247,6 +303,7 @@ class OpenAIClient(BaseLLMClient):
                 body = resp.json()
                 content = body["choices"][0]["message"]["content"]
                 parsed = json.loads(content)
+                record_tool_run("llm", True, f"OpenAI {self.model} verified the claim")
                 return {
                     "veracity_label": parsed.get("veracity_label", "Supported"),
                     "claim_confidence": float(parsed.get("claim_confidence", 0.5)),
@@ -256,11 +313,21 @@ class OpenAIClient(BaseLLMClient):
                     "retrieved_evidence": parsed.get("retrieved_evidence", []),
                     "matched_historical_events": parsed.get("matched_historical_events", []),
                 }
-            logger.warning(f"OpenAI API returned status {resp.status_code}: {resp.text}")
+            record_tool_run("llm", False, f"OpenAI returned HTTP {resp.status_code}")
+            raise PipelineToolError(
+                "LLM provider",
+                f"OpenAI ({self.model}) returned HTTP {resp.status_code}: {resp.text[:300]}",
+                stage="level_2_detectors",
+            )
+        except PipelineToolError:
+            raise
         except Exception as e:
-            logger.warning(f"OpenAI API call failed: {e}. Falling back to rule-based engine.")
-
-        return self.fallback.verify_claim(claim_text, context, upload_metadata)
+            record_tool_run("llm", False, f"OpenAI call failed: {e}")
+            raise PipelineToolError(
+                "LLM provider",
+                f"OpenAI ({self.model}) call failed: {e}",
+                stage="level_2_detectors",
+            ) from e
 
 
 class AnthropicClient(BaseLLMClient):
@@ -269,13 +336,22 @@ class AnthropicClient(BaseLLMClient):
     def __init__(self, api_key: str | None = None, model: str = "claude-3-5-sonnet-20241022"):
         self.api_key = api_key or getattr(settings, "anthropic_api_key", None)
         self.model = model
-        self.fallback = RuleBasedClaimVerifier()
 
     def verify_claim(
-        self, claim_text: str, context: str, upload_metadata: Dict[str, Any]
+        self,
+        claim_text: str,
+        context: str,
+        upload_metadata: Dict[str, Any],
+        forensic_context: str = "",
     ) -> Dict[str, Any]:
         if not self.api_key:
-            return self.fallback.verify_claim(claim_text, context, upload_metadata)
+            record_tool_run("llm", False, "Anthropic API key is missing")
+            raise PipelineToolError(
+                "LLM provider",
+                "Anthropic is selected as the AI engine but no API key is configured. "
+                "Add one under Settings -> AI Engine -> Anthropic, or switch to Offline Heuristics.",
+                stage="level_2_detectors",
+            )
 
         endpoint = "https://api.anthropic.com/v1/messages"
         headers = {
@@ -288,13 +364,15 @@ class AnthropicClient(BaseLLMClient):
             "Assess whether the video claim is authentic, recycled, or fabricated. "
             "Respond ONLY with a valid JSON object matching keys: "
             "veracity_label (Supported/Refuted), claim_confidence (float 0.0-1.0), "
-            "reasoning_trace (string), retrieved_evidence (list of strings), "
+            "reasoning_trace (5-7 sentences citing the measured visual/audio/splice numbers), "
+            "retrieved_evidence (list of strings), "
             "matched_historical_events (list of strings)."
         )
         user_content = (
             f"Extracted Claim: {claim_text}\n"
             f"Context: {context}\n"
-            f"Upload Metadata: {json.dumps(upload_metadata)}"
+            f"Upload Metadata: {json.dumps(upload_metadata)}\n"
+            f"Measured forensic signals: {forensic_context or 'not provided'}"
         )
         payload = {
             "model": self.model,
@@ -313,6 +391,7 @@ class AnthropicClient(BaseLLMClient):
                 ]
                 full_text = "".join(text_blocks)
                 parsed = json.loads(full_text)
+                record_tool_run("llm", True, f"Anthropic {self.model} verified the claim")
                 return {
                     "veracity_label": parsed.get("veracity_label", "Supported"),
                     "claim_confidence": float(parsed.get("claim_confidence", 0.5)),
@@ -322,11 +401,21 @@ class AnthropicClient(BaseLLMClient):
                     "retrieved_evidence": parsed.get("retrieved_evidence", []),
                     "matched_historical_events": parsed.get("matched_historical_events", []),
                 }
-            logger.warning(f"Anthropic API returned status {resp.status_code}: {resp.text}")
+            record_tool_run("llm", False, f"Anthropic returned HTTP {resp.status_code}")
+            raise PipelineToolError(
+                "LLM provider",
+                f"Anthropic ({self.model}) returned HTTP {resp.status_code}: {resp.text[:300]}",
+                stage="level_2_detectors",
+            )
+        except PipelineToolError:
+            raise
         except Exception as e:
-            logger.warning(f"Anthropic API call failed: {e}. Falling back to rule-based engine.")
-
-        return self.fallback.verify_claim(claim_text, context, upload_metadata)
+            record_tool_run("llm", False, f"Anthropic call failed: {e}")
+            raise PipelineToolError(
+                "LLM provider",
+                f"Anthropic ({self.model}) call failed: {e}",
+                stage="level_2_detectors",
+            ) from e
 
 
 def get_llm_client() -> BaseLLMClient:

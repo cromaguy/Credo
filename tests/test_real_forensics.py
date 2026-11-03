@@ -1,7 +1,10 @@
 """Unit tests for real forensic mathematical algorithms."""
 
 import numpy as np
+import pytest
 from PIL import Image
+
+from credo.errors import PipelineToolError
 
 from credo.detectors.audio_detector import analyze_spectral_cutoff_and_flux
 from credo.detectors.splice_detector import compute_frame_ssim
@@ -53,10 +56,22 @@ def test_audio_spectral_analysis(tmp_path):
 
 
 def test_stft_spectrogram(tmp_path):
+    import scipy.io.wavfile as wavfile
+
+    sample_rate = 16000
+    t = np.linspace(0, 1.0, sample_rate, endpoint=False)
+    tone = (0.4 * np.sin(2 * np.pi * 440 * t) * 32000).astype(np.int16)
     wav_path = tmp_path / "test.wav"
+    wavfile.write(str(wav_path), sample_rate, tone)
+
     spec, sr = compute_stft_spectrogram(str(wav_path))
     assert spec is not None
-    assert sr == 16000
+    assert sr == sample_rate
+
+
+def test_stft_spectrogram_rejects_missing_audio(tmp_path):
+    with pytest.raises(PipelineToolError):
+        compute_stft_spectrogram(str(tmp_path / "missing.wav"))
 
 
 def test_fft_checkerboard_vs_natural():

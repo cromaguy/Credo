@@ -199,14 +199,33 @@ def test_system_tools_endpoint():
     resp = client.get("/api/v1/system/tools")
     assert resp.status_code == 200
     data = resp.json()
-    assert "ffmpeg" in data
-    assert "ytdlp" in data
-    assert "whisper" in data
-    assert "ollama" in data
-    assert "cv_forensics" in data
-    assert "ml_fusion" in data
+
+    # Tools report executable pipeline dependencies only; AI engines live under AI Engine.
+    assert set(data) == {"ffmpeg", "ytdlp", "whisper", "cv_forensics"}
     assert "FFmpeg" in data["ffmpeg"]["name"]
-    assert isinstance(data["ffmpeg"]["capabilities"], list)
+    assert data["ffmpeg"]["status"] in ("ready", "misconfigured", "missing")
+    assert data["ytdlp"]["status"] in ("ready", "missing")
+    assert data["whisper"]["status"] in ("ready", "disabled", "missing", "misconfigured")
+    assert "last_run" in data["ffmpeg"]
+    assert "last_run" in data["ytdlp"]
+    assert "last_run" in data["whisper"]
+    assert isinstance(data["cv_forensics"]["capabilities"], list)
+
+
+def test_system_logs_endpoint():
+    import logging
+
+    logging.getLogger("credo.test.silent").warning("silent failure probe 42")
+
+    resp = client.get("/api/v1/system/logs?level=WARNING")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert any("silent failure probe 42" in entry["message"] for entry in data["entries"])
+    assert "counts" in data
+
+    assert client.delete("/api/v1/system/logs").status_code == 200
+    after = client.get("/api/v1/system/logs").json()
+    assert after["entries"] == []
 
 
 def test_ffmpeg_settings_endpoint(tmp_path, monkeypatch):

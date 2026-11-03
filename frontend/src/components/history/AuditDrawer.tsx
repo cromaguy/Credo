@@ -432,9 +432,7 @@ export const AuditDrawer: React.FC<AuditDrawerProps> = ({
             </div>
           ) : filtered.length === 0 ? (
             <div className={`${showActiveScan ? 'py-10' : 'h-full'} flex flex-col items-center justify-center text-center px-6 gap-2.5`}>
-              <div className="w-12 h-12 rounded-2xl bg-[var(--bg-pill)] flex items-center justify-center">
-                <Inbox className="w-5 h-5 text-[var(--text-muted)] stroke-[1.8]" />
-              </div>
+              <Inbox className="w-6 h-6 text-[var(--text-muted)] stroke-[1.8]" />
               <p className="text-xs font-semibold text-[var(--text-primary)]">
                 {searchQuery || dateRange !== 'all_time' || sourceFilter !== 'all'
                   ? 'No matching audits'

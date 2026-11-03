@@ -6,7 +6,9 @@ from pathlib import Path
 from typing import Any, List, Tuple
 
 from credo.config import settings
+from credo.errors import PipelineToolError
 from credo.schemas import TranscriptSegment, TranscriptWord
+from credo.utils.tool_health import record_tool_run
 
 logger = logging.getLogger(__name__)
 
@@ -211,15 +213,28 @@ def extract_transcript(
                 compute_type=settings.asr_compute_type,
             )
             segments = future.result(timeout=40.0)
-
-        if segments:
-            full_text = " ".join(s.text for s in segments)
-            return segments, full_text, "asr"
-        logger.warning(f"No speech detected by local ASR in {wav_path}.")
-    except concurrent.futures.TimeoutError:
-        logger.warning("faster-whisper ASR timed out after 40s. Falling back to metadata.")
+    except concurrent.futures.TimeoutError as e:
+        record_tool_run("whisper", False, "ASR timed out after 40s")
+        raise PipelineToolError(
+            "faster-whisper",
+            "Speech transcription timed out after 40s. Use a smaller model or turn off "
+            "local speech-to-text in Settings -> Analysis.",
+            stage="level_1_preprocessing",
+        ) from e
     except Exception as e:
-        logger.warning(f"faster-whisper ASR unavailable ({e}). Using metadata statements.")
+        record_tool_run("whisper", False, f"ASR unavailable: {e}")
+        raise PipelineToolError(
+            "faster-whisper",
+            f"Speech transcription failed: {e}. Check the transcription model in "
+            "Settings -> Analysis.",
+            stage="level_1_preprocessing",
+        ) from e
 
-    segments, full_text = synthesize_transcript(title, description, duration_s)
-    return segments, full_text, "metadata"
+    if not segments:
+        logger.warning(f"No speech detected by local ASR in {wav_path}.")
+        record_tool_run("whisper", True, "ASR ran but detected no speech")
+        return [], "", "none"
+
+    full_text = " ".join(s.text for s in segments)
+    record_tool_run("whisper", True, f"Transcribed {len(segments)} speech segments")
+    return segments, full_text, "asr"

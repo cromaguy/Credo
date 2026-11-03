@@ -202,6 +202,12 @@ class JobManager:
             logger.exception(f"Verification job {job_id} failed: {e}")
             job.status = "failed"
             job.error = str(e)
+            job.progress = {
+                **job.progress,
+                "stage": "failed",
+                "message": str(e),
+                "error": str(e),
+            }
             job.broadcast("error", {"message": str(e)})
 
     async def subscribe(self, job_id: str) -> AsyncGenerator[str, None]:

@@ -2,6 +2,8 @@
 
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from credo.detectors.llm_client import (
     AnthropicClient,
     OfflineClient,
@@ -10,6 +12,7 @@ from credo.detectors.llm_client import (
     RuleBasedClaimVerifier,
     get_llm_client,
 )
+from credo.errors import PipelineToolError
 
 
 def test_rule_based_client_misinfo_triggers():
@@ -47,15 +50,18 @@ def test_backward_compatibility_offline_alias():
     assert res["claim_confidence"] > 0.85
 
 
-def test_ollama_client_fallback_when_offline():
+def test_ollama_client_raises_when_unreachable():
+    """A configured engine that dies must fail the scan, not swap in other heuristics."""
     client = OllamaClient(base_url="http://127.0.0.1:59999", model="llama3")
-    res = client.verify_claim(
-        claim_text="Military deployment reported as tanks deployed.",
-        context="Protest Reel",
-        upload_metadata={"platform": "youtube"},
-    )
-    assert res["veracity_label"] in ["Supported", "Refuted"]
-    assert "claim_confidence" in res
+
+    with pytest.raises(PipelineToolError) as excinfo:
+        client.verify_claim(
+            claim_text="Military deployment reported as tanks deployed.",
+            context="Protest Reel",
+            upload_metadata={"platform": "youtube"},
+        )
+
+    assert excinfo.value.tool == "LLM provider"
 
 
 def test_openai_client_live_or_mocked():

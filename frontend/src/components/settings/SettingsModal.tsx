@@ -36,7 +36,7 @@ import {
   Download,
   RotateCw,
 } from 'lucide-react';
-import type { SystemToolsTelemetry } from '../../types/credo';
+import type { SystemToolsTelemetry, ToolRunStatus } from '../../types/credo';
 import {
   fetchToolsTelemetry,
   saveFFmpegConfig,
@@ -48,6 +48,7 @@ import type { LLMConfig, OllamaStatus, VerificationJob } from '../../types/credo
 import { ACCENTS, type AccentId, type ThemeMode } from '../../hooks/useTheme';
 import type { UserPreferences } from '../../hooks/usePreferences';
 import { OllamaModelManager } from './OllamaModelManager';
+import { RuntimeLogsPanel } from './RuntimeLogsPanel';
 import { CredoLogo } from '../common/CredoLogo';
 import { EngineRecoveryPanel } from '../system/EngineRecoveryPanel';
 
@@ -176,6 +177,47 @@ const ToggleSwitch: React.FC<{ checked: boolean; onChange: (value: boolean) => v
   </label>
 );
 
+/** Turns configured-state + last real run into the status a card shows. */
+const toolStatus = (
+  tool?: {
+    status?: string;
+    configured?: boolean;
+    last_run?: ToolRunStatus | null;
+  }
+): { label: string; tone: 'ok' | 'warn' | 'neutral' } => {
+  if (!tool) return { label: 'Checking…', tone: 'neutral' };
+
+  const status = tool.status ?? 'unknown';
+  const base =
+    status === 'ready'
+      ? 'Ready'
+      : status === 'disabled'
+        ? 'Disabled'
+        : status === 'misconfigured'
+          ? 'Misconfigured'
+          : status === 'missing'
+            ? 'Not installed'
+            : status === 'error'
+              ? 'Error'
+              : status;
+
+  const run = tool.last_run;
+  if (run?.last_ok === false) return { label: `${base} · last run failed`, tone: 'warn' };
+  if (run?.last_ok === true) {
+    return { label: `${base} · last run ok`, tone: status === 'ready' ? 'ok' : 'neutral' };
+  }
+  if (status === 'ready') return { label: `${base} · no runs yet`, tone: 'neutral' };
+  if (status === 'disabled') return { label: base, tone: 'neutral' };
+  return { label: base, tone: 'warn' };
+};
+
+const formatRunTime = (iso?: string | null): string => {
+  if (!iso) return 'never';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return date.toLocaleString();
+};
+
 /** Tabs other screens deep-link into. Each maps onto a leaf of the settings tree. */
 export type SettingsTab =
   | 'general'
@@ -184,7 +226,8 @@ export type SettingsTab =
   | 'productivity'
   | 'engine'
   | 'data'
-  | 'tools';
+  | 'tools'
+  | 'logs';
 
 type IconType = React.ComponentType<{ className?: string }>;
 
@@ -296,8 +339,9 @@ const NAV: NavNode[] = [
   },
   {
     id: 'tools',
-    label: 'Tools & Engines',
+    label: 'Tools',
     icon: Wrench,
+    nested: true,
     children: [
       {
         id: 'tools.ffmpeg',
@@ -306,10 +350,10 @@ const NAV: NavNode[] = [
         description: 'Configure executable paths or install portable FFmpeg for video and audio forensics.',
       },
       {
-        id: 'tools.all',
-        label: 'Toolchain Status',
-        keywords: 'yt-dlp whisper ollama scipy pillow xgboost shap tools versions registry status',
-        description: 'Health, versions, and capabilities of all forensics and ingestion tools.',
+        id: 'tools.health',
+        label: 'Runtime health',
+        keywords: 'runs failures last error status health registry telemetry',
+        description: 'Last real run, failure counts and errors recorded for every tool.',
       },
     ],
   },
@@ -364,9 +408,10 @@ const NAV: NavNode[] = [
         keywords: 'forensic engineer terminology signals',
       },
       {
-        id: 'developer.terms',
-        label: 'Terminology preview',
-        keywords: 'simple mode labels translation',
+        id: 'developer.logs',
+        label: 'Runtime logs',
+        keywords: 'log debug error traceback silent failures console buffer backend',
+        description: 'Every captured backend and browser log line, including silent failures.',
       },
     ],
   },
@@ -379,7 +424,8 @@ const LEGACY_LEAF: Record<SettingsTab, string> = {
   engine: 'engine',
   data: 'data.history',
   developer: 'developer.mode',
-  tools: 'tools.ffmpeg',
+  tools: 'tools',
+  logs: 'developer.logs',
 };
 
 const findPath = (nodes: NavNode[], id: string, trail: NavNode[] = []): NavNode[] => {
@@ -910,9 +956,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       if (!results.length) {
         return (
           <div className="h-full flex flex-col items-center justify-center text-center px-6 gap-2.5 py-16">
-            <div className="w-12 h-12 rounded-2xl bg-[var(--bg-pill)] flex items-center justify-center">
-              <Search className="w-5 h-5 text-[var(--text-muted)] stroke-[1.8]" />
-            </div>
+            <Search className="w-6 h-6 text-[var(--text-muted)] stroke-[1.8]" />
             <p className="text-xs font-semibold text-[var(--text-primary)]">
               No settings match “{query.trim()}”
             </p>
@@ -958,6 +1002,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (currentNode.children?.length) {
       if (currentNode.nested) {
         const isEngineRoot = currentNode.id === 'engine';
+        const isToolsRoot = currentNode.id === 'tools';
         const modelChildren = currentNode.children;
 
         const navRow = (child: NavNode) => (
@@ -979,6 +1024,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <ChevronRight className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
           </button>
         );
+
+        if (isToolsRoot) {
+          return (
+            <div className="space-y-6">
+              {renderLeaf('tools.root')}
+              <section className="space-y-2">{modelChildren.map(navRow)}</section>
+            </div>
+          );
+        }
 
         return (
           <div className="space-y-6">
@@ -1185,7 +1239,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="flex flex-col items-center justify-center text-center gap-3 py-8">
               <CredoLogo size="xl" />
               <span className="px-2.5 py-1 rounded-full bg-[var(--bg-pill)] text-[11px] font-mono font-semibold text-[var(--text-secondary)]">
-                v{appInfo?.version ? appInfo.version.replace(/^v/i, '') : '0.2.3 Alpha'}
+                v{appInfo?.version ? appInfo.version.replace(/^v/i, '') : '0.2.5 Alpha'}
               </span>
             </div>
 
@@ -1781,6 +1835,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         );
 
+      case 'developer.logs':
+        return <RuntimeLogsPanel />;
+
       case 'developer.mode':
         return (
           <SettingCard
@@ -1819,7 +1876,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               description={
                 isReady
                   ? `Version ${ff?.version || 'detected'} · ${sourceLabel}`
-                  : 'Not detected on system. Video frame extraction and audio resampling require FFmpeg.'
+                  : ff?.message ||
+                    'Not detected on system. Video frame extraction and audio resampling require FFmpeg.'
               }
               right={
                 <button
@@ -1834,7 +1892,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             >
               <div className="space-y-2">
                 <CardPill
-                  text={isReady ? `Ready · ${sourceLabel}` : 'Missing on system'}
+                  text={
+                    isReady
+                      ? `Ready · ${sourceLabel}`
+                      : ff?.status === 'misconfigured'
+                        ? 'Found but cannot run'
+                        : 'Missing on system'
+                  }
                   tone={isReady ? 'ok' : 'warn'}
                 />
                 {ff?.path && (
@@ -1921,76 +1985,53 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         );
       }
 
-      case 'tools.all': {
+      case 'tools.root': {
         const ff = toolsData?.ffmpeg;
         const yt = toolsData?.ytdlp;
         const wh = toolsData?.whisper;
-        const ol = toolsData?.ollama;
         const cv = toolsData?.cv_forensics;
-        const ml = toolsData?.ml_fusion;
 
         const toolsList: Array<{
           id: string;
           name: string;
           icon: IconType;
           hint?: string;
-          status: string;
-          tone: 'ok' | 'warn' | 'neutral';
+          state: { label: string; tone: 'ok' | 'warn' | 'neutral' };
           onClick: () => void;
         }> = [
           {
             id: 'ffmpeg',
             name: 'FFmpeg & FFprobe',
             icon: Film,
-            hint: ff?.version ? `v${ff.version}` : 'Media demuxing',
-            status: ff?.available ? 'Ready' : 'Not installed',
-            tone: ff?.available ? 'ok' : 'warn',
+            hint: ff?.version
+              ? `v${ff.version} · ffprobe ${ff.ffprobe_path ? 'ready' : 'missing'}`
+              : 'Frame & audio extraction',
+            state: toolStatus(ff),
             onClick: () => goToNode('tools.ffmpeg'),
           },
           {
             id: 'ytdlp',
             name: 'yt-dlp',
             icon: Cloud,
-            hint: yt?.version ? `v${yt.version}` : 'Stream broker',
-            status: yt?.available ? 'Ready' : 'Missing',
-            tone: yt?.available ? 'ok' : 'warn',
-            onClick: () => goToNode('data.history'),
+            hint: yt?.version ? `v${yt.version} · stream broker` : 'Remote URL ingestion',
+            state: toolStatus(yt),
+            onClick: () => goToNode('tools.health'),
           },
           {
             id: 'whisper',
             name: 'faster-whisper',
             icon: Activity,
             hint: `${wh?.asr_model ?? 'base'} model · ${wh?.compute_type ?? 'int8'}`,
-            status: wh?.asr_enabled ? 'Active' : 'Disabled',
-            tone: wh?.asr_enabled ? 'ok' : 'neutral',
+            state: toolStatus(wh),
             onClick: () => goToNode('analysis.speech'),
           },
           {
-            id: 'ollama',
-            name: 'Ollama',
-            icon: Cpu,
-            hint: `${ol?.model ?? 'llama3'} model`,
-            status: ol?.available ? (ol?.status === 'online' ? 'Online' : 'Offline engine') : 'Unreachable',
-            tone: ol?.available ? 'ok' : 'warn',
-            onClick: () => goToNode('engine.llm.ollama'),
-          },
-          {
             id: 'cv_forensics',
-            name: 'CV & Signal STFT',
+            name: 'CV & Signal Forensics',
             icon: Eye,
-            hint: `${cv?.frame_sample_count ?? 30} frames · Laplacian ELA`,
-            status: cv?.available ? 'Calibrated' : 'Error',
-            tone: cv?.available ? 'ok' : 'warn',
+            hint: `${cv?.frame_sample_count ?? 30} frames · ELA, FFT & SSIM`,
+            state: toolStatus(cv),
             onClick: () => goToNode('analysis.frames'),
-          },
-          {
-            id: 'ml_fusion',
-            name: 'Meta-Learner',
-            icon: ShieldCheck,
-            hint: 'XGBoost · TreeSHAP fusion',
-            status: ml?.available ? 'Active' : 'Error',
-            tone: ml?.available ? 'ok' : 'warn',
-            onClick: () => goToNode('developer.mode'),
           },
         ];
 
@@ -2005,8 +2046,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     icon={<Icon className="w-5 h-5 stroke-[2]" />}
                     title={tool.name}
                     hint={tool.hint}
-                    status={tool.status}
-                    tone={tool.tone}
+                    status={tool.state.label}
+                    tone={tool.state.tone}
                     onClick={tool.onClick}
                   />
                 );
@@ -2028,25 +2069,87 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </button>
               }
             />
+
+            <p className="text-[11px] text-[var(--text-muted)] leading-relaxed px-1">
+              AI engines (Ollama, OpenAI, Anthropic and the fusion meta-learner) are configured
+              under AI Engine, not here.
+            </p>
           </div>
         );
       }
 
-      case 'developer.terms':
+      case 'tools.health': {
+        const ff = toolsData?.ffmpeg;
+        const yt = toolsData?.ytdlp;
+        const wh = toolsData?.whisper;
+        const cv = toolsData?.cv_forensics;
+
+        const healthRows: Array<{ id: string; label: string; run?: ToolRunStatus }> = [
+          { id: 'ffmpeg', label: 'FFmpeg', run: ff?.last_run },
+          { id: 'ffprobe', label: 'FFprobe', run: ff?.ffprobe_last_run },
+          { id: 'ytdlp', label: 'yt-dlp', run: yt?.last_run },
+          { id: 'whisper', label: 'faster-whisper', run: wh?.last_run },
+          { id: 'cv_forensics', label: 'CV & signal libraries', run: cv?.last_run },
+        ];
+
         return (
-          <div className="space-y-3">
-            <SettingCard
-              icon={<Eye className="w-4 h-4 text-[var(--accent-lime)] stroke-[2.2]" />}
-              title="Visual Realism"
-              description="Simple mode wording — natural footage, no face-swapping detected."
-            />
-            <SettingCard
-              icon={<Code2 className="w-4 h-4 text-[var(--accent-orange)] stroke-[2.2]" />}
-              title="FFT & Laplacian ELA"
-              description="Developer mode wording — 2D radial power spectrum anomaly and compression gradient."
-            />
-          </div>
+          <SettingCard
+            icon={<Wrench className="w-4 h-4 text-[var(--accent-lime)] stroke-[2.2]" />}
+            title="Runtime health"
+            description="Recorded from real scans. A tool that imported successfully but failed its last run is shown as failing."
+            right={
+              <button
+                onClick={() => void loadTools()}
+                disabled={toolsLoading}
+                aria-label="Refresh tools status"
+                className="w-7 h-7 rounded-full flex items-center justify-center bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${toolsLoading ? 'animate-spin' : ''}`} />
+              </button>
+            }
+          >
+            <div className="space-y-1.5">
+              {healthRows.map((row) => {
+                const failed = row.run?.status === 'failing';
+                const worked = row.run?.status === 'working';
+                return (
+                  <div
+                    key={row.id}
+                    className="flex items-start gap-2.5 py-2 border-b border-[var(--border-subtle)] last:border-b-0"
+                  >
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold shrink-0 ${
+                        failed
+                          ? 'bg-[var(--accent-orange-bg)] text-[var(--accent-orange)]'
+                          : worked
+                            ? 'bg-[var(--accent-lime-bg)] text-[var(--accent-lime)]'
+                            : 'bg-[var(--bg-pill)] text-[var(--text-muted)]'
+                      }`}
+                    >
+                      {failed ? 'failed' : worked ? 'ok' : 'no runs'}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <span className="block text-xs font-semibold text-[var(--text-primary)]">
+                        {row.label}
+                      </span>
+                      <span className="block text-[10px] font-mono text-[var(--text-muted)] break-words">
+                        {row.run?.runs
+                          ? `${row.run.runs} run(s) · ${row.run.failures} failure(s) · last ${formatRunTime(row.run.last_run_at)}`
+                          : 'No scan has used this tool yet.'}
+                      </span>
+                      {row.run?.last_error && (
+                        <span className="block text-[10px] font-mono text-[var(--accent-danger)] break-words">
+                          {row.run.last_error}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </SettingCard>
         );
+      }
 
       default:
         return null;

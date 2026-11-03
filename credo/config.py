@@ -44,6 +44,12 @@ class Settings(BaseSettings):
     fact_check_api_key: str | None = None
     youtube_api_key: str | None = None
 
+    # Optional learned frame classifier. When torch/transformers are missing the
+    # visual detector falls back to frequency heuristics and reports that mode
+    # explicitly instead of presenting a heuristic number as a model verdict.
+    hf_visual_enabled: bool = True
+    hf_visual_model: str = "umm-maybe/AI-image-detector"
+
     device: str = "cpu"
     num_workers: int = 4
     max_video_duration_seconds: int = 300

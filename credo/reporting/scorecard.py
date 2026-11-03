@@ -37,14 +37,41 @@ class ReportGenerator:
                 )
             )
 
-        if results.visual.visual_fake_score > 0.50:
+        inspections = results.visual.frame_inspections
+        flagged = [f for f in inspections if f.fake_probability >= 0.5]
+        if not flagged and inspections:
+            flagged = [
+                inspections[i]
+                for i in results.visual.suspicious_frame_indices
+                if 0 <= i < len(inspections)
+            ]
+
+        if results.visual.visual_fake_score > 0.50 or flagged:
+            top_frames = sorted(
+                flagged or inspections, key=lambda f: f.fake_probability, reverse=True
+            )[:3]
+            frame_note = "; ".join(
+                f"frame {f.index}"
+                + (f" @ {f.timestamp_s:.1f}s" if f.timestamp_s is not None else "")
+                + f" = {f.fake_probability * 100:.0f}%"
+                for f in top_frames
+            )
             evidence.append(
                 EvidenceItem(
                     modality="visual",
                     confidence=round(results.visual.visual_fake_score, 2),
+                    timestamp_start_s=top_frames[0].timestamp_s if top_frames else None,
                     description=(
-                        f"Pixel-level synthesis detected ({results.visual.forgery_type}). "
-                        f"Estimated compression rate: {results.visual.compression_rate:.2f}."
+                        f"Pixel-level synthesis evidence ({results.visual.forgery_type}, "
+                        f"{results.visual.mode}). "
+                        + (
+                            f"Strongest frames: {frame_note}."
+                            if frame_note
+                            else (
+                                "Estimated compression rate: "
+                                f"{results.visual.compression_rate:.2f}."
+                            )
+                        )
                     ),
                 )
             )
@@ -159,6 +186,8 @@ class ReportGenerator:
             if splice_breakdown.get("sync_measurable") is False
             else f"{splice_breakdown['sync_offset_ms']} ms"
         )
+        frame_section = self._render_frame_section(card)
+        audio_section = self._render_audio_section(card)
 
         return f"""# Credo Forensic Audit Report: {card.video_id}
 
@@ -206,4 +235,69 @@ Positive attributions push towards manipulated/fake; negative values corroborate
 - **Temporal & Spatial Splice Detector**:
   - Cuts Flagged: `{card.detector_breakdown["splice_detector"]["ssim_drop_flag"]}`
   - A/V Sync Lag: `{sync_lag_line}`
-"""
+
+{frame_section}
+{audio_section}"""
+
+    @staticmethod
+    def _render_frame_section(card: TrustScoreCard) -> str:
+        """Renders every inspected frame with the signals behind its decision."""
+        visual = card.detector_breakdown.get("visual_detector", {})
+        inspections = visual.get("frame_inspections") or []
+        if not inspections:
+            return ""
+
+        header = [
+            "## 5. Per-frame Visual Inspection",
+            "",
+            f"Mode: `{visual.get('mode', 'heuristic')}`"
+            + (f" · model `{visual.get('model_id')}`" if visual.get("model_id") else "")
+            + (
+                f" · learned model unavailable ({visual.get('model_error')})"
+                if visual.get("model_error")
+                else ""
+            ),
+            "",
+            "| # | Time (s) | Model AI % | Heuristic | FFT | ELA | HF ratio | Verdict |",
+            "|---|---|---|---|---|---|---|---|",
+        ]
+        for f in inspections:
+            model_pct = (
+                "—"
+                if f.get("model_fake_probability") is None
+                else f"{f['model_fake_probability'] * 100:.1f}"
+            )
+            timestamp = "—" if f.get("timestamp_s") is None else f"{f['timestamp_s']:.1f}"
+            header.append(
+                f"| {f['index']} | {timestamp} | {model_pct} | {f['heuristic_score']:.2f} | "
+                f"{f['fft_anomaly']:.2f} | {f['ela_score']:.2f} | "
+                f"{f['high_frequency_ratio']:.3f} | {f['verdict']} |"
+            )
+
+        top = sorted(inspections, key=lambda f: f["fake_probability"], reverse=True)[:3]
+        header.extend(["", "**Strongest frames**"])
+        for f in top:
+            header.append(f"- Frame {f['index']}: {'; '.join(f.get('reasons') or [])}")
+        return "\n".join(header) + "\n"
+
+    @staticmethod
+    def _render_audio_section(card: TrustScoreCard) -> str:
+        """Renders the audio measurements behind the vocoder decision."""
+        audio = card.detector_breakdown.get("audio_detector", {})
+        metrics = audio.get("metrics") or {}
+        if not metrics:
+            return ""
+        reasons = audio.get("reasons") or []
+        lines = [
+            "## 6. Audio Measurement Detail",
+            "",
+            f"- High-band energy ratio: `{metrics.get('upper_ratio', 0.0):.5f}`",
+            f"- 6-7.8 kHz decay ratio: `{metrics.get('decay_ratio', 0.0):.4f}`",
+            f"- Spectral flux variance: `{metrics.get('flux_variance', 0.0):.3f}`",
+            f"- RMS / silence ratio: `{metrics.get('rms', 0.0):.4f}` / `{metrics.get('silence_ratio', 0.0) * 100:.0f}%`",
+            f"- Cutoff / flux scores: `{metrics.get('cutoff_score', 0.0):.2f}` / `{metrics.get('flux_score', 0.0):.2f}`",
+        ]
+        if reasons:
+            lines.extend(["", "**Detection notes**"])
+            lines.extend(f"- {note}" for note in reasons)
+        return "\n".join(lines) + "\n"

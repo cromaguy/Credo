@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, AlertTriangle } from 'lucide-react';
 import { DockNav, type NavItem } from './components/layout/DockNav';
 import { CredoLogo } from './components/common/CredoLogo';
 import { TopBar, type ActiveTab } from './components/layout/TopBar';
@@ -27,12 +27,16 @@ import { useTheme } from './hooks/useTheme';
 import { usePreferences } from './hooks/usePreferences';
 import { useLLMSettings } from './hooks/useLLMSettings';
 import { DEFAULT_OLLAMA_URL, isEngineBroken } from './utils/ollama';
+import { installConsoleCapture } from './utils/consoleBuffer';
 import type { JobProgress, ReportSummary, TrustScoreCard } from './types/credo';
 
 /** Marks that first-run engine setup has been shown at least once. */
 const ONBOARDING_SEEN_KEY = 'credo_onboarding_complete_v1';
 
 const TAB_ORDER: ActiveTab[] = ['verify', 'monitoring', 'support'];
+
+// Captures browser warnings/uncaught errors so the developer log viewer can show them.
+installConsoleCapture();
 
 export function App() {
   const { theme, setTheme, accent, setAccent } = useTheme();
@@ -292,19 +296,18 @@ export function App() {
     return () => clearInterval(interval);
   }, [checkHealth, apiOnline]);
 
+  // Clear only notices about the API being unreachable once health recovers. Pipeline
+  // tool failures (FFmpeg, yt-dlp, Ollama) must stay visible so the user can act on them.
   useEffect(() => {
     if (!errorMsg) return;
     if (apiOnline === true) {
       const lower = errorMsg.toLowerCase();
       if (
-        lower.includes('offline') ||
-        lower.includes('connect') ||
-        lower.includes('reach') ||
-        lower.includes('network') ||
+        lower.includes('backend') ||
+        lower.includes('api service') ||
         lower.includes('failed to initiate') ||
         lower.includes('failed to submit') ||
-        lower.includes('failed to fetch') ||
-        lower.includes('backend')
+        lower.includes('failed to fetch')
       ) {
         setErrorMsg(null);
       }
@@ -999,6 +1002,16 @@ export function App() {
           <p>Credo Forensics Platform | Multimodal Media Credibility Verification</p>
           <div className="flex items-center gap-4 font-mono text-[11px]">
             <span>Hotkeys: Ctrl+K, D, H, R</span>
+            {preferences.developerMode && (
+              <button
+                onClick={() => openSettings('logs')}
+                title="Open the runtime error log in Settings"
+                className="flex items-center gap-1.5 font-semibold text-[var(--accent-orange)] hover:underline cursor-pointer"
+              >
+                <AlertTriangle className="w-3.5 h-3.5" />
+                <span>Error log</span>
+              </button>
+            )}
             <span className="text-[var(--accent-lime)] font-semibold">Engine Active</span>
           </div>
         </footer>

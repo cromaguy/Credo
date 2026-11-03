@@ -18,6 +18,7 @@ export const VisualRealismCard: React.FC<VisualRealismCardProps> = ({
   const anomalyRate = Math.max(0, Math.min(100, Math.round(visualScore * 100 * 10) / 10));
   const forgeryType = visualDetector?.forgery_type || (hasData ? 'Natural Capture' : 'None');
   const isAnomalous = visualScore > 0.45;
+  const modelActive = (visualDetector?.mode ?? 'heuristic') === 'hybrid_model';
 
   const limeY1 = Math.max(20, Math.min(80, 80 - (naturalRate * 0.5)));
   const limeY2 = Math.max(15, Math.min(85, limeY1 - 25));
@@ -117,7 +118,11 @@ export const VisualRealismCard: React.FC<VisualRealismCardProps> = ({
 
         <div className="absolute top-2 right-2 flex items-center gap-1.5 text-[11px] font-mono text-[var(--text-muted)]">
           <Activity className={`w-3 h-3 ${hasData ? 'text-[var(--accent-lime)]' : 'text-[var(--text-muted)]'}`} />
-          <span>{hasData ? `Radial FFT: ${forgeryType}` : 'Standby'}</span>
+          <span>
+            {hasData
+              ? `Radial FFT: ${forgeryType} · ${modelActive ? 'HF model' : 'heuristic only'}`
+              : 'Standby'}
+          </span>
         </div>
       </div>
     </div>

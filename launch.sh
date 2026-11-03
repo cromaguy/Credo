@@ -35,7 +35,7 @@ ________/\\\\\\\\\____/\\\\\\\\\______/\\\\\\\\\\\\\\\__/\\\\\\\\\\\\__________/
        ____\////\\\\\\\\\_\/\\\______\//\\\_\/\\\\\\\\\\\\\\\_\/\\\\\\\\\\\\/______\///\\\\\/_____ 
         _______\/////////__\///________\///__\///////////////__\////////////__________\/////_______ 
 
-                                    Credo Platform v0.2.3 Alpha
+                                    Credo Platform v0.2.5 Alpha
 EOF
 
 echo -e "  ${GRAY}================================================================================================${NC}"
@@ -169,15 +169,23 @@ fi
 # shellcheck disable=SC1091
 . .venv/bin/activate
 
-if [ ! -f .venv/.credo-installed ] || [ requirements.txt -nt .venv/.credo-installed ]; then
+if [ ! -f .venv/.credo-deps-v3 ] || [ requirements.txt -nt .venv/.credo-deps-v3 ]; then
   echo -e "      ${GREEN}[+]${NC} Installing dependencies into .venv [one-time setup]..."
+  echo -e "          Includes PyTorch + Transformers for the AI-frame classifier [large download]."
   python -m pip install --upgrade pip >/dev/null 2>&1 || true
   python -m pip install -r requirements.txt
   python -m pip install -e . >/dev/null 2>&1 || true
-  date > .venv/.credo-installed
+  date > .venv/.credo-deps-v3
   echo -e "      ${GREEN}[+]${NC} Python packages: installed and verified"
 else
   echo -e "      ${GREEN}[+]${NC} Dependencies:    Python packages verified"
+fi
+
+VISION_STATUS="$(python -c 'import importlib.util as u; print("installed" if u.find_spec("torch") and u.find_spec("transformers") else "missing")' 2>/dev/null || echo missing)"
+if [ "$VISION_STATUS" = "installed" ]; then
+  echo -e "      ${GREEN}[+]${NC} Vision model:    AI-frame classifier ready [torch + transformers]"
+else
+  echo -e "      ${YELLOW}[-]${NC} Vision model:    heuristics only [torch/transformers missing]"
 fi
 
 if [ ! -f .env ] && [ -f .env.example ]; then

@@ -134,7 +134,7 @@ export const restartOllama = async (baseUrl?: string): Promise<SupervisorResult>
   }
 };
 
-import type { FFmpegToolTelemetry, SystemToolsTelemetry } from '../types/credo';
+import type { FFmpegToolTelemetry, RuntimeLogsResponse, SystemToolsTelemetry } from '../types/credo';
 
 export const fetchToolsTelemetry = async (): Promise<SystemToolsTelemetry> => {
   const resp = await fetch(`/api/v1/system/tools?_t=${Date.now()}`, { cache: 'no-store' });
@@ -142,6 +142,35 @@ export const fetchToolsTelemetry = async (): Promise<SystemToolsTelemetry> => {
     throw new Error(`Failed to fetch system tools (HTTP ${resp.status})`);
   }
   return (await resp.json()) as SystemToolsTelemetry;
+};
+
+export const fetchRuntimeLogs = async (options?: {
+  level?: string;
+  search?: string;
+  sinceId?: number;
+  limit?: number;
+}): Promise<RuntimeLogsResponse> => {
+  const params = new URLSearchParams();
+  params.set('level', options?.level ?? 'DEBUG');
+  params.set('limit', String(options?.limit ?? 1500));
+  if (options?.search) params.set('q', options.search);
+  if (options?.sinceId) params.set('since_id', String(options.sinceId));
+
+  const resp = await fetch(`/api/v1/system/logs?${params.toString()}`, {
+    cache: 'no-store',
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!resp.ok) throw new Error(`Log endpoint returned HTTP ${resp.status}`);
+  return (await resp.json()) as RuntimeLogsResponse;
+};
+
+export const clearRuntimeLogs = async (): Promise<boolean> => {
+  try {
+    const resp = await fetch('/api/v1/system/logs', { method: 'DELETE' });
+    return resp.ok;
+  } catch {
+    return false;
+  }
 };
 
 export const saveFFmpegConfig = async (

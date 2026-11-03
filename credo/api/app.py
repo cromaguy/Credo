@@ -56,6 +56,10 @@ from credo.utils.ffmpeg import (
 from credo.detectors.llm_client import create_llm_client
 from credo.orchestrator import CredoPipeline
 from credo.schemas import TrustScoreCard
+from credo.utils.log_buffer import clear_logs, get_logs, install_log_buffer
+from credo.utils.tool_health import get_tool_health
+
+install_log_buffer()
 
 logger = logging.getLogger(__name__)
 
@@ -377,9 +381,10 @@ def get_system_status(response: Response):
         _LAKE_CACHE["folders"] = lake_folders_count
         _LAKE_CACHE["last_check"] = now
 
-    import shutil
-    from credo.utils.ffmpeg import find_ffmpeg
-    has_ffmpeg = find_ffmpeg() is not None
+    from credo.utils.ffmpeg import find_ffmpeg, get_ffmpeg_version
+
+    ffmpeg_bin = find_ffmpeg()
+    has_ffmpeg = bool(ffmpeg_bin and get_ffmpeg_version(ffmpeg_bin))
 
     return {
         "status": "online",
@@ -636,43 +641,87 @@ def update_media_settings(req: MediaSettingsRequest):
 
 
 def get_all_tools_telemetry() -> dict[str, Any]:
-    """Assembles real-time status, versions, configurations, and paths of all platform tools."""
-    ffmpeg_info = get_ffmpeg_telemetry()
+    """Real, run-backed status of the tools the pipeline executes.
 
-    # yt-dlp
+    Engines (Ollama, the meta-learner) are configured under AI Engine and are
+    deliberately not reported here. Every tool also carries the outcome of its
+    last real run, so "ready" means the tool has worked, not just imported.
+    """
+    ffmpeg_info = get_ffmpeg_telemetry()
+    ffmpeg_version = ffmpeg_info.get("version")
+    if ffmpeg_version:
+        ffmpeg_status = "ready"
+    elif ffmpeg_info.get("path"):
+        ffmpeg_status = "misconfigured"
+    else:
+        ffmpeg_status = "missing"
+
+    ffmpeg_info.update(
+        {
+            "configured": bool(ffmpeg_info.get("path")),
+            "status": ffmpeg_status,
+            "message": (
+                f"FFmpeg {ffmpeg_version} is executable."
+                if ffmpeg_version
+                else (
+                    "FFmpeg was found but cannot run. Check the configured binary."
+                    if ffmpeg_info.get("path")
+                    else "FFmpeg was not found on this system."
+                )
+            ),
+            "last_run": get_tool_health("ffmpeg"),
+            "ffprobe_last_run": get_tool_health("ffprobe"),
+        }
+    )
+    if ffmpeg_version and not ffmpeg_info.get("ffprobe_path"):
+        ffmpeg_info["status"] = "misconfigured"
+        ffmpeg_info["message"] = (
+            "FFmpeg runs, but ffprobe is missing next to it; media metadata cannot be read."
+        )
+
+    # yt-dlp is a Python package. Importing it does not prove a download works, so
+    # the reported state also includes the last real run recorded by the broker.
     try:
         import yt_dlp.version
+
         ytdlp_ver = yt_dlp.version.__version__
-        ytdlp_status = "ready"
-    except Exception:
+        ytdlp_available = True
+    except Exception as e:
         ytdlp_ver = None
-        ytdlp_status = "missing"
+        ytdlp_available = False
+        logger.debug(f"yt-dlp import check failed: {e}")
 
     # faster-whisper
     try:
         import faster_whisper
+
         whisper_ver = getattr(faster_whisper, "__version__", "installed")
-        whisper_status = "ready" if settings.asr_enabled else "disabled"
+        whisper_installed = True
     except Exception:
         whisper_ver = None
-        whisper_status = "missing"
+        whisper_installed = False
 
-    # Ollama / LLM provider
-    ollama_online = False
-    ollama_ver = None
-    try:
-        resp = requests.get(f"{settings.ollama_base_url.rstrip('/')}/api/version", timeout=1.5)
-        if resp.ok:
-            ollama_online = True
-            ollama_ver = resp.json().get("version")
-    except Exception:
-        pass
+    model_valid = settings.asr_model in ASR_MODELS
+    whisper_configured = whisper_installed and bool(settings.asr_enabled) and model_valid
+    if not whisper_installed:
+        whisper_status = "missing"
+        whisper_message = "faster-whisper is not installed."
+    elif not settings.asr_enabled:
+        whisper_status = "disabled"
+        whisper_message = "Local speech-to-text is turned off in Settings -> Analysis."
+    elif not model_valid:
+        whisper_status = "misconfigured"
+        whisper_message = f"ASR model '{settings.asr_model}' is not supported."
+    else:
+        whisper_status = "ready"
+        whisper_message = f"faster-whisper ready with the {settings.asr_model} model."
 
     # Signal & CV Forensics (SciPy, Pillow, NumPy)
     try:
         import scipy
         import PIL
         import numpy
+
         cv_status = "ready"
         cv_details = {
             "scipy_version": getattr(scipy, "__version__", "unknown"),
@@ -680,38 +729,73 @@ def get_all_tools_telemetry() -> dict[str, Any]:
             "numpy_version": getattr(numpy, "__version__", "unknown"),
             "frame_sample_count": settings.frame_sample_count,
         }
+
+        # Report the optional learned vision stack honestly: torch/transformers
+        # installed, model cached locally, or heuristics-only.
+        vision_installed = False
+        torch_version = None
+        transformers_version = None
+        try:
+            import torch as _torch
+            import transformers as _transformers
+
+            torch_version = getattr(_torch, "__version__", "unknown")
+            transformers_version = getattr(_transformers, "__version__", "unknown")
+            vision_installed = True
+        except Exception:
+            pass
+
+        model_id = settings.hf_visual_model
+        model_cached = False
+        try:
+            hub = Path.home() / ".cache" / "huggingface" / "hub"
+            prefix = "models--" + model_id.replace("/", "--")
+            model_cached = hub.is_dir() and any(p.name.startswith(prefix) for p in hub.iterdir())
+        except Exception:
+            model_cached = False
+
+        if not settings.hf_visual_enabled:
+            vision_message = "Learned frame classifier is disabled; visual scoring uses frequency heuristics only."
+        elif not vision_installed:
+            vision_message = (
+                "torch/transformers are not installed; visual scoring uses frequency heuristics only."
+            )
+        elif not model_cached:
+            vision_message = f"{model_id} will download on the next scan (~330 MB)."
+        else:
+            vision_message = f"{model_id} is cached and ready for per-frame scoring."
+
+        cv_details["vision_model"] = {
+            "enabled": bool(settings.hf_visual_enabled),
+            "installed": vision_installed,
+            "model_id": model_id,
+            "model_cached": model_cached,
+            "torch_version": torch_version,
+            "transformers_version": transformers_version,
+            "mode": "hybrid_model" if vision_installed and model_cached else "heuristic",
+            "message": vision_message,
+        }
     except Exception as e:
         cv_status = "error"
         cv_details = {"error": str(e)}
-
-    # Machine Learning Bayesian Meta-Learner (XGBoost, Scikit-Learn, SHAP)
-    try:
-        import xgboost
-        import shap
-        import sklearn
-        weights_file = Path(settings.weights_dir) / "meta_learner.joblib"
-        ml_status = "ready" if weights_file.exists() else "calibrated_heuristics"
-        ml_details = {
-            "xgboost_version": getattr(xgboost, "__version__", "unknown"),
-            "shap_version": getattr(shap, "__version__", "unknown"),
-            "sklearn_version": getattr(sklearn, "__version__", "unknown"),
-            "weights_exist": weights_file.exists(),
-            "weights_path": str(weights_file),
-        }
-    except Exception as e:
-        ml_status = "error"
-        ml_details = {"error": str(e)}
 
     return {
         "ffmpeg": ffmpeg_info,
         "ytdlp": {
             "name": "yt-dlp Stream Broker",
-            "available": ytdlp_status == "ready",
-            "status": ytdlp_status,
+            "available": ytdlp_available,
+            "configured": ytdlp_available,
+            "status": "ready" if ytdlp_available else "missing",
             "version": ytdlp_ver,
+            "message": (
+                f"yt-dlp {ytdlp_ver} is importable."
+                if ytdlp_available
+                else "yt-dlp is not installed; remote URLs cannot be ingested."
+            ),
             "max_duration_seconds": settings.max_video_duration_seconds,
             "max_download_size_mb": settings.max_download_size_mb,
             "has_youtube_api_key": bool(settings.youtube_api_key),
+            "last_run": get_tool_health("ytdlp"),
             "capabilities": [
                 "Universal Media Ingestion (YouTube, X/Twitter, TikTok, Instagram, Reddit, Vimeo)",
                 "Adaptive Stream Resolution Selection",
@@ -720,54 +804,36 @@ def get_all_tools_telemetry() -> dict[str, Any]:
         },
         "whisper": {
             "name": "faster-whisper Acoustic Transcriber",
-            "available": whisper_status != "missing",
+            "available": whisper_installed,
+            "configured": whisper_configured,
             "status": whisper_status,
             "version": whisper_ver,
+            "message": whisper_message,
             "asr_enabled": settings.asr_enabled,
             "asr_model": settings.asr_model,
             "compute_type": settings.asr_compute_type,
             "device": settings.device,
             "available_models": ASR_MODELS,
+            "last_run": get_tool_health("whisper"),
             "capabilities": [
                 "Timestamped Speech Recognition",
                 "Spoken Fact and Claim Mining",
                 "Multi-lingual Voice Transcription",
             ],
         },
-        "ollama": {
-            "name": "Ollama / LLM Reasoning Engine",
-            "available": ollama_online or settings.llm_provider != "ollama",
-            "status": "online" if ollama_online else ("offline_rule_engine" if settings.llm_provider == "offline" else "unreachable"),
-            "version": ollama_ver,
-            "provider": settings.llm_provider,
-            "model": settings.ollama_model,
-            "base_url": settings.ollama_base_url,
-            "capabilities": [
-                "Natural Language Claim Verification",
-                "Bayesian Prior Scoring",
-                "Human-Readable Forensic Synthesis",
-            ],
-        },
         "cv_forensics": {
             "name": "Signal & Visual Forensics (ELA & SSIM)",
             "available": cv_status == "ready",
+            "configured": cv_status == "ready",
             "status": cv_status,
+            "last_run": get_tool_health("cv_forensics"),
             **cv_details,
             "capabilities": [
+                "Hugging Face Swin AI-frame Classifier (per-frame)",
                 "Error Level Analysis (JPEG Compression Discrepancies)",
+                "FFT Periodic-Peak and Oversmoothing Detection",
                 "Structural Similarity (SSIM) Frame Splicing Detection",
                 "16kHz Mel-Frequency STFT Spectral Inversion",
-            ],
-        },
-        "ml_fusion": {
-            "name": "Bayesian Meta-Learner (XGBoost + TreeSHAP)",
-            "available": ml_status in ("ready", "calibrated_heuristics"),
-            "status": ml_status,
-            **ml_details,
-            "capabilities": [
-                "Multimodal Level 3 Decision Fusion",
-                "Explainable TreeSHAP Waterfall Attributions",
-                "Posterior Credibility Calculation",
             ],
         },
     }
@@ -781,6 +847,24 @@ class FFmpegConfigRequest(BaseModel):
 def get_system_tools():
     """Returns real-time status, versions, configurations, and paths of all platform tools."""
     return get_all_tools_telemetry()
+
+
+@app.get("/api/v1/system/logs")
+def get_system_logs(
+    level: str = Query(default="DEBUG", description="Minimum log level"),
+    q: str = Query(default="", description="Case-insensitive text filter"),
+    since_id: int = Query(default=0, ge=0, description="Only records newer than this id"),
+    limit: int = Query(default=500, ge=1, le=1500),
+):
+    """Returns captured runtime log records for the developer log viewer."""
+    return get_logs(level=level, search=q, since_id=since_id, limit=limit)
+
+
+@app.delete("/api/v1/system/logs")
+def clear_system_logs():
+    """Empties the in-memory runtime log buffer."""
+    clear_logs()
+    return {"status": "ok", "message": "Runtime log buffer cleared."}
 
 
 @app.post("/api/v1/settings/tools/ffmpeg")

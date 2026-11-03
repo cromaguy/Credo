@@ -14,7 +14,7 @@ echo       __\///\\\__________\/\\\_____\//\\\__\/\\\_____________\/\\\_______/\
 echo        ____\////\\\\\\\\\_\/\\\______\//\\\_\/\\\\\\\\\\\\\\\_\/\\\\\\\\\\\\/______\///\\\\\/_____ 
 echo         _______\/////////__\///________\///__\///////////////__\////////////__________\/////_______ 
 echo.
-echo                                    Credo Platform v0.2.3 Alpha
+echo                                    Credo Platform v0.2.5 Alpha
 echo   ================================================================================================
 echo.
 
@@ -129,18 +129,26 @@ if not exist ".venv" (
 )
 call ".venv\Scripts\activate.bat"
 
-if not exist ".venv\.credo-installed" (
+if not exist ".venv\.credo-deps-v3" (
   echo       [+] Installing dependencies into .venv [one-time setup]...
+  echo           Includes PyTorch + Transformers for the AI-frame classifier [large download].
   python -m pip install --upgrade pip >nul 2>nul || exit /b 1
   python -m pip install -r requirements.txt || (
     echo       [-] ERROR: Python dependency installation failed.
     exit /b 1
   )
   python -m pip install -e . >nul 2>nul || exit /b 1
-  echo installed> ".venv\.credo-installed"
+  echo installed> ".venv\.credo-deps-v3"
   echo       [+] Python packages: installed and verified
 ) else (
   echo       [+] Dependencies:    Python packages verified
+)
+
+".venv\Scripts\python.exe" -c "import importlib.util as u, sys; sys.exit(0 if u.find_spec('torch') and u.find_spec('transformers') else 1)" >nul 2>nul
+if errorlevel 1 (
+  echo       [-] Vision model:    heuristics only [torch/transformers missing]
+) else (
+  echo       [+] Vision model:    AI-frame classifier ready [torch + transformers]
 )
 
 if not exist ".env" (
