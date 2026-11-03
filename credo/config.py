@@ -11,7 +11,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
 
-ASR_MODELS = ["tiny", "base", "small", "medium"]
+ASR_MODELS = ["tiny", "base", "small", "medium", "turbo", "large-v3-turbo"]
+ASR_PROVIDERS = ["faster-whisper", "openai", "subtitles"]
+ASR_TASKS = ["transcribe", "translate"]
 FRAME_SAMPLE_MIN = 6
 FRAME_SAMPLE_MAX = 120
 LLM_PROVIDERS = ["ollama", "offline", "openai", "anthropic", "custom_openai"]
@@ -29,7 +31,13 @@ class Settings(BaseSettings):
     reports_dir: str = "./reports"
 
     asr_enabled: bool = True
-    asr_model: str = "base"
+    asr_provider: str = "faster-whisper"
+    asr_model: str = "turbo"
+    asr_language: str = "auto"
+    asr_task: str = "transcribe"
+    asr_auto_fallback: bool = True
+    asr_fallback_provider: str = "subtitles"
+    openai_whisper_model: str = "whisper-1"
     asr_compute_type: str = "int8"
     frame_sample_count: int = 30
 
@@ -243,3 +251,87 @@ def save_tools_settings(ffmpeg_path: str | None = None) -> Path:
 apply_persisted_media_settings()
 apply_persisted_llm_settings()
 apply_persisted_tools_settings()
+
+
+def transcription_settings_path() -> Path:
+    """Location of the transcription settings written by the UI."""
+    return Path(settings.credo_data_dir) / "settings" / "transcription.json"
+
+
+def load_persisted_transcription_settings() -> dict[str, Any]:
+    """Reads persisted transcription settings, ignoring missing or corrupt files."""
+    path = transcription_settings_path()
+    if not path.exists():
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError) as e:
+        logger.warning(f"Ignoring unreadable transcription settings at {path}: {e}")
+        return {}
+
+
+def apply_persisted_transcription_settings() -> dict[str, Any]:
+    """Overrides transcription defaults with saved settings from the UI."""
+    data = load_persisted_transcription_settings()
+    if isinstance(data.get("enabled"), bool):
+        settings.asr_enabled = data["enabled"]
+    if data.get("provider") in ASR_PROVIDERS:
+        settings.asr_provider = data["provider"]
+    if data.get("model") in ASR_MODELS:
+        settings.asr_model = data["model"]
+    if isinstance(data.get("language"), str) and data["language"].strip():
+        settings.asr_language = data["language"].strip().lower()
+    if data.get("task") in ASR_TASKS:
+        settings.asr_task = data["task"]
+    if isinstance(data.get("auto_fallback"), bool):
+        settings.asr_auto_fallback = data["auto_fallback"]
+    if isinstance(data.get("fallback_provider"), str):
+        settings.asr_fallback_provider = data["fallback_provider"].strip().lower()
+    return data
+
+
+def save_transcription_settings(
+    enabled: bool,
+    provider: str,
+    model: str,
+    language: str,
+    task: str = "transcribe",
+    auto_fallback: bool = True,
+    fallback_provider: str = "subtitles",
+) -> Path:
+    """Persists transcription settings and updates in-memory configuration."""
+    if model not in ASR_MODELS:
+        raise ValueError(f"Unsupported ASR model '{model}'.")
+    if provider not in ASR_PROVIDERS:
+        raise ValueError(f"Unsupported ASR provider '{provider}'.")
+    if task not in ASR_TASKS:
+        raise ValueError(f"Unsupported ASR task '{task}'.")
+
+    payload = {
+        "enabled": bool(enabled),
+        "provider": provider,
+        "model": model,
+        "language": (language or "auto").strip().lower(),
+        "task": task,
+        "auto_fallback": bool(auto_fallback),
+        "fallback_provider": fallback_provider,
+    }
+    path = transcription_settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_suffix(".json.tmp")
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2)
+    os.replace(tmp_path, path)
+
+    settings.asr_enabled = payload["enabled"]
+    settings.asr_provider = payload["provider"]
+    settings.asr_model = payload["model"]
+    settings.asr_language = payload["language"]
+    settings.asr_task = payload["task"]
+    settings.asr_auto_fallback = payload["auto_fallback"]
+    settings.asr_fallback_provider = payload["fallback_provider"]
+    return path
+
+apply_persisted_transcription_settings()

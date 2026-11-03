@@ -193,6 +193,11 @@ def test_llm_settings_persist_to_disk(tmp_path, monkeypatch):
 
     assert client.post("/api/v1/settings/llm", json={"provider": "skynet"}).status_code == 422
 
+    # Restore settings
+    settings.llm_provider = "ollama"
+    settings.ollama_base_url = "http://localhost:11434"
+    settings.ollama_model = "llama3"
+
 
 
 def test_system_tools_endpoint():
@@ -252,3 +257,37 @@ def test_ffmpeg_settings_endpoint(tmp_path, monkeypatch):
     resp_del = client.delete("/api/v1/settings/tools/ffmpeg")
     assert resp_del.status_code == 200
     assert resp_del.json()["ok"] is True
+
+
+def test_transcription_settings_endpoints(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "credo_data_dir", str(tmp_path))
+
+    # GET defaults
+    resp = client.get("/api/v1/settings/transcription")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "enabled" in data
+    assert "provider" in data
+    assert "model" in data
+    assert "language" in data
+    assert "auto_fallback" in data
+    assert "supported_languages" in data
+    assert any(lang["code"] == "hi" for lang in data["supported_languages"])
+
+    # POST update settings (e.g. Hindi, Turbo, auto_fallback)
+    update_payload = {
+        "enabled": True,
+        "provider": "faster-whisper",
+        "model": "turbo",
+        "language": "hi",
+        "task": "transcribe",
+        "auto_fallback": True,
+        "fallback_provider": "openai",
+    }
+    resp_post = client.post("/api/v1/settings/transcription", json=update_payload)
+    assert resp_post.status_code == 200
+    res_data = resp_post.json()
+    assert res_data["language"] == "hi"
+    assert res_data["model"] == "turbo"
+    assert res_data["fallback_provider"] == "openai"
+    assert res_data["auto_fallback"] is True

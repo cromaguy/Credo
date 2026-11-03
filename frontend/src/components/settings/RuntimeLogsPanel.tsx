@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  Bug,
   ChevronDown,
   ChevronRight,
   Download,
@@ -17,7 +16,19 @@ import type { LogLevel, RuntimeLogEntry } from '../../types/credo';
 import { clearRuntimeLogs, fetchRuntimeLogs } from '../../utils/system';
 import { clearBrowserLogs, getBrowserLogs } from '../../utils/consoleBuffer';
 
-const LEVELS: LogLevel[] = ['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'];
+const LEVELS: Array<{ id: LogLevel; label: string }> = [
+  { id: 'DEBUG', label: 'Debug' },
+  { id: 'INFO', label: 'Info' },
+  { id: 'WARNING', label: 'Warn' },
+  { id: 'ERROR', label: 'Error' },
+  { id: 'CRITICAL', label: 'Critical' },
+];
+
+const SOURCES: Array<{ id: 'all' | 'backend' | 'browser'; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'backend', label: 'Backend' },
+  { id: 'browser', label: 'Browser' },
+];
 
 const LEVEL_RANK: Record<string, number> = {
   DEBUG: 10,
@@ -143,62 +154,112 @@ export const RuntimeLogsPanel: React.FC = () => {
   };
 
   return (
-    <div className="space-y-3">
-      <div className="p-4 rounded-2xl bg-[var(--bg-app)]">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <span className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)]">
-              <Bug className="w-4 h-4 text-[var(--accent-danger)] stroke-[2.2]" />
-              Runtime log buffer
-            </span>
-            <p className="text-[11px] text-[var(--text-muted)] mt-1 leading-snug">
-              Every backend pipeline log plus this tab&apos;s console, including DEBUG lines and
-              silent failures. Debug level stays on for the credo package while the app runs.
-            </p>
-          </div>
-          <span className="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-[var(--bg-pill)] text-[var(--text-muted)]">
-            {lastLoadedAt ? `refreshed ${lastLoadedAt}` : 'not loaded'}
-          </span>
-        </div>
-
-        <div className="mt-3 flex flex-wrap items-center gap-2">
+    <div className="space-y-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-0.5">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => setAutoRefresh((prev) => !prev)}
             aria-pressed={autoRefresh}
-            className={`px-3 py-1.5 rounded-full text-[10px] font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+            className={`px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
               autoRefresh
                 ? 'bg-[var(--accent-lime-bg)] text-[var(--accent-lime)]'
-                : 'bg-[var(--bg-pill)] text-[var(--text-secondary)] hover:bg-[var(--bg-pill-hover)]'
+                : 'bg-[var(--bg-app)] text-[var(--text-secondary)] hover:bg-[var(--bg-pill)] hover:text-[var(--text-primary)]'
             }`}
           >
             <RefreshCw className={`w-3 h-3 ${autoRefresh && loading ? 'animate-spin' : ''}`} />
             {autoRefresh ? 'Live' : 'Paused'}
           </button>
+
           <button
             onClick={() => void load()}
             disabled={loading}
-            className="px-3 py-1.5 rounded-full text-[10px] font-bold bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[var(--text-secondary)] flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+            className="px-3 py-1.5 rounded-full text-xs font-semibold bg-[var(--bg-app)] hover:bg-[var(--bg-pill)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
           >
             <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
             Refresh
           </button>
+
           <button
             onClick={() => void handleClear()}
-            className="px-3 py-1.5 rounded-full text-[10px] font-bold bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[var(--accent-danger)] flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="px-3 py-1.5 rounded-full text-xs font-semibold bg-[var(--bg-app)] hover:bg-[var(--bg-pill)] text-[var(--accent-danger)] flex items-center gap-1.5 transition-colors cursor-pointer"
             title="Clear backend and browser buffers"
           >
             <Trash2 className="w-3 h-3" />
             Clear
           </button>
+
           <button
             onClick={handleDownload}
-            className="px-3 py-1.5 rounded-full text-[10px] font-bold bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[var(--text-secondary)] flex items-center gap-1.5 transition-colors cursor-pointer"
-            title="Download the visible log lines"
+            className="px-3 py-1.5 rounded-full text-xs font-semibold bg-[var(--bg-app)] hover:bg-[var(--bg-pill)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-1.5 transition-colors cursor-pointer"
+            title="Download visible log lines"
           >
             <Download className="w-3 h-3" />
             Export
           </button>
         </div>
+
+        {lastLoadedAt && (
+          <span className="text-[10px] font-mono text-[var(--text-muted)]">
+            Refreshed {lastLoadedAt}
+          </span>
+        )}
+      </div>
+
+      <div className="relative">
+        <Search className="w-3.5 h-3.5 absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
+        <input
+          type="text"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') setQuery('');
+          }}
+          placeholder="Filter messages, loggers or tracebacks..."
+          className="w-full pl-9 pr-8 py-2.5 rounded-2xl bg-[var(--bg-app)] text-xs font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+        />
+        {query && (
+          <button
+            onClick={() => setQuery('')}
+            aria-label="Clear filter"
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5">
+        {LEVELS.map((level) => (
+          <button
+            key={level.id}
+            onClick={() => setMinLevel(level.id)}
+            aria-pressed={minLevel === level.id}
+            className={`px-3 py-1 rounded-full text-xs font-mono font-semibold transition-colors cursor-pointer ${
+              minLevel === level.id
+                ? 'bg-accent-active font-bold text-[var(--text-primary)]'
+                : 'bg-[var(--bg-app)] text-[var(--text-secondary)] hover:bg-[var(--bg-pill)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            {level.label}
+          </button>
+        ))}
+
+        <span className="w-px h-4 bg-[var(--border-subtle)] mx-1" />
+
+        {SOURCES.map((source) => (
+          <button
+            key={source.id}
+            onClick={() => setSourceFilter(source.id)}
+            aria-pressed={sourceFilter === source.id}
+            className={`px-3 py-1 rounded-full text-xs font-mono font-semibold transition-colors cursor-pointer ${
+              sourceFilter === source.id
+                ? 'bg-accent-active font-bold text-[var(--text-primary)]'
+                : 'bg-[var(--bg-app)] text-[var(--text-secondary)] hover:bg-[var(--bg-pill)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            {source.label}
+          </button>
+        ))}
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -221,63 +282,6 @@ export const RuntimeLogsPanel: React.FC = () => {
             </span>
           </div>
         ))}
-      </div>
-
-      <div className="p-4 rounded-2xl bg-[var(--bg-app)] space-y-2.5">
-        <div className="relative">
-          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
-          <input
-            type="text"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') setQuery('');
-            }}
-            placeholder="Filter messages, loggers or tracebacks"
-            className="w-full pl-9 pr-8 py-2.5 rounded-full bg-[var(--bg-pill)] text-xs font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
-          />
-          {query && (
-            <button
-              onClick={() => setQuery('')}
-              aria-label="Clear filter"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          {LEVELS.map((level) => (
-            <button
-              key={level}
-              onClick={() => setMinLevel(level)}
-              aria-pressed={minLevel === level}
-              className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold transition-colors cursor-pointer ${
-                minLevel === level
-                  ? 'bg-accent-active font-bold'
-                  : 'bg-[var(--bg-pill)] text-[var(--text-secondary)] hover:bg-[var(--bg-pill-hover)]'
-              }`}
-            >
-              {level === 'WARNING' ? 'WARN+' : level === 'CRITICAL' ? 'ERROR+' : `${level}+`}
-            </button>
-          ))}
-          <span className="w-px h-5 bg-[var(--border-subtle)] mx-1" />
-          {(['all', 'backend', 'browser'] as const).map((source) => (
-            <button
-              key={source}
-              onClick={() => setSourceFilter(source)}
-              aria-pressed={sourceFilter === source}
-              className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold transition-colors cursor-pointer ${
-                sourceFilter === source
-                  ? 'bg-accent-active font-bold'
-                  : 'bg-[var(--bg-pill)] text-[var(--text-secondary)] hover:bg-[var(--bg-pill-hover)]'
-              }`}
-            >
-              {source}
-            </button>
-          ))}
-        </div>
       </div>
 
       {error && (

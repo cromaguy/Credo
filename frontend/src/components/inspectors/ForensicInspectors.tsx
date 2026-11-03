@@ -571,24 +571,33 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
               </div>
             )}
 
-            {claim_verifier.retrieved_evidence.length > 0 && (
-              <div className="space-y-2">
-                <span className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider">
-                  Retrieved Fact-Checking Evidence & Registry Sources
-                </span>
+            {(() => {
+              const cleanedEvidence = (claim_verifier.retrieved_evidence || []).filter(
+                (snippet) =>
+                  Boolean(snippet) &&
+                  !snippet.toLowerCase().includes("evidence snippet") &&
+                  !(snippet.startsWith("<") && snippet.endsWith(">"))
+              );
+              if (cleanedEvidence.length === 0) return null;
+              return (
                 <div className="space-y-2">
-                  {claim_verifier.retrieved_evidence.map((snippet, idx) => (
-                    <div
-                      key={idx}
-                      className="p-3.5 rounded-xl bg-[var(--bg-pill)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] flex items-start gap-2"
-                    >
-                      <CheckCircle2 className="w-4 h-4 text-[var(--accent-lime)] mt-0.5 shrink-0" />
-                      <span>{snippet}</span>
-                    </div>
-                  ))}
+                  <span className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider">
+                    Retrieved Fact-Checking Evidence & Registry Sources
+                  </span>
+                  <div className="space-y-2">
+                    {cleanedEvidence.map((snippet, idx) => (
+                      <div
+                        key={idx}
+                        className="p-3.5 rounded-xl bg-[var(--bg-pill)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] flex items-start gap-2"
+                      >
+                        <CheckCircle2 className="w-4 h-4 text-[var(--accent-lime)] mt-0.5 shrink-0" />
+                        <span>{snippet}</span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
           </div>
         )}
       </div>

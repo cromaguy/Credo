@@ -53,9 +53,11 @@ def create_benchmark_inputs(tmp_path):
 
 
 def test_claim_verifier(tmp_path):
+    from credo.detectors.llm_client import RuleBasedClaimVerifier
+
     ingestion, features = create_benchmark_inputs(tmp_path)
     detector = ClaimVerifier()
-    res = detector.analyze(ingestion, features)
+    res = detector.analyze(ingestion, features, llm_client=RuleBasedClaimVerifier())
     assert 0.0 <= res.claim_confidence <= 1.0
     assert res.veracity_label in ["Supported", "Refuted", "Unrelated"]
     assert len(res.retrieved_evidence) > 0

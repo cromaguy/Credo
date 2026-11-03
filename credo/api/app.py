@@ -38,6 +38,9 @@ from credo import __version__
 from credo.api.jobs import JobManager
 from credo.config import (
     ASR_MODELS,
+    ASR_PROVIDERS,
+    ASR_TASKS,
+    save_transcription_settings,
     FRAME_SAMPLE_MAX,
     FRAME_SAMPLE_MIN,
     LLM_PROVIDERS,
@@ -108,6 +111,16 @@ class MediaSettingsRequest(BaseModel):
     speech_enabled: bool = True
     asr_model: str = "base"
     frame_sample_count: int = 30
+
+
+class TranscriptionSettingsRequest(BaseModel):
+    enabled: bool = True
+    provider: str = "faster-whisper"
+    model: str = "turbo"
+    language: str = "auto"
+    task: str = "transcribe"
+    auto_fallback: bool = True
+    fallback_provider: str = "subtitles" 
 
 
 class OllamaPullRequest(BaseModel):
@@ -638,6 +651,70 @@ def update_media_settings(req: MediaSettingsRequest):
 
     save_media_settings(req.speech_enabled, req.asr_model, req.frame_sample_count)
     return get_media_settings()
+
+
+@app.get("/api/v1/settings/transcription")
+def get_transcription_settings():
+    return {
+        "enabled": bool(settings.asr_enabled),
+        "provider": getattr(settings, "asr_provider", "faster-whisper"),
+        "model": getattr(settings, "asr_model", "turbo"),
+        "language": getattr(settings, "asr_language", "auto"),
+        "task": getattr(settings, "asr_task", "transcribe"),
+        "auto_fallback": bool(getattr(settings, "asr_auto_fallback", True)),
+        "fallback_provider": getattr(settings, "asr_fallback_provider", "subtitles"),
+        "available_models": ASR_MODELS,
+        "available_providers": ASR_PROVIDERS,
+        "available_tasks": ASR_TASKS,
+        "supported_languages": [
+            {"code": "auto", "name": "Auto-Detect (Multilingual)"},
+            {"code": "hi", "name": "Hindi (हिन्दी)"},
+            {"code": "en", "name": "English"},
+            {"code": "bn", "name": "Bengali (বাংলা)"},
+            {"code": "ta", "name": "Tamil (தமிழ்)"},
+            {"code": "te", "name": "Telugu (తెలుగు)"},
+            {"code": "mr", "name": "Marathi (मराठी)"},
+            {"code": "gu", "name": "Gujarati (ગુજરાતી)"},
+            {"code": "ur", "name": "Urdu (اردو)"},
+            {"code": "pa", "name": "Punjabi (ਪੰਜਾਬੀ)"},
+            {"code": "es", "name": "Spanish (Español)"},
+            {"code": "fr", "name": "French (Français)"},
+            {"code": "de", "name": "German (Deutsch)"},
+            {"code": "ar", "name": "Arabic (العربية)"},
+            {"code": "zh", "name": "Chinese (中文)"},
+            {"code": "ja", "name": "Japanese (日本語)"},
+        ],
+    }
+
+
+@app.post("/api/v1/settings/transcription")
+@app.put("/api/v1/settings/transcription")
+def update_transcription_settings(req: TranscriptionSettingsRequest):
+    if req.model not in ASR_MODELS:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Unsupported ASR model '{req.model}'.",
+        )
+    if req.provider not in ASR_PROVIDERS:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Unsupported ASR provider '{req.provider}'.",
+        )
+    if req.task not in ASR_TASKS:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Unsupported ASR task '{req.task}'.",
+        )
+    save_transcription_settings(
+        enabled=req.enabled,
+        provider=req.provider,
+        model=req.model,
+        language=req.language,
+        task=req.task,
+        auto_fallback=req.auto_fallback,
+        fallback_provider=req.fallback_provider,
+    )
+    return get_transcription_settings()
 
 
 def get_all_tools_telemetry() -> dict[str, Any]:

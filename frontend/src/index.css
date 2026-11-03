@@ -410,6 +410,36 @@ body {
   }
 }
 
+@keyframes credo-settings-up {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes credo-settings-down {
+  from {
+    opacity: 0;
+    transform: translateY(-14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-settings-up {
+  animation: credo-settings-up 260ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.animate-settings-down {
+  animation: credo-settings-down 260ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
 @keyframes credo-nav-select {
   0% {
     transform: scale(0.96);
@@ -628,6 +658,8 @@ body {
   .animate-modal-sheen,
   .animate-settings-forward,
   .animate-settings-back,
+  .animate-settings-up,
+  .animate-settings-down,
   .animate-nav-select,
   .animate-drawer-in,
   .animate-drawer-out,

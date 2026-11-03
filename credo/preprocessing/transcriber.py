@@ -1,5 +1,7 @@
-"""Real transcription engine supporting faster-whisper, Whisper, VTT subtitles, and metadata parsing."""
+"""Real transcription engine supporting faster-whisper, OpenAI Cloud Whisper, VTT subtitles, and metadata parsing."""
 
+import concurrent.futures
+import json
 import logging
 import re
 from pathlib import Path
@@ -13,6 +15,7 @@ from credo.utils.tool_health import record_tool_run
 logger = logging.getLogger(__name__)
 
 _MODEL_CACHE: dict[tuple[str, str, str], Any] = {}
+MAX_ASR_AUDIO_DURATION_S = 120.0  # Cap speech transcription to the first 2 minutes for speed
 
 
 def parse_vtt_subtitles(vtt_path: Path) -> List[TranscriptSegment]:
@@ -115,11 +118,12 @@ def synthesize_transcript(
 
 def _load_faster_whisper(model_size: str, compute_type: str, device: str) -> Any:
     """Loads one CTranslate2 model per process and reuses it across scans."""
-    if device == "cpu" and model_size in ("medium", "large", "large-v2", "large-v3"):
+    # Calibrate heavy models if on CPU, but keep turbo/small/base/tiny
+    if device == "cpu" and model_size in ("large", "large-v1", "large-v2"):
         logger.warning(
-            f"Model size '{model_size}' is too heavy for CPU execution. Calibrating to 'base'."
+            f"Model size '{model_size}' is too heavy for CPU execution. Calibrating to 'turbo'."
         )
-        model_size = "base"
+        model_size = "turbo"
 
     key = (model_size, compute_type, device)
     if key not in _MODEL_CACHE:
@@ -130,13 +134,15 @@ def _load_faster_whisper(model_size: str, compute_type: str, device: str) -> Any
     return _MODEL_CACHE[key]
 
 
-MAX_ASR_AUDIO_DURATION_S = 120.0  # Cap speech transcription to the first 2 minutes for speed
-
-
 def transcribe_with_faster_whisper(
-    wav_path: str, model_size: str = "base", compute_type: str = "int8", device: str = "cpu"
+    wav_path: str,
+    model_size: str = "turbo",
+    compute_type: str = "int8",
+    device: str = "cpu",
+    language: str = "auto",
+    task: str = "transcribe",
 ) -> List[TranscriptSegment]:
-    """Transcribes 16kHz speech with a local faster-whisper model, including word timings."""
+    """Transcribes speech with local faster-whisper, supporting Hindi and 99+ languages."""
     import numpy as np
     import scipy.io.wavfile as wavfile
 
@@ -151,9 +157,21 @@ def transcribe_with_faster_whisper(
     audio = audio.astype(np.float32) / 32768.0
 
     model = _load_faster_whisper(model_size, compute_type, device)
-    segment_iter, _info = model.transcribe(
-        audio, beam_size=1, vad_filter=True, word_timestamps=True
+
+    lang_param = None if (not language or language.lower() in ("auto", "none")) else language.strip().lower()
+    task_param = task if task in ("transcribe", "translate") else "transcribe"
+
+    segment_iter, info = model.transcribe(
+        audio,
+        beam_size=1,
+        vad_filter=True,
+        word_timestamps=True,
+        language=lang_param,
+        task=task_param,
     )
+
+    detected_lang = getattr(info, "language", language)
+    logger.info(f"faster-whisper transcribed audio (language={detected_lang}, task={task_param})")
 
     segments: List[TranscriptSegment] = []
     for segment in segment_iter:
@@ -182,59 +200,184 @@ def transcribe_with_faster_whisper(
     return segments
 
 
+def transcribe_with_openai_whisper(
+    wav_path: str,
+    api_key: str | None = None,
+    language: str = "auto",
+    task: str = "transcribe",
+) -> List[TranscriptSegment]:
+    """Transcribes audio using OpenAI Cloud Whisper API (whisper-1)."""
+    import requests
+
+    key = api_key or getattr(settings, "openai_api_key", None)
+    if not key:
+        raise ValueError("OpenAI API key is missing. Add one in Settings -> AI Engine -> OpenAI.")
+
+    endpoint = (
+        "https://api.openai.com/v1/audio/translations"
+        if task == "translate"
+        else "https://api.openai.com/v1/audio/transcriptions"
+    )
+    headers = {"Authorization": f"Bearer {key}"}
+
+    data: dict[str, Any] = {
+        "model": getattr(settings, "openai_whisper_model", "whisper-1"),
+        "response_format": "verbose_json",
+        "timestamp_granularities": ["word", "segment"],
+    }
+    if language and language.lower() not in ("auto", "none"):
+        data["language"] = language.strip().lower()
+
+    with open(wav_path, "rb") as f:
+        files = {"file": (Path(wav_path).name, f, "audio/wav")}
+        resp = requests.post(endpoint, headers=headers, data=data, files=files, timeout=35.0)
+
+    if resp.status_code != 200:
+        raise RuntimeError(f"OpenAI Whisper API returned {resp.status_code}: {resp.text[:300]}")
+
+    payload = resp.json()
+    segments: List[TranscriptSegment] = []
+
+    for seg in payload.get("segments", []):
+        text = seg.get("text", "").strip()
+        if not text:
+            continue
+        start_ms = int(seg.get("start", 0) * 1000)
+        end_ms = int(seg.get("end", 0) * 1000)
+        words = [
+            TranscriptWord(
+                word=w.get("word", "").strip(),
+                start_ms=int(w.get("start", start_ms / 1000) * 1000),
+                end_ms=int(w.get("end", end_ms / 1000) * 1000),
+            )
+            for w in seg.get("words", [])
+            if w.get("word", "").strip()
+        ]
+        segments.append(
+            TranscriptSegment(text=text, start_ms=start_ms, end_ms=end_ms, words=words)
+        )
+
+    if not segments and payload.get("text"):
+        full = payload["text"].strip()
+        words = [TranscriptWord(word=w, start_ms=0, end_ms=1000) for w in full.split()]
+        segments.append(TranscriptSegment(text=full, start_ms=0, end_ms=1000, words=words))
+
+    return segments
+
+
 def extract_transcript(
     wav_path: str, video_dir: Path, title: str = "", description: str = "", duration_s: float = 30.0
 ) -> Tuple[List[TranscriptSegment], str, str]:
     """
-    Extracts speech transcripts from local VTT subtitles, a local faster-whisper model,
-    or metadata statements, returning the segments, full text and the source used.
-    Enforces a strict 40s timeout so downloads or slow inference never stall the scan.
+    Extracts speech transcripts supporting faster-whisper, OpenAI Whisper API,
+    VTT subtitles, and structured fallback execution.
     """
+    # 1. Check for subtitles if available or preferred
     vtt_files = list(video_dir.glob("*.vtt"))
     if vtt_files:
         segments = parse_vtt_subtitles(vtt_files[0])
         if segments:
             full_text = " ".join(s.text for s in segments)
+            record_tool_run("whisper", True, f"Parsed {len(segments)} segments from VTT subtitles")
             return segments, full_text, "vtt"
 
     if not settings.asr_enabled:
         segments, full_text = synthesize_transcript(title, description, duration_s)
         return segments, full_text, "metadata"
 
-    import concurrent.futures
+    provider = getattr(settings, "asr_provider", "faster-whisper").lower()
+    auto_fallback = getattr(settings, "asr_auto_fallback", True)
+    fallback_provider = getattr(settings, "asr_fallback_provider", "metadata").lower()
+    language = getattr(settings, "asr_language", "auto")
+    task = getattr(settings, "asr_task", "transcribe")
+    model_name = getattr(settings, "asr_model", "turbo")
 
+    segments: List[TranscriptSegment] = []
+    primary_error: Exception | None = None
+
+    # 2. Execute Primary Transcription Engine
     try:
-        logger.info(f"Running local ASR on {wav_path} ({settings.asr_model})...")
-        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-            future = pool.submit(
-                transcribe_with_faster_whisper,
-                wav_path,
-                model_size=settings.asr_model,
-                compute_type=settings.asr_compute_type,
+        if provider == "openai":
+            logger.info(f"Running OpenAI Cloud Whisper on {wav_path} (language={language})...")
+            segments = transcribe_with_openai_whisper(
+                wav_path, language=language, task=task
             )
-            segments = future.result(timeout=40.0)
-    except concurrent.futures.TimeoutError as e:
-        record_tool_run("whisper", False, "ASR timed out after 40s")
-        raise PipelineToolError(
-            "faster-whisper",
-            "Speech transcription timed out after 40s. Use a smaller model or turn off "
-            "local speech-to-text in Settings -> Analysis.",
-            stage="level_1_preprocessing",
-        ) from e
+            source_tag = "openai_whisper"
+        elif provider == "subtitles":
+            # Subtitles only mode: if VTT was missing, synthesize or trigger fallback
+            raise FileNotFoundError("No VTT subtitle files found for media.")
+        else:
+            # Default: faster-whisper
+            logger.info(f"Running local faster-whisper on {wav_path} (model={model_name}, lang={language}, task={task})...")
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                future = pool.submit(
+                    transcribe_with_faster_whisper,
+                    wav_path,
+                    model_size=model_name,
+                    compute_type=settings.asr_compute_type,
+                    device=settings.device,
+                    language=language,
+                    task=task,
+                )
+                segments = future.result(timeout=40.0)
+            source_tag = "faster_whisper"
+
+        if segments:
+            full_text = " ".join(s.text for s in segments)
+            record_tool_run(
+                "whisper",
+                True,
+                f"Transcribed {len(segments)} segments via {source_tag} ({language}/{task})",
+            )
+            return segments, full_text, "asr"
+        else:
+            logger.warning(f"No speech detected by primary transcription in {wav_path}.")
+            record_tool_run("whisper", True, "ASR ran but detected no speech")
+            return [], "", "none"
+
     except Exception as e:
-        record_tool_run("whisper", False, f"ASR unavailable: {e}")
+        primary_error = e
+        logger.warning(f"Primary transcription ({provider}) failed: {e}")
+
+    # 3. Handle Fallback Execution if Primary Failed
+    if primary_error:
+        record_tool_run("whisper", False, f"Primary ASR ({provider}) failed: {primary_error}")
+
+        if not auto_fallback:
+            raise PipelineToolError(
+                "transcription",
+                f"Speech transcription failed with primary engine '{provider}': {primary_error}. "
+                "Enable Auto-Fallback in Settings -> Tools -> Transcription or adjust model.",
+                stage="level_1_preprocessing",
+            ) from primary_error
+
+        logger.info(f"Auto-fallback active. Attempting fallback transcription: '{fallback_provider}'...")
+
+        # Attempt Cloud OpenAI if primary was local
+        if fallback_provider == "openai" and provider != "openai":
+            try:
+                segments = transcribe_with_openai_whisper(wav_path, language=language, task=task)
+                if segments:
+                    full_text = " ".join(s.text for s in segments)
+                    record_tool_run(
+                        "whisper", True, f"Fallback OpenAI Whisper transcribed {len(segments)} segments"
+                    )
+                    return segments, full_text, "asr_fallback_openai"
+            except Exception as fb_err:
+                logger.warning(f"Fallback OpenAI Whisper also failed: {fb_err}")
+
+        # Safety Net: metadata synthesis
+        if fallback_provider in ("metadata", "openai", "subtitles"):
+            segments, full_text = synthesize_transcript(title, description, duration_s)
+            record_tool_run(
+                "whisper", True, f"Fell back to metadata synthesis ({primary_error})"
+            )
+            return segments, full_text, "metadata"
+
         raise PipelineToolError(
-            "faster-whisper",
-            f"Speech transcription failed: {e}. Check the transcription model in "
-            "Settings -> Analysis.",
+            "transcription",
+            f"Speech transcription and fallback failed: {primary_error}",
             stage="level_1_preprocessing",
-        ) from e
+        ) from primary_error
 
-    if not segments:
-        logger.warning(f"No speech detected by local ASR in {wav_path}.")
-        record_tool_run("whisper", True, "ASR ran but detected no speech")
-        return [], "", "none"
-
-    full_text = " ".join(s.text for s in segments)
-    record_tool_run("whisper", True, f"Transcribed {len(segments)} speech segments")
-    return segments, full_text, "asr"
+    return [], "", "none"

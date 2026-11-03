@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, Search, History, ArrowRight, Trash2, Loader2, Inbox, RotateCw, ChevronDown } from 'lucide-react';
+import { X, Search, History, ArrowRight, Trash2, Loader2, Inbox, RotateCw } from 'lucide-react';
 import type { ReportSummary, JobProgress } from '../../types/credo';
 import { PlatformBadge } from '../common/PlatformBadge';
+import { DropdownSelect } from '../common/DropdownSelect';
 
 export interface ActiveScanInfo {
   sourceUrl: string;
@@ -79,7 +80,6 @@ export const AuditDrawer: React.FC<AuditDrawerProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [dateRange, setDateRange] = useState('all_time');
   const [sourceFilter, setSourceFilter] = useState('all');
-  const [openMenu, setOpenMenu] = useState<'date' | 'source' | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const [isClearing, setIsClearing] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -276,71 +276,19 @@ export const AuditDrawer: React.FC<AuditDrawerProps> = ({
           </div>
 
           <div className="mt-2 flex items-center gap-2">
-            <div className="relative flex-1">
-              <button
-                onClick={() => setOpenMenu(openMenu === 'date' ? null : 'date')}
-                className="w-full flex items-center justify-between gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-surface)] text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
-              >
-                <span className="truncate">
-                  {DATE_RANGES.find((range) => range.id === dateRange)?.label}
-                </span>
-                <ChevronDown className="w-3.5 h-3.5 opacity-70 shrink-0" />
-              </button>
-
-              {openMenu === 'date' && (
-                <div className="absolute left-0 mt-2 w-full p-1.5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-xl z-50 animate-menu-in">
-                  {DATE_RANGES.map((range) => (
-                    <button
-                      key={range.id}
-                      onClick={() => {
-                        setDateRange(range.id);
-                        setOpenMenu(null);
-                      }}
-                      className={`w-full px-3 py-2 text-left text-xs transition-colors rounded-xl ${
-                        dateRange === range.id
-                          ? 'bg-accent-active font-bold'
-                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill-hover)]'
-                      }`}
-                    >
-                      {range.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="relative flex-1">
-              <button
-                onClick={() => setOpenMenu(openMenu === 'source' ? null : 'source')}
-                className="w-full flex items-center justify-between gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-surface)] text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
-              >
-                <span className="truncate">
-                  {SOURCES.find((source) => source.id === sourceFilter)?.label}
-                </span>
-                <ChevronDown className="w-3.5 h-3.5 opacity-70 shrink-0" />
-              </button>
-
-              {openMenu === 'source' && (
-                <div className="absolute right-0 mt-2 w-full p-1.5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-xl z-50 animate-menu-in">
-                  {SOURCES.map((source) => (
-                    <button
-                      key={source.id}
-                      onClick={() => {
-                        setSourceFilter(source.id);
-                        setOpenMenu(null);
-                      }}
-                      className={`w-full px-3 py-2 text-left text-xs transition-colors rounded-xl ${
-                        sourceFilter === source.id
-                          ? 'bg-accent-active font-bold'
-                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill-hover)]'
-                      }`}
-                    >
-                      {source.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+            <DropdownSelect
+              className="flex-1"
+              value={dateRange}
+              options={DATE_RANGES}
+              onChange={setDateRange}
+            />
+            <DropdownSelect
+              className="flex-1"
+              value={sourceFilter}
+              options={SOURCES}
+              onChange={setSourceFilter}
+              menuClassName="right-0 left-auto"
+            />
           </div>
         </div>
 

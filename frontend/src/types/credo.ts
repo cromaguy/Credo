@@ -250,6 +250,25 @@ export interface YtDlpToolTelemetry {
   capabilities: string[];
 }
 
+export interface SupportedLanguageItem {
+  code: string;
+  name: string;
+}
+
+export interface TranscriptionConfig {
+  enabled: boolean;
+  provider: 'faster-whisper' | 'openai' | 'subtitles';
+  model: string;
+  language: string;
+  task: 'transcribe' | 'translate';
+  auto_fallback: boolean;
+  fallback_provider: 'openai' | 'subtitles' | 'metadata' | 'none';
+  available_models?: string[];
+  available_providers?: string[];
+  available_tasks?: string[];
+  supported_languages?: SupportedLanguageItem[];
+}
+
 export interface WhisperToolTelemetry {
   name: string;
   available: boolean;
@@ -258,7 +277,12 @@ export interface WhisperToolTelemetry {
   version: string | null;
   message?: string;
   asr_enabled: boolean;
+  asr_provider?: string;
   asr_model: string;
+  asr_language?: string;
+  asr_task?: string;
+  auto_fallback?: boolean;
+  fallback_provider?: string;
   compute_type: string;
   device: string;
   available_models: string[];

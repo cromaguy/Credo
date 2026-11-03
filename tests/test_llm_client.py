@@ -11,6 +11,8 @@ from credo.detectors.llm_client import (
     OpenAIClient,
     RuleBasedClaimVerifier,
     get_llm_client,
+    sanitize_retrieved_evidence,
+    sanitize_matched_events,
 )
 from credo.errors import PipelineToolError
 
@@ -114,3 +116,43 @@ def test_anthropic_client_live_or_mocked():
 def test_get_llm_client_factory():
     client = get_llm_client()
     assert client is not None
+
+
+def test_sanitize_retrieved_evidence_filters_placeholders():
+    raw = ["<evidence snippet 1>", "<evidence snippet 2>", "Real factual evidence note"]
+    cleaned = sanitize_retrieved_evidence(raw)
+    assert cleaned == ["Real factual evidence note"]
+
+    # All placeholders replaced with synthesized context
+    all_placeholders = ["<evidence snippet 1>", "<evidence snippet 2>"]
+    synthesized = sanitize_retrieved_evidence(all_placeholders, veracity_label="Refuted")
+    assert len(synthesized) >= 1
+    assert not any("<" in s for s in synthesized)
+    assert not any("evidence snippet" in s.lower() for s in synthesized)
+
+    # Matched events placeholder filtering
+    events = ["<event name if recycled, or empty>", "Historical Protest 2024"]
+    cleaned_events = sanitize_matched_events(events)
+    assert cleaned_events == ["Historical Protest 2024"]
+
+
+def test_ollama_client_filters_placeholder_evidence():
+    client = OllamaClient(base_url="http://127.0.0.1:11434", model="llama3")
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.json.return_value = {
+        "response": (
+            '{"veracity_label": "Refuted", "claim_confidence": 0.1, '
+            '"reasoning_trace": "Claim contradicts visual evidence.", '
+            '"retrieved_evidence": ["<evidence snippet 1>", "<evidence snippet 2>"], '
+            '"matched_historical_events": ["<event name if recycled, or empty>"]}'
+        )
+    }
+
+    with patch("requests.post", return_value=mock_resp):
+        res = client.verify_claim("Contradicted claim", "Context", {})
+        assert res["veracity_label"] == "Refuted"
+        assert not any("<" in s for s in res["retrieved_evidence"])
+        assert not any("evidence snippet" in s.lower() for s in res["retrieved_evidence"])
+        assert res["matched_historical_events"] == []
+

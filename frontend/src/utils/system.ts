@@ -261,3 +261,25 @@ export const installFFmpeg = async (): Promise<{
     };
   }
 };
+
+
+export const fetchTranscriptionSettings = async (): Promise<any> => {
+  const resp = await fetch('/api/v1/settings/transcription');
+  if (!resp.ok) throw new Error(`Failed to load transcription settings (${resp.status})`);
+  return await resp.json();
+};
+
+export const saveTranscriptionSettings = async (
+  config: any
+): Promise<any> => {
+  const resp = await fetch('/api/v1/settings/transcription', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(config),
+  });
+  if (!resp.ok) {
+    const data = await resp.json().catch(() => ({}));
+    throw new Error(data.detail || `Failed to save transcription settings (${resp.status})`);
+  }
+  return await resp.json();
+};

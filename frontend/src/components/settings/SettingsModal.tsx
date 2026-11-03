@@ -43,8 +43,11 @@ import {
   resetFFmpegConfig,
   installFFmpeg,
   restartOllama,
+  fetchTranscriptionSettings,
+  saveTranscriptionSettings,
 } from '../../utils/system';
-import type { LLMConfig, OllamaStatus, VerificationJob } from '../../types/credo';
+import { DropdownSelect } from '../common/DropdownSelect';
+import type { LLMConfig, OllamaStatus, VerificationJob, TranscriptionConfig } from '../../types/credo';
 import { ACCENTS, type AccentId, type ThemeMode } from '../../hooks/useTheme';
 import type { UserPreferences } from '../../hooks/usePreferences';
 import { OllamaModelManager } from './OllamaModelManager';
@@ -279,23 +282,6 @@ const NAV: NavNode[] = [
     ],
   },
   {
-    id: 'analysis',
-    label: 'Analysis',
-    icon: Activity,
-    children: [
-      {
-        id: 'analysis.speech',
-        label: 'Speech & transcript',
-        keywords: 'asr whisper transcription speech to text model language',
-      },
-      {
-        id: 'analysis.frames',
-        label: 'Video sampling',
-        keywords: 'frames samples visual stills coverage',
-      },
-    ],
-  },
-  {
     id: 'engine',
     label: 'AI Engine',
     icon: Cpu,
@@ -344,16 +330,34 @@ const NAV: NavNode[] = [
     nested: true,
     children: [
       {
+        id: 'tools.transcription',
+        label: 'Transcription',
+        keywords: 'speech asr whisper hindi language subtitles transcription fallbacks models translate',
+        description: 'Multi-language speech-to-text, translation, and Whisper fallback chain.',
+      },
+      {
         id: 'tools.ffmpeg',
-        label: 'FFmpeg & Media',
+        label: 'Media Demuxing',
         keywords: 'ffmpeg ffprobe media video demuxing path install download convert audio executable',
-        description: 'Configure executable paths or install portable FFmpeg for video and audio forensics.',
+        description: 'Frame extraction, audio track splitting, and stream decoding via FFmpeg.',
+      },
+      {
+        id: 'tools.ingestion',
+        label: 'Stream Ingestion',
+        keywords: 'yt-dlp stream broker youtube twitter reels tiktok video download content lake',
+        description: 'Remote video downloading and streaming buffer management via yt-dlp.',
+      },
+      {
+        id: 'tools.vision',
+        label: 'Visual Forensics',
+        keywords: 'frames samples visual stills coverage vision classifier ssim ela fft',
+        description: 'Frame sampling depth and computer vision heuristics.',
       },
       {
         id: 'tools.health',
         label: 'Runtime health',
         keywords: 'runs failures last error status health registry telemetry',
-        description: 'Last real run, failure counts and errors recorded for every tool.',
+        description: 'Live operational telemetry and health checks across all forensic pipeline stages.',
       },
     ],
   },
@@ -482,16 +486,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 }) => {
   const [activeNode, setActiveNode] = useState<string>(LEGACY_LEAF[openTab ?? 'general']);
   const [query, setQuery] = useState('');
-  const [direction, setDirection] = useState<'forward' | 'back'>('forward');
+  type TransitionDirection = 'forward' | 'back' | 'up' | 'down';
+  const [direction, setDirection] = useState<TransitionDirection>('forward');
   // Remembers which deep link was last honoured so reopening from the same entry
   // keeps the page you were on instead of snapping back to the category root.
   const appliedTabRef = useRef<SettingsTab | null>(openTab ?? null);
 
-  const goToNode = (id: string) => {
+  const goToNode = (id: string, isSidebar = false) => {
     if (id === activeNode) return;
-    const from = ALL_NODES.findIndex((node) => node.id === activeNode);
-    const to = ALL_NODES.findIndex((node) => node.id === id);
-    setDirection(to >= from ? 'forward' : 'back');
+    if (isSidebar) {
+      const fromCategory = findPath(NAV, activeNode)[0];
+      const toCategory = findPath(NAV, id)[0];
+      const fromCatIdx = NAV.findIndex((n) => n.id === fromCategory?.id);
+      const toCatIdx = NAV.findIndex((n) => n.id === toCategory?.id);
+      setDirection(toCatIdx >= fromCatIdx ? 'up' : 'down');
+    } else {
+      const from = ALL_NODES.findIndex((node) => node.id === activeNode);
+      const to = ALL_NODES.findIndex((node) => node.id === id);
+      setDirection(to >= from ? 'forward' : 'back');
+    }
     setActiveNode(id);
   };
 
@@ -523,7 +536,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     has_anthropic_key: boolean;
   } | null>(null);
   const [statusProbing, setStatusProbing] = useState(false);
-  const [mediaLoading, setMediaLoading] = useState(false);
   const [appInfo, setAppInfo] = useState<{ version?: string; service?: string } | null>(null);
   const [cloudModels, setCloudModels] = useState<{
     status: 'idle' | 'loading' | 'ok' | 'error';
@@ -537,6 +549,38 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [ffmpegSaving, setFfmpegSaving] = useState(false);
   const [ffmpegInstalling, setFfmpegInstalling] = useState(false);
   const [ffmpegFeedback, setFfmpegFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [transcription, setTranscription] = useState<TranscriptionConfig>({
+    enabled: true,
+    provider: 'faster-whisper',
+    model: 'turbo',
+    language: 'auto',
+    task: 'transcribe',
+    auto_fallback: true,
+    fallback_provider: 'subtitles',
+    available_models: ['turbo', 'small', 'base', 'medium', 'tiny'],
+    available_providers: ['faster-whisper', 'openai', 'subtitles'],
+    available_tasks: ['transcribe', 'translate'],
+    supported_languages: [
+      { code: 'auto', name: 'Auto-Detect (Multilingual)' },
+      { code: 'hi', name: 'Hindi (हिन्दी)' },
+      { code: 'en', name: 'English' },
+      { code: 'bn', name: 'Bengali (বাংলা)' },
+      { code: 'ta', name: 'Tamil (தமிழ்)' },
+      { code: 'te', name: 'Telugu (తెలుగు)' },
+      { code: 'mr', name: 'Marathi (मराठी)' },
+      { code: 'gu', name: 'Gujarati (ગુજરાતી)' },
+      { code: 'ur', name: 'Urdu (اردو)' },
+      { code: 'pa', name: 'Punjabi (ਪੰਜਾਬੀ)' },
+      { code: 'es', name: 'Spanish (Español)' },
+      { code: 'fr', name: 'French (Français)' },
+      { code: 'de', name: 'German (Deutsch)' },
+      { code: 'ar', name: 'Arabic (العربية)' },
+      { code: 'zh', name: 'Chinese (中文)' },
+      { code: 'ja', name: 'Japanese (日本語)' },
+    ],
+  });
+  const [transcriptionNotice, setTranscriptionNotice] = useState<string | null>(null);
+  const [transcriptionLoading, setTranscriptionLoading] = useState(false);
 
   const loadTools = useCallback(async () => {
     setToolsLoading(true);
@@ -549,16 +593,40 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         setFfmpegInput(data.ffmpeg.path);
       }
     } catch {
-      // keep prior state
     } finally {
       setToolsLoading(false);
     }
   }, [ffmpegInput]);
 
+  const loadTranscription = useCallback(async () => {
+    setTranscriptionLoading(true);
+    try {
+      const data = await fetchTranscriptionSettings();
+      setTranscription((prev) => ({ ...prev, ...data }));
+    } catch {
+    } finally {
+      setTranscriptionLoading(false);
+    }
+  }, []);
+
+  const saveTranscription = useCallback(async (newConfig: TranscriptionConfig) => {
+    setTranscription(newConfig);
+    try {
+      const saved = await saveTranscriptionSettings(newConfig);
+      setTranscription((prev) => ({ ...prev, ...saved }));
+      setTranscriptionNotice('Saved.');
+      setTimeout(() => setTranscriptionNotice(null), 2500);
+      void loadTools();
+    } catch (e: any) {
+      setTranscriptionNotice(e?.message || 'Failed to save transcription settings.');
+    }
+  }, [loadTools]);
+
   useEffect(() => {
     if (!isOpen) return;
     void loadTools();
-  }, [isOpen, loadTools]);
+    void loadTranscription();
+  }, [isOpen, loadTools, loadTranscription]);
 
   const handleSaveFFmpeg = async () => {
     if (!ffmpegInput.trim()) {
@@ -657,14 +725,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    setMediaLoading(true);
     fetch('/api/v1/settings/media')
       .then((resp) => (resp.ok ? resp.json() : null))
       .then((data) => {
         if (data) setMedia(data);
       })
       .catch(() => {})
-      .finally(() => setMediaLoading(false));
   }, [isOpen]);
 
   useEffect(() => {
@@ -1332,71 +1398,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         );
 
-      case 'analysis.speech':
-        return (
-          <div className="space-y-3">
-            {mediaLoading && (
-              <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)] px-1">
-                <Loader2 className="w-3 h-3 animate-spin" />
-                Loading media settings...
-              </div>
-            )}
-            <SettingCard
-              icon={<Activity className="w-4 h-4 text-[var(--accent-lime)] stroke-[2.2]" />}
-              title="Local speech-to-text"
-              description="Transcribes the full audio track with faster-whisper instead of describing it from metadata."
-              right={
-                <ToggleSwitch
-                  checked={media.speech_enabled}
-                  onChange={(value) => saveMedia({ ...media, speech_enabled: value })}
-                />
-              }
-            />
-
-            <div className={media.speech_enabled ? 'space-y-2' : 'space-y-2 opacity-40 pointer-events-none'}>
-              <p className="text-[11px] text-[var(--text-muted)] px-1">
-                Transcription model — larger models are slower; the first run downloads the
-                weights.
-              </p>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                {(media.available_asr_models ?? []).map((model) => (
-                  <ChoiceCard
-                    key={model}
-                    icon={<Cpu className="w-5 h-5 stroke-[2]" />}
-                    title={model}
-                    selected={media.asr_model === model}
-                    onClick={() => saveMedia({ ...media, asr_model: model })}
-                  />
-                ))}
-              </div>
-            </div>
-
-            {mediaNotice && (
-              <span className="text-[11px] font-mono text-[var(--accent-lime)]">{mediaNotice}</span>
-            )}
-          </div>
-        );
-
-      case 'analysis.frames':
-        return (
-          <div className="space-y-3">
-            <div className="grid grid-cols-3 gap-2.5">
-              {FRAME_SAMPLE_OPTIONS.map((count) => (
-                <ChoiceCard
-                  key={count}
-                  icon={<Film className="w-5 h-5 stroke-[2]" />}
-                  title={`${count} frames`}
-                  selected={media.frame_sample_count === count}
-                  onClick={() => saveMedia({ ...media, frame_sample_count: count })}
-                />
-              ))}
-            </div>
-            {mediaNotice && (
-              <span className="text-[11px] font-mono text-[var(--accent-lime)]">{mediaNotice}</span>
-            )}
-          </div>
-        );
-
       case 'engine.provider': {
         const hasCloudKey = Boolean(cloudKey('openai') || cloudKey('anthropic'));
         const cloudProvider: LLMConfig['provider'] =
@@ -1990,90 +1991,346 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         const yt = toolsData?.ytdlp;
         const wh = toolsData?.whisper;
         const cv = toolsData?.cv_forensics;
+        const isRefreshing = toolsLoading || transcriptionLoading;
 
-        const toolsList: Array<{
+        const toolTypesList: Array<{
           id: string;
           name: string;
           icon: IconType;
-          hint?: string;
-          state: { label: string; tone: 'ok' | 'warn' | 'neutral' };
+          status: string;
+          tone: 'ok' | 'warn' | 'neutral';
           onClick: () => void;
         }> = [
           {
+            id: 'transcription',
+            name: 'Transcription',
+            icon: Activity,
+            status: toolStatus(wh).label,
+            tone: toolStatus(wh).tone,
+            onClick: () => goToNode('tools.transcription'),
+          },
+          {
             id: 'ffmpeg',
-            name: 'FFmpeg & FFprobe',
+            name: 'Media Demuxing',
             icon: Film,
-            hint: ff?.version
-              ? `v${ff.version} · ffprobe ${ff.ffprobe_path ? 'ready' : 'missing'}`
-              : 'Frame & audio extraction',
-            state: toolStatus(ff),
+            status: toolStatus(ff).label,
+            tone: toolStatus(ff).tone,
             onClick: () => goToNode('tools.ffmpeg'),
           },
           {
-            id: 'ytdlp',
-            name: 'yt-dlp',
+            id: 'ingestion',
+            name: 'Stream Ingestion',
             icon: Cloud,
-            hint: yt?.version ? `v${yt.version} · stream broker` : 'Remote URL ingestion',
-            state: toolStatus(yt),
+            status: toolStatus(yt).label,
+            tone: toolStatus(yt).tone,
+            onClick: () => goToNode('tools.ingestion'),
+          },
+          {
+            id: 'vision',
+            name: 'Visual Forensics',
+            icon: Eye,
+            status: toolStatus(cv).label,
+            tone: toolStatus(cv).tone,
+            onClick: () => goToNode('tools.vision'),
+          },
+          {
+            id: 'health',
+            name: 'Runtime Health',
+            icon: ShieldCheck,
+            status: 'Live telemetry',
+            tone: 'ok',
             onClick: () => goToNode('tools.health'),
           },
           {
-            id: 'whisper',
-            name: 'faster-whisper',
-            icon: Activity,
-            hint: `${wh?.asr_model ?? 'base'} model · ${wh?.compute_type ?? 'int8'}`,
-            state: toolStatus(wh),
-            onClick: () => goToNode('analysis.speech'),
-          },
-          {
-            id: 'cv_forensics',
-            name: 'CV & Signal Forensics',
-            icon: Eye,
-            hint: `${cv?.frame_sample_count ?? 30} frames · ELA, FFT & SSIM`,
-            state: toolStatus(cv),
-            onClick: () => goToNode('analysis.frames'),
+            id: 'refresh',
+            name: 'Refresh Toolchain',
+            icon: RotateCw,
+            status: isRefreshing ? 'Probing…' : 'Check now',
+            tone: 'ok',
+            onClick: () => {
+              void loadTools();
+              void loadTranscription();
+            },
           },
         ];
 
         return (
-          <div className="space-y-3">
+          <div className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-              {toolsList.map((tool) => {
+              {toolTypesList.map((tool) => {
                 const Icon = tool.icon;
+                const isSpinning = tool.id === 'refresh' && isRefreshing;
                 return (
                   <ChoiceCard
                     key={tool.id}
-                    icon={<Icon className="w-5 h-5 stroke-[2]" />}
+                    icon={<Icon className={`w-5 h-5 stroke-[2] ${isSpinning ? 'animate-spin text-[var(--accent-lime)]' : ''}`} />}
                     title={tool.name}
-                    hint={tool.hint}
-                    status={tool.state.label}
-                    tone={tool.state.tone}
+                    status={tool.status}
+                    tone={tool.tone}
                     onClick={tool.onClick}
                   />
                 );
               })}
             </div>
+          </div>
+        );
+      }
+
+      case 'tools.transcription':
+      case 'analysis.speech': {
+        const wh = toolsData?.whisper;
+        const hasOpenAI = Boolean(engineInfo?.has_openai_key) || Boolean(cloudKey('openai'));
+
+        const providers: Array<{
+          id: TranscriptionConfig['provider'];
+          label: string;
+          icon: IconType;
+          detail: string;
+          ready: boolean;
+        }> = [
+          {
+            id: 'faster-whisper',
+            label: 'Local Faster-Whisper',
+            icon: Activity,
+            detail: wh?.available ? `Ready (${transcription.model})` : 'Not installed',
+            ready: Boolean(wh?.available),
+          },
+          {
+            id: 'openai',
+            label: 'Cloud Whisper (OpenAI)',
+            icon: Cloud,
+            detail: hasOpenAI ? 'API key ready' : 'API key missing',
+            ready: hasOpenAI,
+          },
+          {
+            id: 'subtitles',
+            label: 'Captions & Subtitles',
+            icon: Film,
+            detail: 'Embedded VTT',
+            ready: true,
+          },
+        ];
+
+        const modelsList: Array<{ id: string; label: string; hint: string }> = [
+          { id: 'turbo', label: 'Turbo (Large-v3-Turbo)', hint: 'Best for Hindi & 99+ languages · Fast' },
+          { id: 'small', label: 'Small', hint: 'Fast multilingual' },
+          { id: 'base', label: 'Base', hint: 'Lightweight CPU' },
+          { id: 'medium', label: 'Medium', hint: 'High accuracy' },
+          { id: 'tiny', label: 'Tiny', hint: 'Ultra-fast' },
+        ];
+
+        const fallbackEngines: Array<{ id: TranscriptionConfig['fallback_provider']; label: string }> = [
+          { id: 'subtitles', label: 'Captions / VTT' },
+          { id: 'openai', label: 'Cloud OpenAI Whisper' },
+          { id: 'metadata', label: 'Metadata Synthesis' },
+          { id: 'none', label: 'Fail Loudly' },
+        ];
+
+        return (
+          <div className="space-y-4">
+
+            {transcriptionLoading && (
+              <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)] px-1">
+                <Loader2 className="w-3 h-3 animate-spin" />
+                Loading transcription settings...
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-2 pb-1">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
+                Transcription Engine
+              </h4>
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                  {transcription.enabled ? 'Enabled' : 'Disabled'}
+                </span>
+                <ToggleSwitch
+                  checked={transcription.enabled}
+                  onChange={(val) => void saveTranscription({ ...transcription, enabled: val })}
+                />
+              </div>
+            </div>
+
+            <div className={transcription.enabled ? 'space-y-4' : 'space-y-4 opacity-40 pointer-events-none'}>
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono mb-2">
+                  Primary Engine
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {providers.map((prov) => {
+                    const Icon = prov.icon;
+                    return (
+                      <ChoiceCard
+                        key={prov.id}
+                        icon={<Icon className="w-5 h-5 stroke-[2]" />}
+                        title={prov.label}
+                        status={prov.detail}
+                        tone={prov.ready ? 'ok' : 'warn'}
+                        selected={transcription.provider === prov.id}
+                        onClick={() => void saveTranscription({ ...transcription, provider: prov.id })}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+
+              {transcription.provider === 'faster-whisper' && (
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono mb-2">
+                    Model Size
+                  </h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {modelsList.map((m) => (
+                      <ChoiceCard
+                        key={m.id}
+                        icon={<Cpu className="w-5 h-5 stroke-[2]" />}
+                        title={m.label}
+                        status={m.hint}
+                        selected={transcription.model === m.id}
+                        onClick={() => void saveTranscription({ ...transcription, model: m.id })}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <DropdownSelect
+                  label="Spoken Language"
+                  value={transcription.language || 'auto'}
+                  options={(transcription.supported_languages ?? []).map((lang) => ({
+                    id: lang.code,
+                    label: lang.name,
+                  }))}
+                  onChange={(val) => void saveTranscription({ ...transcription, language: val })}
+                />
+
+                <DropdownSelect
+                  label="Task Mode"
+                  value={transcription.task || 'transcribe'}
+                  options={[
+                    { id: 'transcribe', label: 'Transcribe in Native Script (हिन्दी / etc.)' },
+                    { id: 'translate', label: 'Translate to English' },
+                  ]}
+                  onChange={(val) => void saveTranscription({ ...transcription, task: val as 'transcribe' | 'translate' })}
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between pb-1 mb-2">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
+                    Fallback Chain
+                  </h4>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-mono text-[var(--text-muted)]">Auto-fallback:</span>
+                    <ToggleSwitch
+                      checked={transcription.auto_fallback}
+                      onChange={(val) => void saveTranscription({ ...transcription, auto_fallback: val })}
+                    />
+                  </div>
+                </div>
+
+                <div className={transcription.auto_fallback ? 'grid grid-cols-2 sm:grid-cols-4 gap-2.5' : 'grid grid-cols-2 sm:grid-cols-4 gap-2.5 opacity-40 pointer-events-none'}>
+                  {fallbackEngines.map((fb) => (
+                    <ChoiceCard
+                      key={fb.id}
+                      icon={<ShieldCheck className="w-5 h-5 stroke-[2]" />}
+                      title={fb.label}
+                      selected={transcription.fallback_provider === fb.id}
+                      onClick={() => void saveTranscription({ ...transcription, fallback_provider: fb.id })}
+                    />
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {transcriptionNotice && (
+              <span className="text-[11px] font-mono text-[var(--accent-lime)]">{transcriptionNotice}</span>
+            )}
+          </div>
+        );
+      }
+
+      case 'tools.ingestion': {
+        const yt = toolsData?.ytdlp;
+        return (
+          <div className="space-y-4">
+            <SettingCard
+              icon={<Cloud className="w-4 h-4 text-[var(--accent-lime)] stroke-[2.2]" />}
+              title="yt-dlp Stream Broker"
+              right={
+                <span className="text-xs font-mono text-[var(--text-muted)]">
+                  {yt?.version ? `v${yt.version}` : 'Not installed'}
+                </span>
+              }
+            >
+              <div className="mt-2">
+                <CardPill
+                  text={yt?.status === 'ready' ? 'Stream broker ready' : 'Stream broker missing or error'}
+                  tone={yt?.status === 'ready' ? 'ok' : 'warn'}
+                />
+              </div>
+            </SettingCard>
+
+            <div>
+              <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono mb-2">
+                Ingestion Limits
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="p-3.5 rounded-2xl bg-[var(--bg-app)]">
+                  <span className="text-[10px] uppercase font-mono text-[var(--text-muted)] block">Max Download Size</span>
+                  <span className="text-sm font-bold text-[var(--text-primary)] block mt-1">{yt?.max_download_size_mb ?? 250} MB</span>
+                </div>
+                <div className="p-3.5 rounded-2xl bg-[var(--bg-app)]">
+                  <span className="text-[10px] uppercase font-mono text-[var(--text-muted)] block">Max Video Duration</span>
+                  <span className="text-sm font-bold text-[var(--text-primary)] block mt-1">{yt?.max_duration_seconds ?? 300} seconds</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      case 'tools.vision':
+      case 'analysis.frames': {
+        const cv = toolsData?.cv_forensics;
+        return (
+          <div className="space-y-4">
+            <p className="text-xs text-[var(--text-secondary)] font-medium">
+              Calibrated frame sampling depth and computer vision forensics.
+            </p>
+            <div>
+              <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono mb-2">
+                Frame Sampling
+              </h4>
+              <div className="grid grid-cols-3 gap-2.5">
+                {FRAME_SAMPLE_OPTIONS.map((count) => (
+                  <ChoiceCard
+                    key={count}
+                    icon={<Film className="w-5 h-5 stroke-[2]" />}
+                    title={`${count} frames`}
+                    hint={count === 30 ? 'Calibrated depth' : count === 12 ? 'Fast preview' : 'Deep audit'}
+                    selected={media.frame_sample_count === count}
+                    onClick={() => saveMedia({ ...media, frame_sample_count: count })}
+                  />
+                ))}
+              </div>
+            </div>
 
             <SettingCard
-              icon={<Wrench className="w-4 h-4 text-[var(--accent-lime)] stroke-[2.2]" />}
-              title="Toolchain refresh"
-              description="Click any card above to configure that tool, or refresh to query live status."
+              icon={<Cpu className="w-4 h-4 text-[var(--accent-lime)] stroke-[2]" />}
+              title="Vision Model & Heuristics"
               right={
-                <button
-                  onClick={() => void loadTools()}
-                  disabled={toolsLoading}
-                  aria-label="Refresh tools status"
-                  className="w-7 h-7 rounded-full flex items-center justify-center bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer disabled:opacity-60"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${toolsLoading ? 'animate-spin' : ''}`} />
-                </button>
+                <CardPill
+                  text={cv?.vision_model?.mode === 'hybrid_model' ? 'Learned model ready' : 'Frequency heuristics only'}
+                  tone={cv?.vision_model?.mode === 'hybrid_model' ? 'ok' : 'neutral'}
+                />
               }
             />
 
-            <p className="text-[11px] text-[var(--text-muted)] leading-relaxed px-1">
-              AI engines (Ollama, OpenAI, Anthropic and the fusion meta-learner) are configured
-              under AI Engine, not here.
-            </p>
+            {mediaNotice && (
+              <span className="text-[11px] font-mono text-[var(--accent-lime)]">{mediaNotice}</span>
+            )}
           </div>
         );
       }
@@ -2258,7 +2515,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               return (
                 <button
                   key={node.id}
-                  onClick={() => goToNode(node.id)}
+                  onClick={() => goToNode(node.id, true)}
                   aria-current={isActive ? 'page' : undefined}
                   className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl text-xs font-semibold transition-colors duration-150 cursor-pointer ${
                     isActive
@@ -2282,7 +2539,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div
                 key={`${currentNode.id}:${trimmedQuery ? 'search' : 'view'}`}
                 className={`space-y-4 ${
-                  direction === 'forward' ? 'animate-settings-forward' : 'animate-settings-back'
+                  direction === 'up'
+                    ? 'animate-settings-up'
+                    : direction === 'down'
+                      ? 'animate-settings-down'
+                      : direction === 'forward'
+                        ? 'animate-settings-forward'
+                        : 'animate-settings-back'
                 }`}
               >
                 {renderPane()}
