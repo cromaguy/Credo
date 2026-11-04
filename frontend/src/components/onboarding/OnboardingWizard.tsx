@@ -4,7 +4,12 @@ import type { LLMConfig, OllamaStatus } from '../../types/credo';
 import { OllamaModelManager } from '../settings/OllamaModelManager';
 import { EngineRecoveryPanel } from '../system/EngineRecoveryPanel';
 import { CredoLogo } from '../common/CredoLogo';
-import { DEFAULT_OLLAMA_URL, isModelInstalled } from '../../utils/ollama';
+import {
+  AUTO_OLLAMA_MODEL,
+  DEFAULT_OLLAMA_URL,
+  isAutoModel,
+  isModelInstalled,
+} from '../../utils/ollama';
 
 interface OnboardingWizardProps {
   isOpen: boolean;
@@ -117,14 +122,17 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   const backendReady = backendUp || apiOnline === true;
   const ollamaReady = Boolean(ollamaStatus?.running);
   const modelReady = Boolean(
-    ollamaStatus?.running && isModelInstalled(localConfig.model || '', ollamaStatus.models)
+    ollamaStatus?.running &&
+      (isAutoModel(localConfig.model)
+        ? (ollamaStatus.models?.length ?? 0) > 0
+        : isModelInstalled(localConfig.model || '', ollamaStatus.models))
   );
   const isOllamaSelected = localConfig.provider === 'ollama';
   const canLeaveEngineStep = localConfig.provider === 'offline' ? backendReady : ollamaReady;
   const activeEngineLabel =
     localConfig.provider === 'offline'
       ? 'Offline heuristics'
-      : `Ollama · ${localConfig.model || 'llama3:latest'}`;
+      : `Ollama · ${isAutoModel(localConfig.model) ? 'Auto (installed models)' : localConfig.model}`;
 
   const goTo = (next: number) => {
     setDirection(next >= step ? 'forward' : 'back');
@@ -320,12 +328,22 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                     return (
                       <button
                         key={option.id}
-                        onClick={() =>
+                        onClick={() => {
+                          const nextModel =
+                            option.id === 'ollama' &&
+                            !isAutoModel(localConfig.model) &&
+                            !isModelInstalled(
+                              localConfig.model || '',
+                              ollamaStatus?.models ?? []
+                            )
+                              ? AUTO_OLLAMA_MODEL
+                              : localConfig.model;
                           setLocalConfig({
                             ...localConfig,
                             provider: option.id as LLMConfig['provider'],
-                          })
-                        }
+                            model: nextModel,
+                          });
+                        }}
                         className={`w-full p-5 rounded-3xl text-left transition-all cursor-pointer ${
                           isSelected
                             ? 'bg-accent-active font-bold'
@@ -350,7 +368,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                   {isOllamaSelected ? (
                     <OllamaModelManager
                       baseUrl={baseUrl}
-                      selectedModel={localConfig.model || 'llama3:latest'}
+                      selectedModel={localConfig.model || AUTO_OLLAMA_MODEL}
                       onSelectModel={(model) => setLocalConfig({ ...localConfig, model })}
                       onStatusChange={setOllamaStatus}
                     />

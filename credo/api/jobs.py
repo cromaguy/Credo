@@ -7,12 +7,30 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
+from credo.config import settings, snapshot_transcription_config
 from credo.detectors.llm_client import create_llm_client
 from credo.orchestrator import CredoPipeline
 from credo.preprocessing.pipeline import ScanCancelledException
 from credo.schemas import TrustScoreCard
 
 logger = logging.getLogger(__name__)
+
+
+def _snapshot_llm_config(llm_config: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Freezes the engine choice for one job, filling in current defaults."""
+    config = dict(llm_config or {})
+    if not config.get("provider"):
+        config["provider"] = settings.llm_provider
+    if config.get("provider") == "ollama":
+        config["model"] = config.get("model") or settings.ollama_model
+        config["base_url"] = config.get("base_url") or settings.ollama_base_url
+    return config
+
+
+def _cancel_message(reason: Optional[str]) -> str:
+    if reason == "superseded":
+        return "Scan superseded by a newer verification."
+    return "Scan cancelled by user."
 
 
 class VerificationJob:
@@ -27,10 +45,13 @@ class VerificationJob:
     ):
         self.job_id = job_id
         self.source_url = source_url
-        self.llm_config = llm_config or {}
+        self.llm_config = _snapshot_llm_config(llm_config)
+        self.transcription_config = snapshot_transcription_config()
         self.target_video_id = video_id
         self.status = "queued"  # queued, running, completed, failed, cancelled
         self.cancel_requested = False
+        # "user" for an explicit Cancel/Reset, "superseded" when a newer scan replaces it.
+        self.cancel_reason: Optional[str] = None
         self.created_at = datetime.now(timezone.utc).isoformat()
         self.updated_at = self.created_at
         self.progress: Dict[str, Any] = {
@@ -121,16 +142,18 @@ class JobManager:
     def get_job(self, job_id: str) -> Optional[VerificationJob]:
         return self.jobs.get(job_id)
 
-    def cancel_job(self, job_id: str) -> bool:
+    def cancel_job(self, job_id: str, reason: str = "user") -> bool:
         """Flags an in-flight job as cancelled and notifies its subscribers."""
         job = self.get_job(job_id)
         if not job or job.status in ("completed", "failed", "cancelled"):
             return False
 
         job.cancel_requested = True
+        job.cancel_reason = reason
         job.status = "cancelled"
-        job.progress = {**job.progress, "stage": "cancelled", "message": "Scan cancelled by user."}
-        job.broadcast("cancel", {"message": "Scan cancelled by user."})
+        job.progress = {**job.progress, "stage": "cancelled", "message": _cancel_message(reason)}
+        job.broadcast("cancel", {"message": _cancel_message(reason)})
+        logger.info(f"Verification job {job_id} cancellation requested (reason: {reason}).")
         return True
 
     def list_jobs(self) -> List[Dict[str, Any]]:
@@ -168,14 +191,19 @@ class JobManager:
                 llm_client=llm_client,
                 target_video_id=job.target_video_id,
                 is_cancelled=lambda: job.cancel_requested,
+                asr_config=job.transcription_config,
             )
 
         try:
             scorecard = await loop.run_in_executor(self._executor, _execute)
             if job.cancel_requested:
                 job.status = "cancelled"
-                job.progress = {**job.progress, "stage": "cancelled", "message": "Verification cancelled."}
-                job.broadcast("cancel", {"message": "Verification cancelled."})
+                job.progress = {
+                    **job.progress,
+                    "stage": "cancelled",
+                    "message": _cancel_message(job.cancel_reason),
+                }
+                job.broadcast("cancel", {"message": _cancel_message(job.cancel_reason)})
                 return
 
             job.scorecard = scorecard
@@ -188,10 +216,19 @@ class JobManager:
             }
             job.broadcast("complete", scorecard.model_dump())
         except ScanCancelledException:
-            logger.info(f"Verification job {job_id} cancelled by user.")
+            if job.cancel_reason == "user":
+                logger.info(f"Verification job {job_id} cancelled by user.")
+            else:
+                logger.info(
+                    f"Verification job {job_id} stopped: superseded by a newer scan."
+                )
             job.status = "cancelled"
-            job.progress = {**job.progress, "stage": "cancelled", "message": "Verification cancelled."}
-            job.broadcast("cancel", {"message": "Verification cancelled."})
+            job.progress = {
+                **job.progress,
+                "stage": "cancelled",
+                "message": _cancel_message(job.cancel_reason),
+            }
+            job.broadcast("cancel", {"message": _cancel_message(job.cancel_reason)})
         except Exception as e:
             if job.cancel_requested:
                 logger.info(f"Verification job {job_id} cancelled during exception handling.")

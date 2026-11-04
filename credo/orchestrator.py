@@ -4,6 +4,7 @@ import logging
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
+from credo.config import TranscriptionRuntimeConfig
 from credo.detectors.audio_detector import AudioDetector
 from credo.detectors.claim_verifier import ClaimVerifier
 from credo.detectors.llm_client import BaseLLMClient
@@ -90,6 +91,7 @@ class CredoPipeline:
         llm_client: BaseLLMClient | None = None,
         target_video_id: str | None = None,
         is_cancelled: Callable[[], bool] | None = None,
+        asr_config: TranscriptionRuntimeConfig | None = None,
     ) -> TrustScoreCard:
         """Runs end-to-end verification pipeline on a video URL or local file."""
 
@@ -125,8 +127,15 @@ class CredoPipeline:
         )
         try:
             features = self.preprocessor.process(
-                ingestion, notify_fn=notify, is_cancelled=is_cancelled
+                ingestion, notify_fn=notify, is_cancelled=is_cancelled, asr_config=asr_config
             )
+        except ScanCancelledException:
+            # A deliberate stop is not a preprocessing failure; reporting it as one
+            # hid the real error that preceded it.
+            logger.info(
+                f"Level 1 preprocessing for video_id {ingestion.video_id} stopped on cancellation."
+            )
+            raise
         except Exception as e:
             logger.error(
                 f"Level 1 preprocessing failed for video_id {ingestion.video_id}: {e}"

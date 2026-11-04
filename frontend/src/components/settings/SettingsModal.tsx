@@ -36,6 +36,7 @@ import {
   Download,
   RotateCw,
 } from 'lucide-react';
+import { AUTO_OLLAMA_MODEL, isAutoModel, isModelInstalled } from '../../utils/ollama';
 import type { SystemToolsTelemetry, ToolRunStatus } from '../../types/credo';
 import {
   fetchToolsTelemetry,
@@ -80,10 +81,8 @@ interface SettingsModalProps {
 const MODAL_EXIT_MS = 200;
 
 interface MediaSettings {
-  speech_enabled: boolean;
-  asr_model: string;
+  // Speech engine/model live in the Transcription tab (single source of truth).
   frame_sample_count: number;
-  available_asr_models?: string[];
 }
 
 const FRAME_SAMPLE_OPTIONS = [12, 30, 60];
@@ -523,10 +522,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [savedNotice, setSavedNotice] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [media, setMedia] = useState<MediaSettings>({
-    speech_enabled: true,
-    asr_model: 'base',
     frame_sample_count: 30,
-    available_asr_models: ['tiny', 'base', 'small', 'medium'],
   });
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
   const [ollamaStatus, setOllamaStatus] = useState<OllamaStatus | null>(null);
@@ -799,7 +795,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const activateProvider = (provider: LLMConfig['provider']) => {
     setLocalConfig((prev) => {
       if (provider !== 'openai' && provider !== 'anthropic') {
-        return { ...prev, provider };
+        if (provider !== 'ollama') return { ...prev, provider };
+        const installed = ollamaStatus?.models ?? [];
+        const keepModel =
+          isAutoModel(prev.model) || isModelInstalled(prev.model || '', installed);
+        return { ...prev, provider, model: keepModel ? prev.model : AUTO_OLLAMA_MODEL };
       }
       return {
         ...prev,
@@ -857,11 +857,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const resp = await fetch('/api/v1/settings/media', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          speech_enabled: next.speech_enabled,
-          asr_model: next.asr_model,
-          frame_sample_count: next.frame_sample_count,
-        }),
+        body: JSON.stringify({ frame_sample_count: next.frame_sample_count }),
       });
       if (!resp.ok) {
         setMediaNotice('Could not save media settings.');
@@ -1002,7 +998,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     config.provider === 'offline'
       ? 'Offline heuristics'
       : config.provider === 'ollama'
-        ? `Ollama · ${config.model || 'llama3:latest'}`
+        ? `Ollama · ${isAutoModel(config.model) ? 'Auto (installed models)' : config.model}`
         : `${config.provider} · ${config.model || 'default'}`;
 
   const origin = typeof window === 'undefined' ? '' : window.location.origin;
@@ -1555,7 +1551,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             <OllamaModelManager
               baseUrl={localConfig.base_url || 'http://localhost:11434'}
-              selectedModel={localConfig.model || 'llama3:latest'}
+              selectedModel={localConfig.model || AUTO_OLLAMA_MODEL}
               onSelectModel={(model) => setLocalConfig({ ...localConfig, model })}
             />
 

@@ -5,7 +5,7 @@ import logging
 
 from typing import Any, Callable, Optional
 
-from credo.config import settings
+from credo.config import TranscriptionRuntimeConfig, settings
 from credo.ingestion.content_lake import ContentLake
 from credo.schemas import (
     IngestionResult,
@@ -31,6 +31,7 @@ class PreprocessingPipeline:
         ingestion: IngestionResult,
         notify_fn: Optional[Callable[[int, str, str, int], None]] = None,
         is_cancelled: Optional[Callable[[], bool]] = None,
+        asr_config: Optional[TranscriptionRuntimeConfig] = None,
     ) -> PreprocessedFeatures:
         """Executes full Level 1 feature engineering flow with sub-level progress events."""
         if is_cancelled and is_cancelled():
@@ -103,6 +104,7 @@ class PreprocessingPipeline:
             title=ingestion.title or "",
             description=ingestion.description or "",
             duration_s=ingestion.duration_seconds or 30.0,
+            config=asr_config,
         )
 
         if is_cancelled and is_cancelled():

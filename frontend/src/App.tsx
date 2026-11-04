@@ -26,7 +26,13 @@ import { InsightsView } from './components/views/InsightsView';
 import { useTheme } from './hooks/useTheme';
 import { usePreferences } from './hooks/usePreferences';
 import { useLLMSettings } from './hooks/useLLMSettings';
-import { DEFAULT_OLLAMA_URL, isEngineBroken } from './utils/ollama';
+import {
+  AUTO_OLLAMA_MODEL,
+  DEFAULT_OLLAMA_URL,
+  isAutoModel,
+  isEngineBroken,
+  isModelInstalled,
+} from './utils/ollama';
 import { installConsoleCapture } from './utils/consoleBuffer';
 import type { JobProgress, ReportSummary, TrustScoreCard } from './types/credo';
 
@@ -336,8 +342,18 @@ export function App() {
           cache: 'no-store',
         });
         const status = await resp.json();
-        if (!cancelled && isEngineBroken(llmConfig.provider, llmConfig.model, status)) {
+        if (cancelled) return;
+        if (isEngineBroken(llmConfig.provider, llmConfig.model, status)) {
           setIsOnboardingOpen(true);
+          return;
+        }
+        if (
+          status?.running &&
+          (status.models?.length ?? 0) > 0 &&
+          !isAutoModel(llmConfig.model) &&
+          !isModelInstalled(llmConfig.model || '', status.models)
+        ) {
+          saveLLMConfig({ ...llmConfig, model: AUTO_OLLAMA_MODEL });
         }
       } catch {
         // /health already answered, so a failed probe here is not worth interrupting for.
@@ -347,7 +363,14 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [apiOnline, llmConfig.provider, llmConfig.model, llmConfig.base_url, isOnboardingOpen]);
+  }, [
+    apiOnline,
+    llmConfig.provider,
+    llmConfig.model,
+    llmConfig.base_url,
+    isOnboardingOpen,
+    saveLLMConfig,
+  ]);
 
   const handleOnboardingComplete = () => {
     localStorage.setItem(ONBOARDING_SEEN_KEY, new Date().toISOString());
@@ -626,7 +649,18 @@ export function App() {
     });
   };
 
+  const supersedeInFlightJob = () => {
+    const inFlightJob = jobIdRef.current;
+    if (!inFlightJob) return;
+    streamRef.current?.close();
+    streamRef.current = null;
+    jobIdRef.current = null;
+    setActiveJobId(null);
+    fetch(`/api/v1/jobs/${inFlightJob}?reason=superseded`, { method: 'DELETE' }).catch(() => {});
+  };
+
   const handleAnalyzeUrl = async (url: string) => {
+    supersedeInFlightJob();
     setErrorMsg(null);
     setActiveUrl(url);
     setActiveScanUrl(url);
@@ -667,6 +701,7 @@ export function App() {
   };
 
   const handleUploadFile = async (file: File) => {
+    supersedeInFlightJob();
     setErrorMsg(null);
     setActiveUrl(file.name);
     setActiveScanUrl(file.name);

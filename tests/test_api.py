@@ -99,33 +99,48 @@ def test_reports_api():
 def test_media_settings_persist_to_disk(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "credo_data_dir", str(tmp_path))
 
-    resp = client.post(
-        "/api/v1/settings/media",
-        json={"speech_enabled": False, "asr_model": "small", "frame_sample_count": 60},
-    )
+    resp = client.post("/api/v1/settings/media", json={"frame_sample_count": 60})
     assert resp.status_code == 200
 
     saved = json.loads(media_settings_path().read_text(encoding="utf-8"))
-    assert saved == {"speech_enabled": False, "asr_model": "small", "frame_sample_count": 60}
+    assert saved == {"frame_sample_count": 60}
 
-    # A restarted process must pick the saved values back up.
-    monkeypatch.setattr(settings, "asr_enabled", True)
-    monkeypatch.setattr(settings, "asr_model", "base")
+    # A restarted process must pick the saved value back up.
     monkeypatch.setattr(settings, "frame_sample_count", 30)
     apply_persisted_media_settings()
-    assert (settings.asr_enabled, settings.asr_model, settings.frame_sample_count) == (
-        False,
-        "small",
-        60,
-    )
+    assert settings.frame_sample_count == 60
 
 
 def test_media_settings_rejects_invalid_values():
-    assert client.post("/api/v1/settings/media", json={"asr_model": "huge"}).status_code == 422
     assert (
         client.post("/api/v1/settings/media", json={"frame_sample_count": 500}).status_code
         == 422
     )
+
+
+def test_media_settings_do_not_override_transcription_model(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "credo_data_dir", str(tmp_path))
+    payload = {
+        "enabled": True,
+        "provider": "faster-whisper",
+        "model": "turbo",
+        "language": "auto",
+        "task": "transcribe",
+        "auto_fallback": True,
+        "fallback_provider": "none",
+    }
+    assert client.post("/api/v1/settings/transcription", json=payload).status_code == 200
+    assert client.post("/api/v1/settings/media", json={"frame_sample_count": 60}).status_code == 200
+    assert client.get("/api/v1/settings/transcription").json()["model"] == "turbo"
+
+
+def test_transcription_snapshot_is_isolated(monkeypatch):
+    from credo.config import snapshot_transcription_config
+
+    monkeypatch.setattr(settings, "asr_model", "turbo")
+    snapshot = snapshot_transcription_config()
+    monkeypatch.setattr(settings, "asr_model", "base")
+    assert snapshot.model == "turbo"
 
 
 def test_llm_settings_api():
@@ -196,7 +211,7 @@ def test_llm_settings_persist_to_disk(tmp_path, monkeypatch):
     # Restore settings
     settings.llm_provider = "ollama"
     settings.ollama_base_url = "http://localhost:11434"
-    settings.ollama_model = "llama3"
+    settings.ollama_model = "auto"
 
 
 

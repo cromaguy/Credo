@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ logger = logging.getLogger(__name__)
 ASR_MODELS = ["tiny", "base", "small", "medium", "turbo", "large-v3-turbo"]
 ASR_PROVIDERS = ["faster-whisper", "openai", "subtitles"]
 ASR_TASKS = ["transcribe", "translate"]
+ASR_FALLBACK_PROVIDERS = ["subtitles", "openai", "metadata", "none"]
 FRAME_SAMPLE_MIN = 6
 FRAME_SAMPLE_MAX = 120
 LLM_PROVIDERS = ["ollama", "offline", "openai", "anthropic", "custom_openai"]
@@ -39,11 +41,14 @@ class Settings(BaseSettings):
     asr_fallback_provider: str = "subtitles"
     openai_whisper_model: str = "whisper-1"
     asr_compute_type: str = "int8"
+    # CPU transcription of the capped audio can take minutes (turbo int8 runs at
+    # roughly 2x realtime), so the ASR budget must not be a short HTTP-style value.
+    asr_timeout_seconds: int = 600
     frame_sample_count: int = 30
 
     llm_provider: str = "ollama"
     ollama_base_url: str = "http://localhost:11434"
-    ollama_model: str = "llama3"
+    ollama_model: str = "auto"
     # Seconds to wait for a local generation. Local models without a GPU can take
     # far longer than a cloud API, and a short timeout silently falls back to rules.
     ollama_timeout: int = 300
@@ -97,37 +102,35 @@ def load_persisted_media_settings() -> dict[str, Any]:
 
 
 def apply_persisted_media_settings() -> dict[str, Any]:
-    """Overrides media analysis settings with the persisted values saved from the UI.
+    """Overrides frame sampling with the persisted value saved from the UI.
 
-    The saved file wins over environment values so a toggle made in Settings still
-    holds after a restart even when the same key exists in `.env`.
+    Speech settings are deliberately not read here: transcription.json is the
+    single source of truth for the ASR engine and model.
     """
     data = load_persisted_media_settings()
 
-    if isinstance(data.get("speech_enabled"), bool):
-        settings.asr_enabled = data["speech_enabled"]
-    if data.get("asr_model") in ASR_MODELS:
-        settings.asr_model = data["asr_model"]
     frames = data.get("frame_sample_count")
     if isinstance(frames, int) and FRAME_SAMPLE_MIN <= frames <= FRAME_SAMPLE_MAX:
         settings.frame_sample_count = frames
+
+    # One-time migration for installs that still only have the old keys here.
+    transcription_path = Path(settings.credo_data_dir) / "settings" / "transcription.json"
+    if not transcription_path.exists():
+        if isinstance(data.get("speech_enabled"), bool):
+            settings.asr_enabled = data["speech_enabled"]
+        if data.get("asr_model") in ASR_MODELS:
+            settings.asr_model = data["asr_model"]
     return data
 
 
-def save_media_settings(speech_enabled: bool, asr_model: str, frame_sample_count: int) -> Path:
-    """Persists media analysis settings and applies them to the running process."""
-    if asr_model not in ASR_MODELS:
-        raise ValueError(f"Unsupported ASR model '{asr_model}'.")
+def save_media_settings(frame_sample_count: int) -> Path:
+    """Persists frame sampling depth; speech settings live in transcription.json."""
     if not FRAME_SAMPLE_MIN <= frame_sample_count <= FRAME_SAMPLE_MAX:
         raise ValueError(
             f"frame_sample_count must be between {FRAME_SAMPLE_MIN} and {FRAME_SAMPLE_MAX}."
         )
 
-    payload = {
-        "speech_enabled": bool(speech_enabled),
-        "asr_model": asr_model,
-        "frame_sample_count": int(frame_sample_count),
-    }
+    payload = {"frame_sample_count": int(frame_sample_count)}
     path = media_settings_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = path.with_suffix(".json.tmp")
@@ -135,8 +138,6 @@ def save_media_settings(speech_enabled: bool, asr_model: str, frame_sample_count
         json.dump(payload, f, indent=2)
     os.replace(tmp_path, path)
 
-    settings.asr_enabled = payload["speech_enabled"]
-    settings.asr_model = payload["asr_model"]
     settings.frame_sample_count = payload["frame_sample_count"]
     return path
 
@@ -166,8 +167,8 @@ def apply_persisted_llm_settings() -> dict[str, Any]:
 
     if data.get("provider") in LLM_PROVIDERS:
         settings.llm_provider = data["provider"]
-    if isinstance(data.get("model"), str) and data["model"].strip():
-        settings.ollama_model = data["model"]
+    if isinstance(data.get("model"), str):
+        settings.ollama_model = data["model"].strip() or "auto"
     if isinstance(data.get("base_url"), str) and data["base_url"].strip():
         settings.ollama_base_url = data["base_url"]
     return data
@@ -191,8 +192,7 @@ def save_llm_settings(provider: str, model: str | None, base_url: str | None) ->
     os.replace(tmp_path, path)
 
     settings.llm_provider = payload["provider"]
-    if payload["model"]:
-        settings.ollama_model = payload["model"]
+    settings.ollama_model = payload["model"] or "auto"
     if payload["base_url"]:
         settings.ollama_base_url = payload["base_url"]
     return path
@@ -253,6 +253,42 @@ apply_persisted_llm_settings()
 apply_persisted_tools_settings()
 
 
+@dataclass(frozen=True)
+class TranscriptionRuntimeConfig:
+    """Immutable ASR settings captured when a job is created.
+
+    The settings object is global, so without this snapshot editing the model or
+    language mid-scan would change what an already-running job is doing.
+    """
+
+    enabled: bool
+    provider: str
+    model: str
+    language: str
+    task: str
+    auto_fallback: bool
+    fallback_provider: str
+    compute_type: str
+    device: str
+    timeout_seconds: float
+
+
+def snapshot_transcription_config() -> TranscriptionRuntimeConfig:
+    """Freezes the current ASR settings for one job."""
+    return TranscriptionRuntimeConfig(
+        enabled=bool(settings.asr_enabled),
+        provider=(settings.asr_provider or "faster-whisper").lower(),
+        model=settings.asr_model,
+        language=settings.asr_language,
+        task=settings.asr_task,
+        auto_fallback=bool(settings.asr_auto_fallback),
+        fallback_provider=(settings.asr_fallback_provider or "subtitles").lower(),
+        compute_type=settings.asr_compute_type,
+        device=settings.device,
+        timeout_seconds=float(settings.asr_timeout_seconds or 600),
+    )
+
+
 def transcription_settings_path() -> Path:
     """Location of the transcription settings written by the UI."""
     return Path(settings.credo_data_dir) / "settings" / "transcription.json"
@@ -287,8 +323,8 @@ def apply_persisted_transcription_settings() -> dict[str, Any]:
         settings.asr_task = data["task"]
     if isinstance(data.get("auto_fallback"), bool):
         settings.asr_auto_fallback = data["auto_fallback"]
-    if isinstance(data.get("fallback_provider"), str):
-        settings.asr_fallback_provider = data["fallback_provider"].strip().lower()
+    if data.get("fallback_provider") in ASR_FALLBACK_PROVIDERS:
+        settings.asr_fallback_provider = data["fallback_provider"]
     return data
 
 
@@ -308,6 +344,8 @@ def save_transcription_settings(
         raise ValueError(f"Unsupported ASR provider '{provider}'.")
     if task not in ASR_TASKS:
         raise ValueError(f"Unsupported ASR task '{task}'.")
+    if fallback_provider not in ASR_FALLBACK_PROVIDERS:
+        raise ValueError(f"Unsupported ASR fallback provider '{fallback_provider}'.")
 
     payload = {
         "enabled": bool(enabled),

@@ -18,6 +18,16 @@ _MODEL_CACHE: dict[tuple[str, str, str], Any] = {}
 MAX_ASR_AUDIO_DURATION_S = 120.0  # Cap speech transcription to the first 2 minutes for speed
 
 
+def _describe_error(error: BaseException) -> str:
+    """Returns a non-empty reason, since TimeoutError and friends stringify to ''."""
+    message = str(error).strip()
+    if message:
+        return message
+    if isinstance(error, concurrent.futures.TimeoutError):
+        return "timed out"
+    return type(error).__name__
+
+
 def parse_vtt_subtitles(vtt_path: Path) -> List[TranscriptSegment]:
     """Parses WebVTT subtitle files into timestamped TranscriptSegments."""
     if not vtt_path.exists():
@@ -266,12 +276,23 @@ def transcribe_with_openai_whisper(
 
 
 def extract_transcript(
-    wav_path: str, video_dir: Path, title: str = "", description: str = "", duration_s: float = 30.0
+    wav_path: str,
+    video_dir: Path,
+    title: str = "",
+    description: str = "",
+    duration_s: float = 30.0,
+    config: "TranscriptionRuntimeConfig | None" = None,
 ) -> Tuple[List[TranscriptSegment], str, str]:
     """
     Extracts speech transcripts supporting faster-whisper, OpenAI Whisper API,
     VTT subtitles, and structured fallback execution.
+
+    ``config`` is the per-job snapshot; when omitted the current settings are used.
     """
+    if config is None:
+        from credo.config import snapshot_transcription_config
+
+        config = snapshot_transcription_config()
     # 1. Check for subtitles if available or preferred
     vtt_files = list(video_dir.glob("*.vtt"))
     if vtt_files:
@@ -281,16 +302,16 @@ def extract_transcript(
             record_tool_run("whisper", True, f"Parsed {len(segments)} segments from VTT subtitles")
             return segments, full_text, "vtt"
 
-    if not settings.asr_enabled:
+    if not config.enabled:
         segments, full_text = synthesize_transcript(title, description, duration_s)
         return segments, full_text, "metadata"
 
-    provider = getattr(settings, "asr_provider", "faster-whisper").lower()
-    auto_fallback = getattr(settings, "asr_auto_fallback", True)
-    fallback_provider = getattr(settings, "asr_fallback_provider", "metadata").lower()
-    language = getattr(settings, "asr_language", "auto")
-    task = getattr(settings, "asr_task", "transcribe")
-    model_name = getattr(settings, "asr_model", "turbo")
+    provider = config.provider
+    auto_fallback = config.auto_fallback
+    fallback_provider = config.fallback_provider
+    language = config.language
+    task = config.task
+    model_name = config.model
 
     segments: List[TranscriptSegment] = []
     primary_error: Exception | None = None
@@ -309,17 +330,33 @@ def extract_transcript(
         else:
             # Default: faster-whisper
             logger.info(f"Running local faster-whisper on {wav_path} (model={model_name}, lang={language}, task={task})...")
-            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            asr_timeout_s = config.timeout_seconds
+            # A CPU turbo model transcribes roughly twice as slow as realtime, so
+            # the budget must cover the capped audio plus model load. The pool is
+            # shut down without waiting, otherwise a timed-out transcription keeps
+            # blocking the scan for its full runtime before the error surfaces.
+            pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+            try:
                 future = pool.submit(
                     transcribe_with_faster_whisper,
                     wav_path,
                     model_size=model_name,
-                    compute_type=settings.asr_compute_type,
-                    device=settings.device,
+                    compute_type=config.compute_type,
+                    device=config.device,
                     language=language,
                     task=task,
                 )
-                segments = future.result(timeout=40.0)
+                try:
+                    segments = future.result(timeout=asr_timeout_s)
+                except concurrent.futures.TimeoutError as timeout_error:
+                    future.cancel()
+                    raise TimeoutError(
+                        f"ASR did not finish within {asr_timeout_s:.0f}s on {config.device} "
+                        f"(model={model_name}, compute_type={config.compute_type}); "
+                        "choose a smaller model or raise the ASR timeout."
+                    ) from timeout_error
+            finally:
+                pool.shutdown(wait=False, cancel_futures=True)
             source_tag = "faster_whisper"
 
         if segments:
@@ -337,16 +374,17 @@ def extract_transcript(
 
     except Exception as e:
         primary_error = e
-        logger.warning(f"Primary transcription ({provider}) failed: {e}")
+        logger.warning(f"Primary transcription ({provider}) failed: {_describe_error(e)}")
 
     # 3. Handle Fallback Execution if Primary Failed
     if primary_error:
-        record_tool_run("whisper", False, f"Primary ASR ({provider}) failed: {primary_error}")
+        error_detail = _describe_error(primary_error)
+        record_tool_run("whisper", False, f"Primary ASR ({provider}) failed: {error_detail}")
 
         if not auto_fallback:
             raise PipelineToolError(
                 "transcription",
-                f"Speech transcription failed with primary engine '{provider}': {primary_error}. "
+                f"Speech transcription failed with primary engine '{provider}': {error_detail}. "
                 "Enable Auto-Fallback in Settings -> Tools -> Transcription or adjust model.",
                 stage="level_1_preprocessing",
             ) from primary_error
@@ -364,19 +402,21 @@ def extract_transcript(
                     )
                     return segments, full_text, "asr_fallback_openai"
             except Exception as fb_err:
-                logger.warning(f"Fallback OpenAI Whisper also failed: {fb_err}")
+                logger.warning(f"Fallback OpenAI Whisper also failed: {_describe_error(fb_err)}")
 
-        # Safety Net: metadata synthesis
-        if fallback_provider in ("metadata", "openai", "subtitles"):
+        # Metadata synthesis is a deliberate choice, never an implicit safety net:
+        # inventing speech from the title would hide a failed ASR and hand the
+        # detectors a transcript of content that was never heard.
+        if fallback_provider == "metadata":
             segments, full_text = synthesize_transcript(title, description, duration_s)
-            record_tool_run(
-                "whisper", True, f"Fell back to metadata synthesis ({primary_error})"
-            )
             return segments, full_text, "metadata"
 
+        # 'subtitles' can only fall back to real VTT tracks, and the VTT pass above
+        # already found none; 'none' means fail loudly. Both end here.
         raise PipelineToolError(
             "transcription",
-            f"Speech transcription and fallback failed: {primary_error}",
+            f"Speech transcription failed with primary engine '{provider}': {error_detail}. "
+            f"No fallback transcript was available ('{fallback_provider}').",
             stage="level_1_preprocessing",
         ) from primary_error
 

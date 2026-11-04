@@ -37,6 +37,7 @@ from pydantic import BaseModel, HttpUrl
 from credo import __version__
 from credo.api.jobs import JobManager
 from credo.config import (
+    ASR_FALLBACK_PROVIDERS,
     ASR_MODELS,
     ASR_PROVIDERS,
     ASR_TASKS,
@@ -108,8 +109,6 @@ class ProviderModelsRequest(BaseModel):
 
 
 class MediaSettingsRequest(BaseModel):
-    speech_enabled: bool = True
-    asr_model: str = "base"
     frame_sample_count: int = 30
 
 
@@ -348,9 +347,9 @@ def delete_single_report(video_id: str, response: Response):
 
 
 @app.delete("/api/v1/jobs/{job_id}")
-def cancel_verification_job(job_id: str):
+def cancel_verification_job(job_id: str, reason: str = "user"):
     """Cancels an in-flight verification job and notifies its stream subscribers."""
-    if not job_manager.cancel_job(job_id):
+    if not job_manager.cancel_job(job_id, reason=reason):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"No cancellable job '{job_id}'.",
@@ -626,30 +625,20 @@ def get_report_markdown(video_id: str):
 
 @app.get("/api/v1/settings/media")
 def get_media_settings():
-    """Returns how much of a video's speech and frames a scan analyses."""
-    return {
-        "speech_enabled": bool(settings.asr_enabled),
-        "asr_model": settings.asr_model,
-        "available_asr_models": ASR_MODELS,
-        "frame_sample_count": int(settings.frame_sample_count),
-    }
+    """Returns frame sampling depth; speech settings live under /settings/transcription."""
+    return {"frame_sample_count": int(settings.frame_sample_count)}
 
 
 @app.post("/api/v1/settings/media")
 def update_media_settings(req: MediaSettingsRequest):
     """Saves media analysis depth to disk and applies it to subsequent scans."""
-    if req.asr_model not in ASR_MODELS:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=f"Unsupported ASR model '{req.asr_model}'.",
-        )
     if not FRAME_SAMPLE_MIN <= req.frame_sample_count <= FRAME_SAMPLE_MAX:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"frame_sample_count must be between {FRAME_SAMPLE_MIN} and {FRAME_SAMPLE_MAX}.",
         )
 
-    save_media_settings(req.speech_enabled, req.asr_model, req.frame_sample_count)
+    save_media_settings(req.frame_sample_count)
     return get_media_settings()
 
 
@@ -704,6 +693,11 @@ def update_transcription_settings(req: TranscriptionSettingsRequest):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"Unsupported ASR task '{req.task}'.",
+        )
+    if req.fallback_provider not in ASR_FALLBACK_PROVIDERS:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Unsupported ASR fallback provider '{req.fallback_provider}'.",
         )
     save_transcription_settings(
         enabled=req.enabled,
@@ -1050,7 +1044,7 @@ def get_llm_settings():
     return {
         "active_provider": getattr(settings, "llm_provider", "ollama"),
         "ollama_base_url": getattr(settings, "ollama_base_url", "http://localhost:11434"),
-        "ollama_model": getattr(settings, "ollama_model", "llama3"),
+        "ollama_model": getattr(settings, "ollama_model", "auto"),
         "has_openai_key": bool(getattr(settings, "openai_api_key", None)),
         "has_anthropic_key": bool(getattr(settings, "anthropic_api_key", None)),
         "available_providers": [

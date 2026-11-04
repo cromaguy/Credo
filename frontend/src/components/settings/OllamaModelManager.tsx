@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Check, Cpu, Download, Loader2, Search, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Check, Cpu, Download, Loader2, Search, Sparkles, Trash2, X } from 'lucide-react';
 import type { OllamaCatalog, OllamaPull, OllamaStatus } from '../../types/credo';
-import { DEFAULT_OLLAMA_URL, isModelInstalled } from '../../utils/ollama';
+import { AUTO_OLLAMA_MODEL, DEFAULT_OLLAMA_URL, isAutoModel, isModelInstalled } from '../../utils/ollama';
 
 interface OllamaModelManagerProps {
   /** Ollama daemon address to probe and download into. */
@@ -216,7 +216,7 @@ export const OllamaModelManager: React.FC<OllamaModelManagerProps> = ({
 
   const installed = status?.models ?? [];
   const modelOptions =
-    selectedModel && !installed.includes(selectedModel)
+    selectedModel && !isAutoModel(selectedModel) && !installed.includes(selectedModel)
       ? [selectedModel, ...installed]
       : installed;
   const isRunning = Boolean(status?.running);
@@ -235,6 +235,30 @@ export const OllamaModelManager: React.FC<OllamaModelManagerProps> = ({
         <span className="text-[11px] font-semibold text-[var(--text-secondary)] block">
           Installed models
         </span>
+
+        <button
+          onClick={() => onSelectModel(AUTO_OLLAMA_MODEL)}
+          disabled={!isRunning || installed.length === 0}
+          aria-pressed={isAutoModel(selectedModel)}
+          className={`w-full p-3 rounded-2xl text-left transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed flex flex-col ${
+            isAutoModel(selectedModel)
+              ? 'bg-accent-active font-bold'
+              : 'bg-[var(--bg-app)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill)]'
+          }`}
+        >
+          <span className="flex items-start justify-between w-full">
+            <span className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4 stroke-[2]" />
+              <span className="text-xs font-bold">Auto (recommended)</span>
+            </span>
+            {isAutoModel(selectedModel) && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+          </span>
+          <span className="text-[10px] opacity-75 block mt-1 leading-snug">
+            {installed.length > 0
+              ? `Uses the largest of ${installed.length} installed model(s) and switches automatically.`
+              : 'Install a model first; Auto then uses whatever is installed.'}
+          </span>
+        </button>
 
         {modelOptions.length === 0 ? (
           <div className="p-4 rounded-2xl bg-[var(--bg-app)] text-[11px] text-[var(--text-muted)] leading-relaxed">
