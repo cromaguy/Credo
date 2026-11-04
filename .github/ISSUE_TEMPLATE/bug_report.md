@@ -23,10 +23,12 @@ A concise description of what should have occurred.
 
 ## Environment Details
 - OS: [e.g. Ubuntu 22.04 / Windows 11 / macOS 14]
-- Python Version: [e.g. 3.10.12]
-- GPU & CUDA: [e.g. RTX 4090, CUDA 12.1 or CPU]
-- FFmpeg Version: [e.g. 6.0]
+- Python Version: [e.g. 3.12.4 — Credo requires 3.12+]
+- GPU & CUDA: [e.g. RTX 4090, CUDA 12.1, or CPU]
+- FFmpeg / ffprobe Version: [e.g. 7.1 — see `GET /api/v1/system/tools`]
+- AI engine: [Ollama model, OpenAI, Anthropic, or Offline Heuristics]
 - Credo Version / Git Commit: [e.g. `main` @ commit hash]
+- Relevant runtime log lines: [from Settings → Developer → Logs or `GET /api/v1/system/logs`]
 
 ## Additional Context
 Add any other relevant context or screenshots here.

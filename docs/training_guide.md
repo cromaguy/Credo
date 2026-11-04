@@ -1,168 +1,227 @@
-# Credo Model Training Guide
+# Credo Training Guide
 
-This guide details the training methodologies, loss formulations, optimization configurations, and evaluation metrics for Credo's four forensic detectors and the XGBoost meta-learner.
+Credo contains exactly one training program: the Level 3 fusion meta-learner
+(`scripts/train_meta_learner.py`). The four forensic detectors are heuristic and
+have no training loop in this repository; their intended architectures are
+summarised in [§6](#6-detector-training-roadmap) as roadmap, not instructions.
 
 ---
 
-## 1. Overview of Verification Architectures
+## 1. What trains, and on what
 
-| Model Component | Primary Architecture | Input Data | Target Objective |
+| Component | Trainable today | Input | Output |
 |---|---|---|---|
-| **Claim & Intent Verifier** | Sentence-Transformer + RAG Agent (LLM) | WhisperX text + CLIP frame vectors | Contextual attribution & veracity classification |
-| **Visual Forgeries Detector** | ViT-B/16 + EfficientNet-V2 Ensemble | Super-resolved RGB frames ($3 \times 224 \times 224$) | Pixel-level generative artifact & mask detection |
-| **Audio Forgeries Detector** | AASIST (RawNet) + Mel-ResNet34 | 16kHz WAV + Mel-Spectrogram ($128 \times T$) | Synthetic vocoder & voice clone discrimination |
-| **Temporal Splice Detector** | 3D-ResNet18 / ConvLSTM | 30-frame sequence + aligned audio chunk | Cut identification & A/V desync detection |
-| **Fusion Meta-Learner** | XGBoost / Random Forest Classifier | 8-dim tabular forensic feature vector | Unified credibility score with SHAP attribution |
+| Fusion meta-learner | Yes | Six forensic features per video | `meta_learner.json` (XGBoost) or `meta_learner_rf.pkl` (Random Forest) |
+| Claim verifier | No | — | Prompt-configured LLM or rule engine |
+| Visual detector | No | — | Hand-weighted heuristics + optional pretrained HF classifier |
+| Audio detector | No | — | Hand-weighted cutoff/flux heuristics |
+| Splice detector | No | — | SSIM threshold + cross-correlation |
+
+The meta-learner does not see pixels or audio. It learns how to weight the four
+detector outputs into one credibility score.
 
 ---
 
-## 2. Claim & Intent Verifier Training & Tuning
+## 2. Feature vector
 
-### Architecture
-The Claim Verifier uses a two-stage approach:
-1. **Dense Retrieval Stage**: Fine-tunes a bi-encoder (e.g., `BAAI/bge-large-en-v1.5`) using Multiple Negatives Ranking Loss (MNRL) on news claim pairs to retrieve matching fact-checking debunks.
-2. **Reasoning Agent Stage**: LangChain or LlamaIndex agent prompted with Chain-of-Thought (CoT) instructions to compare the video's multimodal context (CLIP visual embeddings, timestamp, geolocation) against retrieved evidence.
+Order is fixed by `MetaLearner.extract_feature_vector` and must match the model:
 
-### Prompt & Verification Contract
-The LLM evaluates whether the visual evidence corroborates the textual narrative:
-```text
-Given:
-- Video Claim: "{claim_text}"
-- Video Visual Context: "{clip_summary_tags}"
-- Video Upload Metadata: "{upload_date}, {platform}"
-- Retrieved Evidence Registry: "{retrieved_snippets}"
-
-Task:
-Determine whether the video matches the claimed event or represents historical recycling/misattribution.
-Output strict JSON with: veracity_label (Supported/Refuted/Unrelated), confidence (0.0-1.0), and reasoning_trace.
-```
-
----
-
-## 3. Visual Forgeries Detector Training
-
-### Objective & Loss Formulation
-Social media datasets exhibit severe class imbalance and subtle boundary artifacts. We employ a compound loss combining Binary Cross-Entropy with Focal Loss to prioritize hard boundary examples:
-
-$$\mathcal{L}_{\text{visual}} = \alpha (1 - p_t)^\gamma \text{BCE}(p, y) + \lambda \mathcal{L}_{\text{mask}}$$
-
-where $\gamma = 2.0$, $\alpha = 0.25$, and $\mathcal{L}_{\text{mask}}$ is Dice Loss over the spatial manipulation mask.
-
-### Robust Data Augmentation Pipeline
-To prevent the model from overfitting to camera noise and breaking on compressed reels, the training pipeline applies adversarial social media transformations via Albumentations:
-- **JPEG Compression**: Quality factor randomized between 30 and 85.
-- **Gaussian Blur / Motion Blur**: Simulating mobile camera shaking during protests.
-- **Resize Downsampling / Upsampling**: Bilinear downscale to 480p followed by bicubic upscale.
-- **Color Jitter & Gamma Contrast**: Simulating social media filter presets.
-
-### Training Configuration
-```yaml
-model:
-  backbone: "vit_base_patch16_224"
-  pretrained: true
-  num_classes: 2
-training:
-  batch_size: 64
-  learning_rate: 1.0e-4
-  weight_decay: 1.0e-2
-  optimizer: "AdamW"
-  scheduler: "CosineAnnealingLR"
-  epochs: 30
-  mixed_precision: "fp16"
-```
-
----
-
-## 4. Audio Forgeries Detector Training
-
-### Architecture & Feature Fusion
-The audio verification branch combines two complementary representations:
-1. **Raw Waveform Branch**: Operates directly on the 16kHz time-domain signal using 1D SincNet filters to capture phase incoherencies left by neural vocoders (e.g., HiFi-GAN, WaveGlow).
-2. **Spectral Branch**: 2D ResNet-34 operating on 128-band log mel-spectrograms to identify unnatural high-frequency cutoffs ($>8\text{ kHz}$) common in compressed TTS synthesis.
-
-### Loss Function
-Trained with Additive Angular Margin Loss (ArcFace loss) to maximize intra-class compactness for authentic human voices while pushing cloned voices across a distinct angular boundary:
-
-$$\mathcal{L}_{\text{audio}} = -\log \frac{e^{s(\cos(\theta_{y,i} + m))}}{e^{s(\cos(\theta_{y,i} + m))} + \sum_{j \neq y} e^{s \cos \theta_{j,i}}}$$
-
-### Data Augmentation
-- **Acoustic Noise Mixing**: Additive background noise sampled from protest soundscapes (crowd chanting, traffic, sirens) at signal-to-noise ratios (SNR) from 5 dB to 20 dB.
-- **SpecAugment**: Frequency masking (max 16 bands) and time masking (max 30 frames).
-
----
-
-## 5. Temporal & Spatial Splice Detector Training
-
-### Training Paradigm
-Trained on self-supervised sequences synthesized using `scripts/generate_splice_dataset.py`.
-
-### Loss Formulation
-A multi-task objective that simultaneously predicts:
-1. Frame-cut classification (Binary Cross-Entropy on `ssim_drop_flag`).
-2. Continuous A/V synchronization offset regression (Smooth L1 Loss on `sync_offset_ms`):
-
-$$\mathcal{L}_{\text{splice}} = \mathcal{L}_{\text{cut\_bce}} + \beta \text{SmoothL1}(\hat{\Delta}_{\text{sync}}, \Delta_{\text{sync}})$$
-
----
-
-## 6. Fusion Engine (XGBoost Meta-Learner) Training
-
-### Feature Input Matrix
-The meta-learner trains on tabular arrays representing forensic signals extracted across training validation folds:
-```
-X = [
-    claim_confidence,        # [0.0, 1.0] from Claim Verifier
-    visual_fake_score,       # [0.0, 1.0] from ViT
-    audio_fake_score,        # [0.0, 1.0] from Audio Detector
-    sync_error_rate,         # [0.0, 1.0] from Splice Detector
-    sync_offset_abs_ms,      # Absolute millisecond audio/video drift
-    compression_crf_est,     # Estimated video compression
-    platform_youtube,        # One-hot platform encoding
-    platform_instagram,
-    platform_tiktok,
-    platform_x
+```python
+[
+    "claim_confidence",     # 0–1, higher = more credible
+    "visual_fake_score",    # 0–1, higher = more likely synthetic
+    "audio_fake_score",     # 0–1
+    "sync_error_rate",      # 0–1, combined splice/desync severity
+    "sync_offset_abs_ms",   # absolute A/V offset in ms
+    "compression_rate",     # 0–1, ELA-derived
 ]
 ```
 
-### Hyperparameter Search & Objective
-```python
-xgb_params = {
-    "objective": "binary:logistic",
-    "eval_metric": ["logloss", "auc"],
-    "max_depth": 4,
-    "learning_rate": 0.05,
-    "n_estimators": 250,
-    "subsample": 0.8,
-    "colsample_bytree": 0.8,
-    "scale_pos_weight": 1.0  # Kept balanced via stratified sampling
-}
-```
-
-### SHAP Explainer Generation
-After training, generate the tree explainer object:
-```python
-import shap
-import xgboost as xgb
-
-model = xgb.Booster()
-model.load_model("weights/fusion/meta_learner.json")
-explainer = shap.TreeExplainer(model)
-# Save explainer for real-time inference
-```
+The training CSV written by the dataset generator has these six columns plus
+`platform_source` and `final_target_label`; the extra columns are ignored by the
+trainer.
 
 ---
 
-## 7. Execution Commands
+## 3. Running the trainer
 
-### Train the Fusion Meta-Learner
 ```bash
 python scripts/train_meta_learner.py \
-  --data-path data/processed/meta_learner/train.csv \
-  --output-dir configs/weights/fusion \
-  --eval-splits 5
+  --data-path data/processed/meta_learner/meta_learner_train.csv \
+  --output-dir configs/weights/fusion
 ```
 
-### Evaluation & Metrics Checklist
-- **AUC-ROC**: Target $\ge 0.93$ on out-of-domain protest reels.
-- **Equal Error Rate (EER)**: Target $\le 6.5\%$ on audio voice cloning.
-- **Latency Budget**: $< 25\text{ seconds}$ per 60-second reel on an NVIDIA RTX 4090 / A10G.
+Arguments (and nothing else):
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--data-path` | `None` | CSV to train on; falls back to `data/processed/meta_learner/meta_learner_train.csv` |
+| `--output-dir` | `./configs/weights/fusion` | Where weights are written |
+
+There is no `--eval-splits`, no early stopping, no cross-validation, and no
+hyperparameter search.
+
+### Data selection
+
+1. `--data-path` if it exists.
+2. Otherwise the default CSV. If it has fewer than 50 rows **or** only one class,
+   the trainer appends 1000 synthetic rows so training can proceed.
+3. Otherwise, if no CSV exists at all, it trains purely on 1000 synthetic rows.
+
+The synthetic bootstrap (`generate_synthetic_tabular_data`, `seed=42`) samples
+labels 50/50 and, for positives, picks a manipulation type among
+`visual / audio / claim / multimodal` to create plausible multi-signal patterns.
+Models trained on it mostly learn the generator's assumptions — which is why the
+runtime applies the safety guards in [§5](#5-runtime-guards).
+
+### Training procedure
+
+- 80/20 split at `int(len(X) * 0.8)` — **not shuffled**. Shuffle the CSV first if
+  your rows are ordered by source or label.
+- XGBoost (`nthread=1` to stay reproducible on CI):
+
+```python
+params = {
+    "objective": "binary:logistic",
+    "eval_metric": "auc",
+    "max_depth": 4,
+    "learning_rate": 0.05,
+    "nthread": 1,
+}
+num_boost_round = 50
+```
+
+- Validation prints ROC-AUC and accuracy on the holdout.
+- On any exception (including a missing `xgboost`), it falls back to
+  `RandomForestClassifier(n_estimators=100, max_depth=5, random_state=42)` and
+  writes `meta_learner_rf.pkl`.
+- **The runtime cannot load the Random Forest file.** `MetaLearner` only reads
+  `configs/weights/fusion/meta_learner.json` via `xgboost.Booster.load_model`. If
+  the trainer fell back, Credo keeps using the weighted rule combiner until a
+  booster JSON exists.
+
+### Deploying new weights
+
+```bash
+cp meta_learner.json configs/weights/fusion/meta_learner.json
+# restart the API process
+```
+
+`MetaLearner` is constructed when the API module is imported, so weights are read
+once per process. The file is keyed by feature name; renaming or reordering
+features requires retraining.
+
+---
+
+## 4. Evaluating the fusion model
+
+With labelled rows (not pseudo-labels), measure:
+
+- **ROC-AUC** and **accuracy** (the trainer prints both)
+- **Calibration**: whether `credibility_score` tracks observed authenticity
+- **Rule agreement**: share of rows where the model and `WeightedRuleCombiner`
+  differ by more than 0.25 — those are the cases the runtime discards
+- **Per-manipulation recall**: visual-only, audio-only, claim-only, multimodal.
+  A model that only fires on multimodal fakes is not useful for recycled footage.
+
+To keep only rows with trustworthy labels, filter the CSV on
+`final_target_label` that came from a supplied label rather than pseudo-labelling.
+The generator does not record which rows were inferred, so keep your input link
+file as the source of truth.
+
+---
+
+## 5. Runtime guards
+
+`fusion/meta_learner.py` refuses a model verdict when:
+
+- the fake probability is `< 0.05` or `> 0.95` (saturated), or
+- `|model credibility − rule credibility| > 0.25` (contradicts the detectors).
+
+In either case the rule combiner's score, verdict, and confidence are used, and
+`last_used_model=False` sends SHAP down the linear attribution path. This means a
+poorly trained booster degrades to the deterministic combiner rather than producing
+absurd scores.
+
+The rule combiner itself:
+
+| Signal combination | Result |
+|---|---|
+| Weighted sum of `claim 0.25`, `visual 0.30`, `audio 0.25`, `splice 0.20` | Credibility score |
+| Any modality anomaly `>= 0.85` | Score clamped to `0.39` (`HIGH_RISK_MANIPULATED`) |
+| Spread of the four agreement signals | Confidence in `[0.55, 0.95]` |
+
+Thresholds: `< 0.40` manipulated, `< 0.70` suspicious, otherwise credible.
+
+---
+
+## 6. Detector training roadmap
+
+Nothing below is implemented. These are the architectures the config files and
+earlier design documents describe; each would need data loaders, a training loop,
+and an inference adapter behind the existing `BaseDetector` interface.
+
+### Visual
+
+- Backbone: ViT-B/16, optionally ensembled with EfficientNet.
+- Input: sampled frames normalized to 224×224.
+- Objective: binary real/synthetic with focal loss; optional mask branch (Dice)
+  for splice boundaries.
+- Augmentations that matter for social media: JPEG quality 30–85, resize/downscale
+  round-trips, blur, colour jitter.
+- Data: DFDC, FakeAVCeleb, modern diffusion sets. Frame-level labels are required;
+  Credo's generator only produces video-level labels.
+
+### Audio
+
+- Two branches: raw waveform (SincNet/AASIST-style) and log-mel spectrogram
+  (ResNet).
+- Objective: ArcFace or cross-entropy over spoof/bonafide.
+- Augmentation: background noise mixing, frequency/time masking.
+- Data: ASVspoof 2021 plus generated TTS from the target vocoder families.
+
+Note the current spectrogram is a raw STFT, not a mel filterbank (see
+[dataset_preparation.md](dataset_preparation.md#5-audio-split)); a mel-based model
+needs a new extractor.
+
+### Splice / sync
+
+- 3D CNN or ConvLSTM over frame sequences, multi-task: cut classification plus
+  offset regression (Smooth L1).
+- Training data must be produced by a real augmentation pipeline (frame drops,
+  audio shifts, cross-clip inserts) — the shipped script only writes random
+  manifests.
+
+### Claim verification
+
+Fine-tuning a retrieval model would require claim/evidence pairs
+(NewsCLIPpings, RW-Post) and a vector index. Today the verifier is a prompted LLM,
+so "training" means prompt and provider configuration, not gradient updates.
+
+### Suggested interfaces
+
+Any trained detector should:
+
+1. Subclass `credo.detectors.base.BaseDetector`.
+2. Return the existing Pydantic result type (`VisualDetectorResult`,
+   `AudioDetectorResult`, `SpliceDetectorResult`) so fusion and reporting keep
+   working.
+3. Report its mode (`mode="model"` / `"hybrid_model"`) and a `model_error` when the
+   weights are unavailable, matching the visual detector's convention.
+4. Fail loudly (or degrade to heuristics with an explicit mode) rather than
+   returning a placeholder prediction.
+
+---
+
+## 7. Performance targets from the design
+
+These were targets, not measurements; nothing in the repo benchmarks them:
+
+| Metric | Target |
+|---|---|
+| Fusion AUC-ROC | ≥ 0.93 on out-of-domain reels |
+| Audio EER | ≤ 6.5 % |
+| Latency | < 25 s per 60 s reel on an RTX 4090 / A10G |
+
+Measured behaviour on CPU is far slower: sampling 30 frames, 120 s of ASR at
+roughly 2× realtime, plus optional CPU inference of the vision classifier.

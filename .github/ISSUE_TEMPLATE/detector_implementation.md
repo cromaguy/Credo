@@ -24,10 +24,11 @@ assignees: ''
 
 ## Implementation Checklist
 - [ ] Model architecture implemented subclassing `BaseDetector` (`credo/detectors/base.py`)
-- [ ] Pretrained weights / checkpoints configured in `configs/models_config.yaml`
-- [ ] Graceful fallback heuristic implemented for uninitialized/mock mode
-- [ ] Output conforms to `DetectorResult` schema in `credo/schemas.py`
-- [ ] Unit tests added in `tests/test_detectors.py`
+- [ ] Weights path and model id added to `credo/config.py` (the YAML files under `configs/` are reference documents, not read at runtime)
+- [ ] Falls back to the existing heuristic with an explicit `mode`/`model_error`, never a fabricated prediction
+- [ ] Output conforms to `VisualDetectorResult`, `AudioDetectorResult`, or `SpliceDetectorResult` in `credo/schemas.py`
+- [ ] Frontend types updated if report fields changed (`frontend/src/types/credo.ts`)
+- [ ] Unit tests added in `tests/test_real_forensics.py` and, for the fallback path, `tests/test_detectors.py`
 
 ## Benchmark & Performance Metrics
 - **Validation ROC-AUC**:

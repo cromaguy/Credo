@@ -1,210 +1,328 @@
-# Credo: Multimodal Social Media Video Credibility Verification Platform
+# Credo: Multimodal Social Media Video Credibility Verification
 
-Credo is an automated credibility verification system designed to evaluate the veracity of viral social media videos (reels, shorts, and user-generated clips). It is engineered to perform robust digital forensics in adversarial, high-velocity environments—such as public protests and breaking news events—where platform compression, background chaos, and rapid misattribution distort digital media.
+Credo analyses a social media video (reel, short, or uploaded clip) and produces an
+explainable **Trust Score Card**: a credibility score, a verdict, per-modality
+forensic measurements, and the evidence behind each one.
 
-Credo detects AI-generated content (GAN and diffusion models), AI-driven manipulation (face-swapping, voice cloning), temporal/spatial splices (hidden cuts, audio-video desync), and out-of-context historical recycling using a four-pronged verification network unified by an explainable meta-learner.
+The pipeline runs in four cascading levels: ingestion, media conditioning and
+feature extraction, four parallel forensic detectors, then fusion into a scorecard.
+Every stage reports what it actually measured, and a required tool that fails stops
+the scan with a typed error instead of silently substituting placeholder media.
 
 ---
 
-## Architecture Overview
+## What is implemented today
 
-Credo operates across four cascading levels, moving from raw media ingestion to intelligent conditioning, parallel multimodal forensic analysis, and explainable meta-learning synthesis.
+Credo is a working forensics pipeline built on signal processing, `ffmpeg`, ASR and an
+optional learned image classifier. It is deliberately honest about which stages are
+heuristic and which are model-backed.
 
-![Credo System Architecture](docs/assets/architecture.jpg)
+| Capability | Status | How it works |
+|---|---|---|
+| URL / file ingestion | Implemented | `yt-dlp` download plus `ffprobe` metadata, or local file copy, into a content lake |
+| Frame sampling | Implemented | `ffmpeg` samples 6–120 PNGs spread evenly across the clip duration |
+| Speech conditioning | Implemented | `ffmpeg` extracts 16 kHz mono PCM, capped at the first 180 s |
+| Spectrogram | Implemented | SciPy STFT (1024-point FFT, 512 hop) saved as `.npy` and PNG |
+| Transcription | Implemented | `faster-whisper` (default `turbo`, int8), OpenAI Whisper API, or VTT subtitles, with configurable fallback |
+| Visual forgery detection | Implemented | FFT periodic-peak analysis, Error Level Analysis, Laplacian sharpness, high-frequency ratio, blockiness, noise uniformity, chroma smoothness; optional Hugging Face classifier (`umm-maybe/AI-image-detector`) blends into the per-frame score |
+| Audio forgery detection | Implemented (heuristic) | STFT high-band energy, 6–7.8 kHz decay ratio, normalized spectral flux variance |
+| Splice / A-V sync detection | Implemented | Frame-to-frame SSIM drops for cuts, cross-correlation of audio envelope vs. frame motion for offset |
+| Claim verification | Implemented | Local Ollama, OpenAI, Anthropic, or an offline rule engine; the prompt receives the measured detector numbers |
+| Fusion | Implemented | XGBoost booster (`configs/weights/fusion/meta_learner.json`) with a deterministic weighted-rule fallback |
+| Explainability | Implemented | SHAP TreeSHAP when the booster is used, linear attribution otherwise |
+| Reports | Implemented | JSON + Markdown scorecards in `reports/`, per-frame and audio detail sections |
+| REST API + SSE jobs | Implemented | FastAPI with in-process job threads and event streaming |
+| Web UI | Implemented | React 19 + TypeScript + Vite + Tailwind 4 dashboard |
+| Meta-learner training | Implemented | `scripts/train_meta_learner.py` (XGBoost, Random Forest fallback) |
+| Dataset generation | Implemented | `scripts/generate_dataset_from_links.py` and `scripts/generate_splice_dataset.py` |
 
-### Cascading Waterfall Flow
+### Designed, not yet implemented
+
+These appear in the architecture docs as design intent but are **not** in the code
+path. Do not assume they run:
+
+- Real-ESRGAN super-resolution, Demucs source separation, WhisperX forced alignment
+- Vector retrieval (CLIP / bge embeddings, LangChain/LlamaIndex RAG, fact-check APIs)
+- Trained ViT/EfficientNet/AASIST detector heads; there is no detector training loop in this repo
+- Celery/Redis task workers (the Compose file provisions Redis, but the app does not use it)
+- Authentication and multi-tenant isolation on the API
+
+See [docs/architecture.md](docs/architecture.md#12-implemented-vs-designed) for the
+full comparison.
+
+---
+
+## Pipeline
 
 ```
-[ Ingest URL ]
-      │
-      ▼
-[ Metadata & Raw Video Pool ]
-      │
-      ▼
-[ Media Conditioning (Enhance & Denoise) ]
-      │
-      ▼
-[ Feature Extraction (Frames, Audio, Transcript, Metadata) ]
-      │
-      ▼
-[ Parallel Multimodal Analysis (4 Detectors) ]
-      │
-      ▼
-[ Data Fusion & Meta-Learning ]
-      │
-      ▼
-[ Synthesized Report & Explainability ]
+[ URL or local file ]
+        │
+        ▼  Level 0 — IngestionBroker (yt-dlp, ffprobe)
+[ Content lake: raw video + metadata.json ]
+        │
+        ▼  Level 1 — PreprocessingPipeline (ffmpeg, SciPy, faster-whisper)
+[ Frames, 16 kHz speech WAV, mel spectrogram, transcript ]
+        │
+        ▼  Level 2 — three detectors in a thread pool, then the claim verifier
+[ Visual | Audio | Splice ]  ──►  [ Claim & Intent (transcript + measured signals) ]
+        │
+        ▼  Level 3 — MetaLearner → WeightedRuleCombiner fallback
+[ SHAP attributions + TrustScoreCard ]
+        │
+        ▼
+[ reports/report_<video_id>.json and .md ]
 ```
 
-### Pipeline Levels
+Verdicts are derived from the credibility score:
 
-| Level | Component | Purpose | Key Technologies |
-|---|---|---|---|
-| **Level 0** | **Multimodal Ingestion Broker** | Fetches video streams and platform metadata across YouTube, Instagram, TikTok, and X. Stores raw bytes and schema metadata in a local/cloud Content Lake. | YouTube Data API v3, `yt-dlp`, FFmpeg |
-| **Level 1** | **Intelligent Preprocessing & Feature Engineering** | Defensively repairs compression artifacts, isolates speech, aligns transcripts, and creates feature representations. | Real-ESRGAN, Speech Denoising / Source Separation, WhisperX, Librosa |
-| **Level 2** | **Multimodal Verification Network** | Executes four parallel specialized forensic detectors covering text, visual pixels, voice, and temporal alignment. | Vision Transformers (ViT), EfficientNet, LangChain RAG, CLIP, OpenCV |
-| **Level 3** | **Synthesis & Reporting** | Fuses detector confidence logits using an XGBoost meta-learner and computes SHAP feature attributions into a Trust Score Card. | XGBoost, Random Forest, SHAP, Jinja2 / JSON |
+| Credibility score | Verdict |
+|---|---|
+| `< 0.40` | `HIGH_RISK_MANIPULATED` |
+| `0.40 ≤ score < 0.70` | `SUSPICIOUS` |
+| `>= 0.70` | `CREDIBLE` |
 
----
-
-## Core Detection Capabilities
-
-### 1. Claim & Intent Verifier (Context & Misattribution)
-- Cross-references extracted audio transcripts and video captions against verified fact-checking registries and trusted news feeds using local LLMs (Ollama with Llama 3 / Mistral) or cloud adapters (OpenAI / Anthropic).
-- Features an offline heuristic rule engine for zero-network environments to detect historical protest misattribution and crisis escalation claims.
-
-### 2. Visual Forgeries Detector (Pixel-Level Synthesis)
-- Computes 2D Fast Fourier Transform (FFT) radial frequency power spectra to detect periodic GAN checkerboard deconvolution grids.
-- Evaluates Error Level Analysis (ELA) compression differentials (JPEG quality 90) to spot spliced inserts and face-swap boundary seams.
-- Analyzes Laplacian edge sharpness variance across foreground and background subjects.
-
-### 3. Audio Forgeries Detector (Voice Cloning & Synthetic Speech)
-- Analyzes Short-Time Fourier Transform (STFT) spectral rolloff and vocoder cutoffs ($>8.0\text{ kHz}$) to detect neural speech synthesizers (HiFi-GAN, WaveGlow, ElevenLabs).
-- Evaluates spectral flux dynamics across time frames to distinguish flat algorithmic pitch transitions from chaotic human crowd speech.
-
-### 4. Temporal & Spatial Splice Detector (A/V Synchronization & Cuts)
-- Computes frame-to-frame Structural Similarity Index (SSIM) drops to locate exact cut and splice timestamps.
-- Quantifies audio-visual desynchronization offsets (`sync_offset_ms`) via cross-modal acoustic envelope to visual motion correlation.
-
-### 5. Explainable Fusion Engine (Enhanced Meta-Learner)
-- Combines continuous detector outputs using an XGBoost / Random Forest classifier trained on balanced unimodal and multimodal manipulation benchmarks.
-- Computes SHAP (SHapley Additive exPlanations) values to output transparent feature contributions rather than an opaque black-box judgment.
+The weighted rule combiner clamps the score to `0.39` when any single modality
+reports an anomaly `>= 0.85`, so one strong signal cannot be averaged away.
 
 ---
 
-## Repository Structure
+## Repository layout
 
 ```
 Credo/
-├── .github/
-│   ├── workflows/             # CI/CD, linting, testing, and container builds
-│   │   ├── ci.yml
-│   │   ├── data_pipeline.yml
-│   │   └── docker_build.yml
-│   └── ISSUE_TEMPLATE/        # Standardized engineering issue templates
-├── configs/                   # Configuration files for models and pipeline stages
-│   ├── pipeline_config.yaml
-│   └── models_config.yaml
-├── credo/                     # Core application source code
-│   ├── __init__.py
-│   ├── config.py              # Configuration loaders and environment variables
-│   ├── schemas.py             # Pydantic data models and pipeline contracts
-│   ├── orchestrator.py        # Central execution engine coordinating Levels 0-3
-│   ├── cli.py                 # Command line interface (analyze, dataset build)
-│   ├── api/                   # FastAPI REST service
-│   ├── ingestion/             # Level 0: Ingestion broker and extractors
-│   ├── preprocessing/         # Level 1: Preprocessing and feature engineering
-│   ├── detectors/             # Level 2: Parallel forensic detection models & Ollama LLM
-│   ├── fusion/                # Level 3: Meta-learner and SHAP explainer
-│   └── reporting/             # Trust Score Card and evidence trail generator
-├── docs/                      # Technical documentation and guides
-│   ├── assets/                # Architectural diagrams and visual assets
-│   ├── architecture.md        # Comprehensive system architecture document
-│   ├── onboarding_guide.md    # Step-by-step developer onboarding manual
-│   ├── dataset_preparation.md # Dataset structures, formats, and synthetic generation
-│   ├── training_guide.md      # Training paradigms, loss functions, and hyperparameters
-│   └── deployment_guide.md    # Production deployment, Docker, and worker queues
-├── scripts/                   # Training and data utilities
-│   ├── generate_dataset_from_links.py # Social links to training dataset generator
-│   ├── generate_splice_dataset.py     # Programmatic self-supervised splice generator
-│   ├── train_meta_learner.py          # XGBoost meta-learner trainer
-│   └── demo_pipeline.py               # End-to-end pipeline verification script
-├── tests/                     # Unit and integration test suites (27 tests)
-│   ├── test_schemas.py
-│   ├── test_detectors.py
-│   ├── test_real_forensics.py
-│   ├── test_llm_client.py
-│   ├── test_dataset_generator.py
-│   ├── test_fusion.py
-│   ├── test_api.py
-│   └── test_pipeline_e2e.py
-├── .env.example               # Template for environment configuration
-├── Dockerfile                 # Container definition
-├── docker-compose.yml         # Local orchestration with API and Redis workers
-├── pyproject.toml             # Python packaging configuration
-└── requirements.txt           # Production dependencies
+├── credo/
+│   ├── config.py              # Pydantic settings + persisted settings files
+│   ├── schemas.py             # Pydantic contracts between pipeline levels
+│   ├── orchestrator.py        # CredoPipeline: runs Levels 0-3, emits progress
+│   ├── cli.py                 # `credo analyze`, `credo dataset build`, `credo version`
+│   ├── banner.py              # ASCII banner
+│   ├── errors.py              # PipelineToolError
+│   ├── api/
+│   │   ├── app.py             # FastAPI routes, telemetry, settings, Ollama control
+│   │   └── jobs.py            # In-memory JobManager + SSE streaming
+│   ├── ingestion/
+│   │   ├── broker.py          # yt-dlp / local-file ingestion
+│   │   └── content_lake.py    # Per-video artifact folders
+│   ├── preprocessing/
+│   │   ├── pipeline.py        # Level 1 orchestration
+│   │   ├── media_splitter.py  # ffmpeg frame/audio extraction (fails loudly)
+│   │   ├── transcriber.py     # faster-whisper / OpenAI Whisper / VTT
+│   │   └── spectrogram.py     # STFT power spectrogram
+│   ├── detectors/
+│   │   ├── base.py            # BaseDetector interface
+│   │   ├── visual_detector.py # Heuristics + optional HF classifier
+│   │   ├── audio_detector.py  # Vocoder/cutoff and flux analysis
+│   │   ├── splice_detector.py # SSIM cuts + A/V sync
+│   │   ├── claim_verifier.py  # Delegates to an LLM client
+│   │   └── llm_client.py      # Ollama / OpenAI / Anthropic / offline rules
+│   ├── fusion/
+│   │   ├── meta_learner.py    # XGBoost loader + safety guards
+│   │   ├── rule_combiner.py   # Deterministic weighted fallback
+│   │   └── explainer.py       # SHAP TreeExplainer or linear attribution
+│   ├── reporting/scorecard.py # TrustScoreCard assembly + JSON/Markdown export
+│   └── utils/
+│       ├── ffmpeg.py          # Binary discovery, ffprobe, telemetry
+│       ├── tool_health.py     # Last real run per tool
+│       └── log_buffer.py      # In-memory log ring buffer for the UI
+├── frontend/                  # React 19 + Vite dashboard (see frontend/README.md)
+├── configs/
+│   ├── pipeline_config.yaml   # Reference document only — not read at runtime
+│   ├── models_config.yaml     # Reference document only — not read at runtime
+│   └── weights/fusion/meta_learner.json
+├── scripts/
+│   ├── demo_pipeline.py           # End-to-end run with console output
+│   ├── generate_dataset_from_links.py
+│   ├── generate_splice_dataset.py # Simulated splice manifests
+│   ├── train_meta_learner.py
+│   └── install_ffmpeg.py          # Portable FFmpeg installer
+├── tests/                     # 55 pytest tests
+├── docs/                      # Architecture, onboarding, dataset, training, deployment
+├── launch.sh / launch.bat     # One-command launcher
+├── Dockerfile
+└── docker-compose.yml
 ```
+
+`configs/*.yaml` describe the intended architecture of each component; the running
+code reads settings from environment variables and `data/settings/*.json` instead.
 
 ---
 
 ## Quickstart
 
 ### Prerequisites
+
 - Python 3.12+
-- FFmpeg installed (auto-discovered on system `PATH` and common installation paths, or configured via `FFMPEG_PATH`)
-- Local Ollama installed (optional, for local LLM claim verification: `ollama run llama3`)
+- Node.js 20+ and npm (only for the web UI)
+- FFmpeg on `PATH`, in `.tools/ffmpeg/bin`, or configured later through the UI.
+  The UI can also install a portable build (`scripts/install_ffmpeg.py`).
+- Ollama is optional. Without it, choose **Offline Heuristics** in the UI; the
+  claim verifier then uses deterministic rules.
 
-### One-command launch (recommended for forks)
+### One-command launch
 
 ```bash
-./launch.sh        # macOS / Linux
-type launch.bat    # Windows (or double-click it)
+./launch.sh          # macOS / Linux
+launch.bat           # Windows
 ```
 
-The launcher creates `.venv`, installs `requirements.txt` plus the package itself, copies `.env.example` to `.env` on first run, installs `frontend/node_modules`, then starts the backend on port 8000 and the UI on <http://localhost:5173>. It only reinstalls when `.venv/.credo-deps-v3` is missing or `requirements.txt` is newer, so later runs start straight away.
+The launcher creates `.venv`, installs `requirements.txt` plus the package, copies
+`.env.example` to `.env` on first run, installs `frontend/node_modules`, starts the
+API on `127.0.0.1:8000`, and opens the UI on <http://localhost:5173>.
 
-You can also do this without the terminal: start the UI in dev mode and use the **Set up Credo** button on the onboarding screen, which drives the same steps through the dev server.
+Dependencies are reinstalled only when `.venv/.credo-deps-v3` is missing or
+`requirements.txt` is newer, so subsequent runs start immediately.
 
-### 1. Clone and Create Virtual Environment
+You can also start just the UI (`cd frontend && npm run dev`) and use the
+**Set up Credo** action in the onboarding screen; the Vite dev server's supervisor
+plugin creates the virtualenv, installs dependencies, and starts the backend.
 
-```bash
-git clone https://github.com/cromaguy/Credo.git
-cd Credo
-
-# Create and activate virtual environment
-python -m venv venv
-# On Windows:
-.\venv\Scripts\activate
-# On Linux/macOS:
-source venv/bin/activate
-```
-
-### 2. Install Dependencies
+### Manual setup
 
 ```bash
+python -m venv .venv
+# Windows: .\.venv\Scripts\activate
+# macOS/Linux: source .venv/bin/activate
+
 pip install --upgrade pip
 pip install -r requirements.txt
 pip install -e .
+
+cp .env.example .env        # then edit if needed
+uvicorn credo.api.app:app --host 127.0.0.1 --port 8000
+
+# in a second terminal
+cd frontend && npm install && npm run dev
 ```
 
-### 3. Configure Environment Variables
+### Docker
 
 ```bash
-cp .env.example .env
-# Set LLM_PROVIDER=ollama (default) or offline / openai / anthropic
+docker compose up --build
 ```
 
-### 4. Analyze a Video URL via CLI
+The container serves the API on port 8000 and mounts `./reports`. It does **not**
+build or serve the frontend; use the Vite dev server or build `frontend/dist`
+yourself. The Compose file also starts Redis, which the current application does not
+use (kept for the planned worker architecture).
+
+---
+
+## Command line
 
 ```bash
-credo analyze "https://www.youtube.com/shorts/sample_id" --output-dir ./reports
-```
+# Analyse a URL or a local file, writing JSON + Markdown reports
+credo analyze "https://www.youtube.com/shorts/VIDEO_ID" --output-dir ./reports
+credo analyze ./clip.mp4 --output-dir ./reports --lake-dir ./data/content_lake
 
-### 5. Build Training Datasets from Social Media Links
+# Version banner
+credo version
 
-Convert a list of social media URLs into full training datasets (Claims, Frames, Audio, Splices, Tabular Meta-Learner):
-
-```bash
-# From a links file (text or CSV with url,label)
+# Build training data from links
 credo dataset build --links-file urls.csv --output-dir ./data
+credo dataset build --url "https://www.instagram.com/reel/XYZ" --label 1 --output-dir ./data
+```
 
-# Or directly using the python script:
-python scripts/generate_dataset_from_links.py --links-file urls.csv --output-dir ./data
+`urls.csv` accepts one URL per line with an optional comma-separated label
+(`0` authentic, `1` manipulated); lines beginning with `#` are skipped.
+
+The demo script prints the scorecard to the terminal:
+
+```bash
+python scripts/demo_pipeline.py https://youtu.be/VIDEO_ID --output-dir ./reports
 ```
 
 ---
 
-## Developer Guides & Team Onboarding
+## HTTP API
 
-- **[Developer Onboarding Guide](docs/onboarding_guide.md)**: Setup instructions, codebase orientation, subsystem assignment guide, and development standards.
-- **[System Architecture Guide](docs/architecture.md)**: Technical breakdown of data contracts, fallback handling, and pipeline modules.
-- **[Dataset Preparation Guide](docs/dataset_preparation.md)**: Schemas and sourcing for NewsCLIPpings, DFDC, ASVspoof, and synthetic splice generation.
-- **[Model Training Guide](docs/training_guide.md)**: Training loops, loss functions, augmentations, and evaluation metrics for each detector.
-- **[Production Deployment Guide](docs/deployment_guide.md)**: Container orchestration, GPU resource allocation, and asynchronous worker architecture.
-- **[Contributing Guide](CONTRIBUTING.md)**: Branching policy, pull request standards, and commit conventions.
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/health` | Service liveness and version |
+| `POST` | `/api/v1/analyze` | Synchronous analysis, returns a `TrustScoreCard` |
+| `POST` | `/api/v1/jobs` | Queue an async job (`202` + `job_id`) |
+| `GET` | `/api/v1/jobs/{job_id}` | Job status, progress, scorecard, error |
+| `GET` | `/api/v1/jobs/{job_id}/stream` | SSE progress stream (`status`, `progress`, `complete`, `error`, `cancel`) |
+| `DELETE` | `/api/v1/jobs/{job_id}` | Cancel a queued/running job |
+| `POST` | `/api/v1/upload` | Upload media into the content lake (`auto_verify=true` queues a job) |
+| `GET` | `/api/v1/reports` | List stored reports |
+| `GET` | `/api/v1/reports/{video_id}` | Full report JSON (hydrated with content and transcript) |
+| `GET` | `/api/v1/reports/{video_id}/markdown` | Markdown report |
+| `GET` | `/api/v1/reports/{video_id}/frames` | Extracted keyframe filenames |
+| `POST` | `/api/v1/reports/{video_id}/rerun` | Re-run using cached media |
+| `DELETE` | `/api/v1/reports/{video_id}` | Delete one report and its lake folder |
+| `DELETE` | `/api/v1/reports` or `/api/v1/cache` | Clear all reports, lake folders, and in-memory jobs |
+| `GET` | `/api/v1/system/status` | Storage, report count, FFmpeg availability, active jobs |
+| `GET` | `/api/v1/system/tools` | Per-tool telemetry and last real run |
+| `GET`/`DELETE` | `/api/v1/system/logs` | Runtime log ring buffer |
+
+Settings endpoints cover media depth (`/api/v1/settings/media`), transcription
+(`/settings/transcription`), the AI engine (`/settings/llm`, `/settings/llm/test`),
+FFmpeg (`/settings/tools/ffmpeg`), and Ollama model management
+(`/settings/ollama/*`, `/system/ollama/start|restart`).
+
+Full request/response examples are in
+[docs/deployment_guide.md](docs/deployment_guide.md#5-http-api-reference).
+
+---
+
+## Configuration
+
+Environment variables are read from `.env` at import time. Values saved from the
+Settings UI live in `data/settings/*.json` and take precedence for the engine,
+transcription, media, and tool settings — see `.env.example` for the annotated list.
+
+The settings that change pipeline behaviour most often:
+
+| Variable | Default | Effect |
+|---|---|---|
+| `LLM_PROVIDER` | `ollama` | `ollama`, `offline`, `openai`, `anthropic` |
+| `OLLAMA_MODEL` | `auto` | `auto` picks the largest installed model |
+| `ASR_PROVIDER` | `faster-whisper` | `faster-whisper`, `openai`, `subtitles` |
+| `ASR_MODEL` | `turbo` | `tiny`, `base`, `small`, `medium`, `turbo`, `large-v3-turbo` |
+| `FRAME_SAMPLE_COUNT` | `30` | Keyframes sampled per video, clamped to 6–120 |
+| `HF_VISUAL_ENABLED` | `true` | Blend the Hugging Face frame classifier when installed |
+| `DEVICE` | `cpu` | Torch device for the vision model and ASR |
+| `CONTENT_LAKE_DIR` | `./data/content_lake` | Cached media and derived artifacts |
+| `REPORTS_DIR` | `./reports` | JSON/Markdown report output |
+
+`YOUTUBE_API_KEY`, `FACT_CHECK_API_KEY`, and `NUM_WORKERS` are currently only
+surfaced in telemetry (or unused); `MAX_VIDEO_DURATION_SECONDS` and
+`MAX_DOWNLOAD_SIZE_MB` are reported but **not enforced** by the downloader.
+
+---
+
+## Testing
+
+```bash
+pip install -r requirements-dev.txt
+pytest tests/ -v
+```
+
+55 tests cover schemas, detector math (FFT/ELA/STFT/SSIM), the LLM clients,
+fusion/rule combiner, the API, dataset generation, and an end-to-end pipeline run on
+generated local media. Some tests require FFmpeg; the network-dependent CLI step in
+CI (`credo analyze` against a YouTube URL) will fail offline.
+
+```bash
+ruff check credo/ tests/ scripts/
+ruff format credo/ tests/
+mypy credo/ --ignore-missing-imports
+```
+
+---
+
+## Documentation
+
+- [Architecture](docs/architecture.md) — levels, data contracts, thresholds, failure modes
+- [Developer onboarding](docs/onboarding_guide.md) — setup, codebase map, conventions
+- [Dataset preparation](docs/dataset_preparation.md) — generator outputs and real schemas
+- [Training guide](docs/training_guide.md) — meta-learner training, detector roadmap
+- [Deployment guide](docs/deployment_guide.md) — Docker, API reference, operations
+- [Contributing](CONTRIBUTING.md) — branches, commits, review
+- [Frontend](frontend/README.md) — UI structure, dev server, settings
 
 ---
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+MIT — see [LICENSE](LICENSE).

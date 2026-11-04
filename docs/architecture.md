@@ -1,275 +1,485 @@
-# Credo System Architecture Specification
+# Credo System Architecture
 
-This document details the architectural design, inter-module data contracts, failure-mode mitigation, and operational workflow of the Credo platform.
+This document describes how Credo actually processes a video today: the modules,
+the data contracts between them, the thresholds each detector applies, and what
+happens when a dependency fails. Where the code does less than the original design
+sketch, that is called out in [§12](#12-implemented-vs-designed).
 
 ---
 
-## 1. High-Level Architectural Flow
+## 1. Processing overview
 
-Credo transforms raw, untrusted social media video streams into structured forensic assessments and explainable credibility scorecards. The platform employs a four-level hierarchical processing pattern:
+`credo.orchestrator.CredoPipeline` is the only coordinator. It owns one instance of
+each stage and runs them in order, with a thread pool only for the three measured
+detectors.
 
 ```mermaid
 flowchart TD
-    URL[Social Media Reel / Video URL] --> L0[Level 0: Multimodal Ingestion Broker]
-    L0 --> Lake[(Content Lake: Raw Bytes & JSON Metadata)]
-    
-    Lake --> L1[Level 1: Intelligent Preprocessing & Feature Engineering]
-    
-    subgraph L1_Internal [Level 1 Pipeline]
-        Enhance[Real-ESRGAN Frame Enhancement]
-        Denoise[Auditory Denoising & Purifier]
-        SplitFrames[Timestamped Frame Splitter]
-        SplitAudio[Conditioned 16kHz WAV Splitter]
-        ParseMeta[Metadata & Context Parser]
-        Whisper[WhisperX Forced Alignment]
-        Mel[Mel-Spectrogram Visualizer]
-    end
-    
-    L1 --> L1_Internal
-    L1_Internal --> ExtractedFeatures[(Conditioned Features & Artifacts)]
-    
-    ExtractedFeatures --> L2[Level 2: Multimodal Verification Network]
-    
-    subgraph L2_Detectors [Parallel Detectors]
-        D1[Claim & Intent Verifier\nRAG + CLIP]
-        D2[Visual Forgeries Detector\nViT / EfficientNet]
-        D3[Audio Forgeries Detector\nVocoder & Voice Clone]
-        D4[Temporal & Spatial Splice Detector\nSSIM & A/V Sync]
-    end
-    
-    L2 --> L2_Detectors
-    
-    D1 --> L3[Level 3: Synthesis & Reporting]
-    D2 --> L3
-    D3 --> L3
-    D4 --> L3
-    
-    subgraph L3_Internal [Level 3 Engine]
-        Fusion[Enhanced Meta-Learner\nXGBoost / Random Forest]
-        RuleFallback[Weighted Rule Combiner]
-        SHAP[SHAP Multimodal Explainability]
-        Scorecard[Trust Score Card & Evidence Trail]
-    end
-    
-    L3 --> L3_Internal
-    Scorecard --> OutputReport[Final Forensics Report JSON / Markdown / Web UI]
+    IN[URL or local file] --> L0[IngestionBroker]
+    L0 --> LAKE[(Content lake<br/>vid_xxx/raw_video + metadata.json)]
+    LAKE --> L1[PreprocessingPipeline]
+    L1 --> ART[(frames/*.png<br/>audio/*.wav<br/>audio/mel_spectrogram.npy<br/>transcript.json)]
+    ART --> POOL{ThreadPoolExecutor max_workers=3}
+    POOL --> V[VisualDetector]
+    POOL --> A[AudioDetector]
+    POOL --> S[SpliceDetector]
+    V --> CTX[Forensic context summary]
+    A --> CTX
+    S --> CTX
+    CTX --> C[ClaimVerifier + LLM client]
+    C --> F[MetaLearner]
+    F -->|model missing, saturated,<br/>or disagrees| R[WeightedRuleCombiner]
+    F --> X[SHAPExplainer]
+    R --> X
+    X --> REP[ReportGenerator]
+    REP --> OUT[reports/report_id.json + .md]
 ```
+
+Progress is reported through an optional callback as
+`{level, stage, message, percent, ...}`. The stage names are `ingestion`,
+`preprocessing`, `detectors`, `fusion`, `reporting`, `complete`, and `failed`;
+cancellation is checked before ingestion, before each level, and inside
+preprocessing.
 
 ---
 
-## 2. Level 0: Multimodal Ingestion Broker
+## 2. Level 0 — Ingestion
 
-Social media platforms (YouTube Shorts, Instagram Reels, TikTok, X) implement aggressive anti-scraping policies and proprietary metadata wrappers. The Ingestion Broker acts as an abstraction gateway.
+`credo/ingestion/broker.py`
 
-### Components
-1. **YouTube Meta-API Adapter**:
-   - Queries the official YouTube Data API v3 for verified channel upload metadata, engagement statistics, tags, localized titles, and content category.
-   - Extracts platform-verified upload timestamps to counter timestamp spoofing.
-2. **Multi-Platform Extractor (`yt-dlp` Subprocess Gateway)**:
-   - Operates as a fallback extractor for cross-platform reels (Instagram, TikTok, X, Facebook).
-   - Downloads the highest available stream bitrate without re-encoding to preserve native compression artifacts.
-3. **Content Lake**:
-   - Directory structure partitioned by `video_id`:
-     ```
-     content_lake/
-     └── {video_id}/
-         ├── raw_video.mp4
-         ├── metadata.json
-         └── ingestion_manifest.json
-     ```
+### Behaviour
 
-### Data Contract: `IngestionResult`
+1. `ensure_ffmpeg_in_path()` locates FFmpeg (custom path → `.tools/ffmpeg/bin` →
+   `PATH` → common install locations) and prepends its directory to `PATH`.
+2. The video id is `"vid_" + md5(canonical_source)[:12]`. For URLs the query string
+   is reduced to `v`; for local files the resolved path is hashed. A re-run can pin
+   the id (`target_video_id`) so cached media is reused.
+3. Platform detection is domain-based: `youtube`/`youtu.be`, `instagram.com`,
+   `tiktok.com`, `twitter.com`/`x.com`, otherwise `unknown`.
+4. **Local file:** copied to `<lake>/<video_id>/raw_video.<ext>`, then `ffprobe`
+   reads duration/FPS/resolution/bitrate. A file without a readable duration is a
+   hard failure.
+5. **Remote URL:** `yt-dlp` metadata extraction, then download with
+   `bestvideo[height<=480]+bestaudio/best[height<=480]/best`, merged to MP4.
+   A download that produces no usable file is a hard failure.
+6. Metadata is written to `<lake>/<video_id>/metadata.json`.
+
+The broker does not use the YouTube Data API, and it does not enforce
+`MAX_VIDEO_DURATION_SECONDS` or `MAX_DOWNLOAD_SIZE_MB`; those values are only
+reported by `/api/v1/system/tools`.
+
+### Data contract — `IngestionResult`
+
 ```json
 {
-  "video_id": "yt_dQw4w9WgXcQ",
-  "source_url": "https://www.youtube.com/shorts/dQw4w9WgXcQ",
+  "video_id": "vid_07c5fccbeb1e",
+  "source_url": "https://www.youtube.com/shorts/abc123",
   "platform": "youtube",
-  "local_video_path": "/var/credo/content_lake/yt_dQw4w9WgXcQ/raw_video.mp4",
-  "title": "Protest near Delhi Border, March 2026",
-  "description": "Footage showing confrontation...",
-  "upload_timestamp": "2026-03-12T14:32:00Z",
-  "uploader_channel_id": "UC1234567890",
+  "local_video_path": "data/content_lake/vid_07c5fccbeb1e/raw_video.mp4",
+  "title": "Protest footage",
+  "description": "…",
+  "upload_timestamp": "20260112",
+  "uploader": "channel name",
   "duration_seconds": 45.2,
-  "resolution": "1080x1920",
+  "resolution": "480x854",
   "fps": 30.0,
-  "video_codec": "h264",
-  "audio_codec": "aac"
+  "bitrate_kbps": 811.4,
+  "raw_metadata": { "…": "as returned by yt-dlp or the file probe" }
 }
 ```
 
----
+`platform` is the `PlatformSource` enum. `upload_timestamp` is yt-dlp's
+`upload_date` string (not ISO-8601) and may be empty for local files.
 
-## 3. Level 1: Intelligent Preprocessing & Feature Engineering
-
-Social media video codecs apply lossy compression, spatial downsampling, and temporal chroma subsampling. Level 1 repairs high-frequency information and standardizes multimodal inputs.
-
-### Preprocessing Pipelines
-
-#### 1. Frame Enhancement (Real-ESRGAN)
-- **Problem**: Social media downscales video to 720p or 480p with heavy macroblocking, obscuring deepfake boundary seams.
-- **Action**: Applies a blind super-resolution GAN (Real-ESRGAN) defensively to reconstruct high-frequency edge gradients without altering semantic content.
-- **Output**: 3x224x224 and high-resolution frame tensors.
-
-#### 2. Auditory Denoising & Purifier
-- **Problem**: Protest recordings are characterized by background noise (shouting, megaphones, wind, sirens) that masks synthetic voice vocoder anomalies.
-- **Action**: Implements source separation (Demucs / deep spectral filtering) to isolate foreground speech tracks from ambient acoustic clutter.
-- **Output**: 16kHz mono WAV speech stream (`speech_isolated.wav`).
-
-#### 3. Temporal Frame Splitter
-- Samples frames at uniform keyframe intervals and adaptive scene-change thresholds.
-- Outputs timestamped frame metadata and indexed PNG assets.
-
-#### 4. WhisperX Transcript Engine
-- Executes automatic speech recognition using Whisper-large-v3.
-- Runs forced phone/word alignment (wav2vec2 alignment model) to assign strict millisecond start/end timestamps to every token.
-- **Output**: `transcript_aligned.json` with word-level intervals.
-
-#### 5. Mel-Spectrogram Visualizer
-- Computes Short-Time Fourier Transforms (STFT) with 128 mel-filterbanks over 25ms windows with 10ms hops.
-- Generates 2D frequency representations for the audio forgery detector.
-
----
-
-## 4. Level 2: Multimodal Verification Network (Parallel Detectors)
-
-Level 2 deploys four specialized models operating in parallel to evaluate orthogonal manipulation dimensions.
+### Content lake layout
 
 ```
-                      [ Extracted Multimodal Pool ]
-                                    │
-       ┌────────────────┬───────────┴───────────┬────────────────┐
-       ▼                ▼                       ▼                ▼
-┌──────────────┐ ┌──────────────┐       ┌──────────────┐ ┌──────────────┐
-│  Detector 1  │ │  Detector 2  │       │  Detector 3  │ │  Detector 4  │
-│ Claim/Intent │ │Visual Forgery│       │Audio Forgery │ │ Splice & Sync│
-└──────┬───────┘ └──────┬───────┘       └──────┬───────┘ └──────┬───────┘
-       │                │                       │                │
-       ▼                ▼                       ▼                ▼
-[Claim Evidence] [Pixel Heatmaps]       [Voice Scores]   [Cut Log & Sync]
-```
-
-### Detector 1: Claim & Intent Verifier
-- **Forensic Target**: Contextual mismatches, out-of-context re-uploading, and historical recycling (e.g., claiming an older demonstration occurred yesterday in Delhi).
-- **Architecture**:
-  - **Local LLM Engine (Ollama)**: Integrates directly with local models (`llama3`, `mistral`, `qwen2.5`, `phi3`) over HTTP REST (`http://localhost:11434/api/generate`) with strict JSON schema enforcement.
-  - **Cloud LLM Adapters**: Modular architecture supporting OpenAI (GPT-4o) and Anthropic (Claude 3.5 Sonnet) when API keys are configured.
-  - **Zero-Cost Heuristic Fallback**: Evaluates crisis escalation triggers and protest mismatch patterns when local LLM daemons are offline.
-  - **Multimodal Visual Context**: Embeds keyframe context alongside transcribed speech claims.
-- **Output Metrics**:
-  - `claim_confidence`: Veracity likelihood (0.0 = completely refuted / mismatched context, 1.0 = fully verified).
-  - `veracity_label`: Categorical verification (`Supported`, `Refuted`, `Unrelated`).
-  - `retrieved_evidence`: Citations of conflicting or verifying sources.
-  - `reasoning_trace`: Step-by-step natural language explanation.
-
-### Detector 2: Visual Forgeries Detector
-- **Forensic Target**: AI-generated frames (Stable Diffusion, Midjourney, Sora) and facial manipulation (FaceSwap, DeepFaceLab, LivePortrait).
-- **Algorithms**:
-  - **2D Fast Fourier Transform (FFT) Analysis**: Computes the radial frequency power spectrum of grayscale frames. Detects periodic spikes and anomalous high-frequency energy caused by GAN deconvolution checkerboard grids and diffusion upsamplers.
-  - **Error Level Analysis (ELA)**: Computes the pixel differential between the input frame and a standardized re-compressed JPEG frame (quality 90) to expose spliced regions and composite boundary seams.
-  - **Laplacian Edge Variance**: Quantifies boundary sharpness and blur discrepancies between foreground subjects and ambient backgrounds.
-- **Output Metrics**:
-  - `visual_fake_score`: Probability of synthetic origin (0.0 = authentic, 1.0 = synthetic).
-  - `forgery_type`: Classification (`Real`, `FaceSwap`, `Diffusion_Generated`, `GAN_Artifact`).
-  - `compression_rate`: Estimated platform downscaling and compression degradation rate.
-
-### Detector 3: Audio Forgeries Detector
-- **Forensic Target**: Algorithmic voice cloning, neural text-to-speech (TTS), and audio splicing.
-- **Algorithms**:
-  - **STFT High-Frequency Rolloff / Vocoder Cutoff Analysis**: Neural vocoders (HiFi-GAN, WaveGlow, ElevenLabs) often display unnatural lowpass cutoffs at $8.0\text{ kHz}$ to $12.0\text{ kHz}$. Credo calculates the high-to-total spectral energy ratio to flag artificial vocoders.
-  - **Spectral Flux Dynamics**: Computes frame-to-frame Euclidean distance across frequency bins to distinguish repetitive, flat synthetic voice transitions from the chaotic acoustic dynamics of human vocal cords in protest crowds.
-- **Output Metrics**:
-  - `audio_fake_score`: Probability of algorithmic synthesis (0.0 = human voice, 1.0 = clone/synthetic).
-  - `voice_clone_label`: Binary classification (`0` = natural speech, `1` = synthesized voice).
-  - `vocoder_type`: Detected vocoder class (`NeuralVocoder_HiFiGAN`, `ElevenLabs_Synthetic`, or `Human_NaturalVocalTract`).
-  - `spectral_anomaly_frequency_khz`: Detected vocoder cutoff frequency.
-
-### Detector 4: Temporal & Spatial Splice Detector
-- **Forensic Target**: Selective video cutting, temporal insertions, maliciously removed frames, and mismatched dubbing.
-- **Algorithms**:
-  - **Frame-to-Frame Structural Similarity (SSIM)**: Compares consecutive video frames. Sudden structural similarity drops ($\text{SSIM} < 0.65$) indicate hidden cuts, scene splices, or deleted frames.
-  - **Audio-Visual Envelope Cross-Correlation**: Compares the temporal amplitude envelope of conditioned speech audio against visual frame motion energy to measure lip-sync lag and dubbing drift (`sync_offset_ms`).
-- **Output Metrics**:
-  - `sync_error_rate`: Cross-modal drift score.
-  - `sync_offset_ms`: Millisecond offset between audio and visual speech.
-  - `ssim_drop_flag`: Boolean flag indicating anomalous visual cuts.
-  - `cut_timestamps_seconds`: List of identified cut and splice timestamps.
-
----
-
-## 5. Level 3: Synthesis & Reporting
-
-### Enhanced Meta-Learner (XGBoost / Random Forest)
-Rather than relying on naive weighted averages, Level 3 trains an ensemble classifier on historical evaluation vectors:
-
-$$\mathbf{x} = [\text{claim\_score}, \text{visual\_score}, \text{audio\_score}, \text{sync\_error}, \text{platform\_enc}, \text{compression\_rate}]$$
-
-- **Objective**: Learn platform-specific weighting curves. For example, on platforms with extreme visual compression (e.g., TikTok / WhatsApp forwards), visual artifacts are noisier; the meta-learner dynamically upweights audio vocoder features and RAG claim context.
-- **Fallback**: If model weights are missing or cold-starting, a deterministic `WeightedRuleCombiner` handles evaluation with calibrated confidence bands.
-
-### Multimodal Explainability (SHAP)
-- Computes TreeSHAP feature attributions on the meta-learner output.
-- Breaks down how each forensic modality pushed the score toward "Credible" or "Manipulated".
-- Exposes marginal contribution percentages directly on the Trust Score Card.
-
-### Trust Score Card Schema
-```json
-{
-  "video_id": "yt_dQw4w9WgXcQ",
-  "credibility_score": 0.18,
-  "verdict": "HIGH_RISK_MANIPULATED",
-  "confidence_level": 0.94,
-  "shap_attributions": {
-    "audio_fake_score": 0.42,
-    "visual_fake_score": 0.28,
-    "sync_error_rate": 0.16,
-    "claim_confidence": -0.08
-  },
-  "detector_breakdown": {
-    "claim_verifier": {
-      "score": 0.85,
-      "flag": "CONTEXT_MISMATCH",
-      "summary": "Visuals originate from 2021 protest, text claims current Delhi event."
-    },
-    "visual_detector": {
-      "score": 0.72,
-      "forgery_type": "FaceSwap",
-      "altered_frames_ratio": 0.38
-    },
-    "audio_detector": {
-      "score": 0.96,
-      "voice_cloned": true,
-      "vocoder_signatures": ["ElevenLabs-V2-artifact"]
-    },
-    "splice_detector": {
-      "sync_offset_ms": 280,
-      "cuts_detected": 4
-    }
-  },
-  "evidence_trail": [
-    {
-      "timestamp_start": 4.2,
-      "timestamp_end": 7.8,
-      "modality": "audio",
-      "finding": "Spectral discontinuity consistent with neural speech synthesis."
-    },
-    {
-      "timestamp_start": 12.0,
-      "timestamp_end": 14.5,
-      "modality": "visual",
-      "finding": "Face boundary blending artifact detected."
-    }
-  ]
-}
+data/content_lake/
+├── uploads/                       # raw uploads from POST /api/v1/upload
+│   └── 04c9965d_clip.mp4
+└── vid_07c5fccbeb1e/
+    ├── raw_video.mp4
+    ├── metadata.json
+    ├── transcript.json            # written by Level 1
+    ├── frames/frame_0001.png …    # 6–120 files
+    └── audio/
+        ├── speech_conditioned_16k.wav
+        ├── mel_spectrogram.npy
+        └── mel_spectrogram.png
 ```
 
 ---
 
-## 6. Error Handling & Edge-Case Resilience
+## 3. Level 1 — Preprocessing and feature extraction
 
-| Failure Scenario | Impact | Mitigation Strategy |
+`credo/preprocessing/pipeline.py`
+
+### Frame sampling
+
+```python
+frame_budget   = clamp(settings.frame_sample_count, 6, 120)   # default 30
+sampling_fps   = min(2.0, frame_budget / duration_s) if duration_s > 0 else 2.0
+```
+
+When the duration is known, `media_splitter.extract_frames` seeks to
+`i * duration / count` for each frame, so the samples span the whole clip rather
+than its opening seconds. Without a duration it uses the `fps` filter. Each frame
+is written as `frame_%04d.png`. Any FFmpeg failure, empty output, or unreadable
+input raises `PipelineToolError` — there are no placeholder frames.
+
+### Audio conditioning
+
+`extract_conditioned_audio` writes mono 16 kHz `pcm_s16le` WAV, limited to the
+first **180 seconds**. A missing audio stream is a hard failure at this stage
+(FFmpeg returns non-zero or produces an empty file).
+
+### Spectrogram
+
+`compute_stft_spectrogram` computes a Hann-windowed STFT (`n_fft=1024`,
+`hop=512`), stores the log power spectrogram as `.npy`, and saves a normalized
+PNG. Missing or empty audio raises `PipelineToolError`.
+
+### Transcription
+
+`credo/preprocessing/transcriber.py`, selection order:
+
+1. Any `*.vtt` file already in the video folder is parsed first (source `vtt`).
+2. If `ASR_ENABLED=false`, a transcript is synthesized from the title and
+   description (source `metadata`).
+3. Otherwise the configured provider runs:
+   - `faster-whisper` (default): model `turbo`, `compute_type=int8`, `device` from
+     settings, VAD on, word timestamps on. Only the **first 120 s** of audio is
+     transcribed. Runs under a timeout (`ASR_TIMEOUT_SECONDS`, default 600) in a
+     single-worker pool that is shut down without waiting.
+   - `openai`: OpenAI Whisper API (`whisper-1`, verbose JSON with word timestamps).
+   - `subtitles`: requires a VTT file; otherwise it fails into the fallback path.
+4. On failure, if `ASR_AUTO_FALLBACK` is on, the fallback provider is tried:
+   `openai`, `subtitles` (already known absent), `metadata` (synthesize), or
+   `none`. If nothing succeeds, the scan stops with `PipelineToolError`.
+
+Large models (`large`, `large-v1`, `large-v2`) are silently calibrated to `turbo`
+on CPU. Models are cached per `(model, compute_type, device)` for the process.
+
+### Data contract — `PreprocessedFeatures`
+
+| Field | Meaning |
+|---|---|
+| `video_id` | Lake folder id |
+| `enhanced_frame_paths` | Sampled PNG paths (no enhancement is applied despite the name) |
+| `conditioned_audio_path` | 16 kHz WAV path |
+| `mel_spectrogram_path` | `.npy` log-power STFT |
+| `transcript_segments` | `TranscriptSegment[]` with word-level timings |
+| `full_transcript_text` | Joined segment text |
+| `transcript_source` | `asr`, `vtt`, `metadata`, `asr_fallback_openai`, or `none` |
+| `frame_count`, `fps`, `sampling_fps` | Sampling bookkeeping (used for timestamps and sync) |
+| `clip_embeddings_path` | Reserved, always `null` |
+
+---
+
+## 4. Level 2 — Forensic detectors
+
+The three measured detectors run concurrently (`ThreadPoolExecutor(max_workers=3)`).
+Their results are summarized into a short text block and handed to the claim
+verifier, which runs afterwards so it can cite real numbers.
+
+### 4.1 Visual — `detectors/visual_detector.py`
+
+Per usable frame (decoded with Pillow, resized to 256×256 for analysis):
+
+| Signal | Method | Interpreted as |
 |---|---|---|
-| Ingestion URL 404 / Private | Media unreachable | Multi-platform fallback extractor; surface explicit error code to caller. |
-| Zero Speech Detected (BGM only) | Audio Detector / WhisperX cannot transcribe | Audio Detector falls back to background music audio fingerprinting; Claim Verifier relies purely on video metadata and visual OCR. |
-| Severe Platform Compression | Visual detector false positives | Real-ESRGAN super-resolution preprocessing step; feature normalizer conditioned on detected platform bitrate. |
-| Non-English Regional Dialects | Whisper ASR transcription errors | WhisperX multilingual model with language auto-detection (Hindi, Punjabi, Bengali, etc.). |
-| Fact-Checking API Unavailable | RAG retrieval fails | Claim Verifier marks context confidence as `UNAVAILABLE` and triggers Meta-Learner fallback policy without halting other detectors. |
+| `fft_anomaly` | Hann-windowed 2D FFT, log magnitude minus a 5×5 median background, mean of top 10 residual peaks in the 0.35–0.85 radius annulus (axis lines excluded); `(peak − 2.8) / 2.0` | Periodic GAN/diffusion upsampling peaks |
+| `ela_score` | JPEG re-encode at quality 90, mean absolute difference, divided by 15 | Recompression mismatch / splice seams |
+| `sharpness` | `FIND_EDGES` variance / 5000 | Boundary blur |
+| `high_frequency_ratio` | Var(Laplacian) / Var(gray) | Oversmoothing (AI frames) |
+| `blockiness` | 8×8 boundary step vs. interior step, scaled | Double compression |
+| `noise_uniformity` | Coefficient of variation of 32×32 median-residual patches | Flat synthetic noise |
+| `chroma_smoothness` | Chroma Laplacian energy vs. luma | Diffusion chroma smoothing |
+
+Heuristic frame score:
+
+```
+0.30·fft + 0.25·ela + 0.20·smoothness + 0.10·noise_uniformity
++ 0.08·chroma_smoothness + 0.07·blockiness
+```
+
+Optional learned classifier: `HF_VISUAL_MODEL` (default
+`umm-maybe/AI-image-detector`) is loaded lazily via `transformers`. When it scores a
+frame, `frame_score = 0.75·model_probability + 0.25·heuristic`. If `torch` or
+`transformers` is missing, or the download fails, the detector sets
+`mode="heuristic"` and reports the reason in `model_error`; it never presents a
+heuristic average as a model verdict.
+
+Frame verdict bands: `>= 0.65` synthetic, `>= 0.45` suspicious, `< 0.30` natural,
+else inconclusive.
+
+Overall score:
+
+- model used: `0.55·mean(all frames) + 0.45·mean(top 5)`
+- heuristic only: `0.60·mean(all frames) + 0.40·mean(top 3)`
+
+`forgery_type` is `Real` below 0.35, otherwise `GAN_Artifact` when the mean FFT
+anomaly exceeds 0.45, `FaceSwap` when the mean ELA exceeds 0.45, else
+`Diffusion_Generated`.
+
+Each frame is recorded as a `FrameInspection` with every metric, the model
+probability, a verdict, and human-readable reasons. These populate the report's
+per-frame table.
+
+**Limitations:** no face detection, no segmentation masks
+(`manipulation_mask_paths` is always empty), and the heuristic score is a weighted
+sum calibrated by hand rather than learned.
+
+### 4.2 Audio — `detectors/audio_detector.py`
+
+Reads the conditioned WAV, normalizes by peak, computes an STFT, then:
+
+- `upper_ratio` = power above 4 kHz / total power. Below `5e-4` the track is treated
+  as low-passed (`cutoff_score = 0.95`, cutoff reported as 4.0 kHz).
+- Otherwise `decay_ratio` = power in 6–7.8 kHz / power in 3.5–5.5 kHz.
+  `decay_ratio < 0.04` yields `(0.04 − decay_ratio) · 25`, reported cutoff 6.0 kHz
+  below 0.01 and 7.5 kHz otherwise; otherwise `cutoff_score ≈ 0.15`.
+- `flux_score` = `(1.2 − Var(normalized spectral flux)) / 1.2`, clipped to [0, 1].
+
+```
+audio_fake_score = 0.6·cutoff_score + 0.4·flux_score
+```
+
+Guardrails: no readable audio → score `0.0` with an "inconclusive" note;
+duration < 0.5 s, RMS < 1e-3, or > 75 % silence → the score is capped at `0.25`.
+`voice_clone_label` is `1` above 0.50, and `vocoder_type` is reported as
+`NeuralVocoder_HiFiGAN` (cutoff ≤ 8.5 kHz), `ElevenLabs_Synthetic` otherwise, or
+`Human_NaturalVocalTract` when not flagged. `mode` is always `heuristic`.
+
+### 4.3 Splice / A-V sync — `detectors/splice_detector.py`
+
+Cuts: each frame is resized to 64×64 grayscale and compared with the previous frame
+using a global SSIM implementation; `SSIM < 0.65` records a cut timestamp. Cut
+frequency above one per second raises the anomaly:
+
+```
+cut_anomaly = 0.05 (no cuts) | 0.10 (normal rate) | min(1, 0.10 + (freq − 1)·0.45)
+```
+
+A/V offset: frame-to-frame mean absolute difference forms a motion series; the
+absolute audio envelope is averaged into windows of `1/fps` seconds. The two
+zero-normalized series are cross-correlated, and the best lag within ±1 second is
+converted to `sync_offset_ms`.
+
+```
+sync_error_rate = 0.10                                  if |offset| <= one frame
+                = min(1, 0.10 + (|offset| − frame_ms)/800) otherwise
+combined        = 0.6·sync_error_rate + 0.4·cut_anomaly  (cut_anomaly alone if unmeasurable)
+```
+
+`sync_measurable` is `false` when sampling FPS < 2.0 or no audio/motion series can
+be built; the report prints "not sampled (frames too sparse)". `ssim_drop_flag`
+marks any cut at all — including legitimate editing — so it is a flag, not a
+verdict.
+
+### 4.4 Claim & intent — `detectors/claim_verifier.py` + `llm_client.py`
+
+Inputs: transcript (or title if there is no speech), title/description, platform,
+upload timestamp, duration, and the forensic summary produced by the three
+detectors. The prompt asks for strict JSON:
+`veracity_label`, `claim_confidence`, `reasoning_trace`, `retrieved_evidence`,
+`matched_historical_events`. Evidence strings that look like schema placeholders
+are filtered out and replaced with a generic statement.
+
+Providers (`create_llm_client`):
+
+| Provider | Behaviour |
+|---|---|
+| `ollama` | `POST {base_url}/api/generate`, `format=json`, temperature 0.2, bounded `num_predict`. `auto` selects the largest installed model; a missing tag is replaced by an installed one; repeated-token aborts retry with a compact prompt and then a larger installed model. Unreachable daemon → `PipelineToolError` |
+| `openai` / `custom_openai` | `/chat/completions` with `response_format=json_object`; requires a key |
+| `anthropic` | `/v1/messages`, key required |
+| `offline` (default fallback) | `RuleBasedClaimVerifier`: scam triggers (crypto giveaway, etc.), crisis-escalation triggers (military deployment, curfew, …), consumer-tech triggers, otherwise a neutral "supported" baseline. Every trace appends a caveat that offline rules cannot verify against live fact databases |
+
+There is **no retrieval step**: no vector index, no fact-check API call, no CLIP
+embedding. `retrieved_evidence` comes from the model's own output or the rule
+engine's templates. `FACT_CHECK_API_KEY` is unused.
+
+---
+
+## 5. Level 3 — Fusion, explanation, reporting
+
+### 5.1 Meta-learner
+
+`fusion/meta_learner.py` loads `configs/weights/fusion/meta_learner.json` with
+`xgboost.Booster` when the file exists.
+
+Feature order is fixed:
+
+```
+claim_confidence, visual_fake_score, audio_fake_score,
+sync_error_rate, sync_offset_abs_ms, compression_rate
+```
+
+Inference returns `credibility = 1 − fake_probability`. Two guards fall back to the
+rule combiner:
+
+- **saturation**: `fake_probability < 0.05` or `> 0.95`
+- **disagreement**: `|credibility − rule_score| > 0.25`
+
+Any load or inference error also falls back. `last_used_model` records which path
+produced the score and drives whether SHAP uses the tree explainer.
+
+### 5.2 Rule combiner
+
+`fusion/rule_combiner.py`, weights `claim 0.25`, `visual 0.30`, `audio 0.25`,
+`splice 0.20`:
+
+```
+score = 0.25·claim_confidence
+      + 0.30·(1 − visual_fake_score)
+      + 0.25·(1 − audio_fake_score)
+      + 0.20·(1 − sync_error_rate)
+```
+
+If the strongest anomaly (`max(visual, audio, sync, 1 − claim)`) is `>= 0.85`, the
+score is clamped to `0.39`. Confidence is derived from the population standard
+deviation of the four agreement signals and bounded to `[0.55, 0.95]`. When the
+meta-learner is used, this confidence value is still the one reported.
+
+### 5.3 Explanation
+
+`fusion/explainer.py` maps the six features onto four report keys:
+`visual_artifacts`, `audio_voice_cloning`, `claim_context_mismatch`,
+`temporal_cut_or_desync`. TreeSHAP is used only when the booster produced the
+score; otherwise a fixed linear attribution is computed. Positive values push
+toward manipulated.
+
+### 5.4 Scorecard and reports
+
+`reporting/scorecard.py` assembles `TrustScoreCard` and writes
+`reports/report_<video_id>.json` and `.md`. Evidence items are emitted when:
+
+- `claim_confidence < 0.50`
+- `visual_fake_score > 0.50` or any frame scored `>= 0.50`
+- `audio_fake_score > 0.50`
+- a cut was flagged or `sync_error_rate > 0.40`
+
+The Markdown report contains the summary table, SHAP table, evidence trail,
+detector breakdown, **§5 per-frame visual inspection** (all inspected frames with
+model AI %, heuristic, FFT, ELA, HF ratio, verdict, plus the three strongest frame
+reasons), and **§6 audio measurement detail**.
+
+---
+
+## 6. Orchestration, concurrency, cancellation
+
+- Detector parallelism uses threads because the work is numpy/SciPy/Pillow bound.
+- The claim verifier runs after them, not in the pool, because it needs their
+  output.
+- `ScanCancelledException` is raised at checkpoints. The job manager marks the job
+  `cancelled`; the orchestrator re-raises rather than reporting it as a pipeline
+  failure.
+- Exceptions at any level are logged, reported to the progress callback with
+  `stage="failed"`, and re-raised. There is no partial scorecard.
+
+---
+
+## 7. Configuration and persisted state
+
+Environment settings come from `credo/config.py` (`pydantic-settings`, `.env`).
+At import time the module applies persisted overrides from `data/settings/`:
+
+| File | Written by | Applies to |
+|---|---|---|
+| `media.json` | `POST /settings/media` | `frame_sample_count` |
+| `transcription.json` | `POST/PUT /settings/transcription` | ASR enabled/provider/model/language/task/fallback |
+| `llm.json` | `POST /settings/llm` | provider, model, base URL |
+| `tools.json` | FFmpeg settings/installer | `ffmpeg_path` |
+| `tool_health.json` | pipeline stages | run history per tool |
+
+Writes use a temp file plus `os.replace`, so a crash cannot leave partial JSON.
+Corrupt files are logged and ignored.
+
+Each job snapshots transcription configuration at creation
+(`snapshot_transcription_config`) and the LLM choice in `VerificationJob`, so
+changing settings mid-scan does not alter a running job.
+
+---
+
+## 8. Observability
+
+- **Tool health** (`utils/tool_health.py`): every stage records success/failure for
+  `ffmpeg`, `ffprobe`, `ytdlp`, `whisper`, `llm`, `cv_forensics`. The registry keeps
+  the last 20 events per tool and is exposed at `/api/v1/system/tools`.
+- **Log buffer** (`utils/log_buffer.py`): a 2000-record ring buffer with level,
+  logger, thread, and traceback, exposed read-only at `/api/v1/system/logs`.
+- **Progress**: SSE events for async jobs; the UI falls back to 2.5 s polling if the
+  stream drops.
+
+---
+
+## 9. API and job lifecycle
+
+FastAPI exposes synchronous analysis, asynchronous jobs, uploads, report
+management, settings, tool telemetry, and Ollama control. The full table is in
+[deployment_guide.md](deployment_guide.md#5-http-api-reference).
+
+A job moves through `queued → running → completed | failed | cancelled`. Jobs live
+in memory only (`JobManager.jobs`) and run on a `ThreadPoolExecutor(max_workers=3)`.
+Restarting the backend clears them; reports on disk survive.
+
+---
+
+## 10. Failure handling
+
+| Scenario | Actual behaviour |
+|---|---|
+| FFmpeg missing | `PipelineToolError("ffmpeg")` at the first extraction; message points to Settings → Tools |
+| Local file missing / unreadable | `PipelineToolError("ingestion")` or `("ffprobe")` before any analysis |
+| Download fails or yields no file | `PipelineToolError("yt-dlp")`; no cached artifacts are reused unless the id was pinned |
+| No audio stream | Audio extraction fails the scan; it does not continue with silence |
+| ASR model unavailable / times out | Fallback per settings; without a usable fallback the scan fails with the primary error text |
+| No speech detected (music only) | Empty transcript, `transcript_source="none"`; claim verifier falls back to the title, audio detector reports inconclusive |
+| VTT subtitles present | Used ahead of ASR regardless of the provider setting |
+| Ollama unreachable / no models / repeat loop | `PipelineToolError` with a concrete remedy; no fabricated verdict |
+| Missing OpenAI/Anthropic key | `PipelineToolError` naming the provider |
+| Meta-learner weights missing or unusable | Rule combiner, logged at warning level |
+| Meta-learner saturated or disagreeing | Rule combiner, `last_used_model=false` |
+| `torch`/`transformers` absent | Visual detector runs heuristics and labels the mode |
+| Frame sampling too sparse for sync | `sync_measurable=false`; splice score uses cut anomaly only |
+| Report directory unwritable | Exception propagates; job marked `failed` |
+
+The deliberate rule behind all of this: **Credo never invents media.** Earlier
+versions wrote synthetic frames and tone buffers when FFmpeg failed, which produced
+confident reports about content that was never analysed. `credo/errors.py` codifies
+the replacement behaviour.
+
+---
+
+## 11. Security and operational state
+
+- No authentication or authorization on any endpoint; CORS is `allow_origins=["*"]`.
+  Do not expose the API to the public internet as-is.
+- `yt-dlp` and `ffmpeg` run as subprocesses with timeouts (yt-dlp via its own
+  settings, FFmpeg 20–60 s per operation) but not in a sandbox or as a separate
+  user.
+- Uploads are stored under `content_lake/uploads` with a UUID prefix; the original
+  filename is preserved inside that name.
+- There is no data-retention scheduler. Cleanup happens only through the delete
+  endpoints.
+
+---
+
+## 12. Implemented vs. designed
+
+| Area | Designed (docs/configs) | In the code today |
+|---|---|---|
+| Frame enhancement | Real-ESRGAN super-resolution | None; frames are decoded as extracted |
+| Audio isolation | Demucs / deep spectral denoising | FFmpeg downmix to 16 kHz mono |
+| Transcript alignment | WhisperX + wav2vec2 forced alignment | faster-whisper word timestamps (or OpenAI/VTT) |
+| Claim retrieval | bge/CLIP embeddings, LangChain RAG, fact-check APIs | LLM/rule engine with prompt-only evidence |
+| Visual model | ViT + EfficientNet ensemble, mask output | Optional single HF image classifier + hand-weighted heuristics |
+| Audio model | AASIST / Mel-ResNet34 | STFT cutoff + flux heuristics |
+| Splice model | Temporal ResNet / SyncNet | SSIM cuts + envelope cross-correlation |
+| Fusion | Trainable meta-learner on labeled folds | XGBoost booster trained on synthetic bootstrap data, rule fallback |
+| Workers | Celery + Redis | In-process thread pool; Redis provisioned but unused |
+| Config files | `configs/*.yaml` drive behaviour | Reference only; settings come from env + JSON files |
+| Detector training | Per-detector training loops | Only `scripts/train_meta_learner.py` exists |
+| Auth / retention | Nginx ingress, TLS, retention window | Neither implemented |
+
+Treat the left column as a roadmap, not a description of runtime behaviour.
