@@ -79,6 +79,32 @@ def test_audio_detector(tmp_path):
     assert res.voice_clone_label in [0, 1]
 
 
+def test_audio_detector_prefers_native_rate_audio(tmp_path):
+    ingestion, features = create_benchmark_inputs(tmp_path)
+
+    sr = 44100
+    t = np.linspace(0, 1.0, sr, endpoint=False)
+    sig = 0.4 * np.sin(2 * np.pi * 300 * t) + 0.08 * np.sin(2 * np.pi * 9000 * t)
+    sig_int16 = (sig / np.max(np.abs(sig)) * 32000).astype(np.int16)
+    native_path = tmp_path / "bench_speech_native.wav"
+    wavfile.write(str(native_path), sr, sig_int16)
+
+    features.native_audio_path = str(native_path)
+    res = AudioDetector().analyze(ingestion, features)
+
+    assert res.metrics["sample_rate_hz"] == float(sr)
+    assert res.metrics["nyquist_khz"] == 22.1
+
+
+def test_audio_detector_falls_back_to_conditioned_audio(tmp_path):
+    ingestion, features = create_benchmark_inputs(tmp_path)
+
+    features.native_audio_path = str(tmp_path / "missing_native.wav")
+    res = AudioDetector().analyze(ingestion, features)
+
+    assert res.metrics["sample_rate_hz"] == 16000.0
+
+
 def test_splice_detector(tmp_path):
     ingestion, features = create_benchmark_inputs(tmp_path)
     detector = SpliceDetector()

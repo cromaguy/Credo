@@ -64,9 +64,22 @@ preprocessing.
    A download that produces no usable file is a hard failure.
 6. Metadata is written to `<lake>/<video_id>/metadata.json`.
 
-The broker does not use the YouTube Data API, and it does not enforce
-`MAX_VIDEO_DURATION_SECONDS` or `MAX_DOWNLOAD_SIZE_MB`; those values are only
-reported by `/api/v1/system/tools`.
+### Ingestion limits
+
+Remote downloads are bounded by `MAX_VIDEO_DURATION_SECONDS` (default 300) and
+`MAX_DOWNLOAD_SIZE_MB` (default 250). Setting either to `0` disables that check.
+
+1. **Before downloading**, yt-dlp metadata is checked: a reported `duration` over
+   the limit, or the summed `requested_downloads` / `filesize(_approx)` over the
+   size limit, aborts with `PipelineToolError` before any bytes are written.
+2. **After downloading**, the ffprobe duration and the actual file size are
+   checked again, and a rejected file is deleted. This catches sources that do
+   not report duration or size up front.
+3. **Local files and API uploads are not limited.** The caps exist to stop
+   downloads, not to refuse media the operator already has.
+
+Errors name the offending value and the variable to raise. The broker does not
+use the YouTube Data API.
 
 ### Data contract — `IngestionResult`
 
@@ -133,6 +146,12 @@ input raises `PipelineToolError` — there are no placeholder frames.
 first **180 seconds**. A missing audio stream is a hard failure at this stage
 (FFmpeg returns non-zero or produces an empty file).
 
+`extract_native_audio` writes `forensic_native.wav` from the same source: mono
+`pcm_s16le` at the **source** sample rate, also limited to 180 seconds. The audio
+detector measures this track, because resampling to 16 kHz applies an 8 kHz
+anti-alias filter that removes the high-band rolloff it scores. ASR and the
+spectrogram keep using the 16 kHz file.
+
 ### Spectrogram
 
 `compute_stft_spectrogram` computes a Hann-windowed STFT (`n_fft=1024`,
@@ -166,7 +185,8 @@ on CPU. Models are cached per `(model, compute_type, device)` for the process.
 |---|---|
 | `video_id` | Lake folder id |
 | `enhanced_frame_paths` | Sampled PNG paths (no enhancement is applied despite the name) |
-| `conditioned_audio_path` | 16 kHz WAV path |
+| `conditioned_audio_path` | 16 kHz WAV path (ASR and spectrogram input) |
+| `native_audio_path` | Source-rate WAV path measured by the audio detector |
 | `mel_spectrogram_path` | `.npy` log-power STFT |
 | `transcript_segments` | `TranscriptSegment[]` with word-level timings |
 | `full_transcript_text` | Joined segment text |
@@ -232,7 +252,8 @@ sum calibrated by hand rather than learned.
 
 ### 4.2 Audio — `detectors/audio_detector.py`
 
-Reads the conditioned WAV, normalizes by peak, computes an STFT, then:
+Reads `native_audio_path` and, when that file is missing or empty, falls back to
+the 16 kHz `conditioned_audio_path`. It normalizes by peak, computes an STFT, then:
 
 - `upper_ratio` = power above 4 kHz / total power. Below `5e-4` the track is treated
   as low-passed (`cutoff_score = 0.95`, cutoff reported as 4.0 kHz).
@@ -240,6 +261,10 @@ Reads the conditioned WAV, normalizes by peak, computes an STFT, then:
   `decay_ratio < 0.04` yields `(0.04 − decay_ratio) · 25`, reported cutoff 6.0 kHz
   below 0.01 and 7.5 kHz otherwise; otherwise `cutoff_score ≈ 0.15`.
 - `flux_score` = `(1.2 − Var(normalized spectral flux)) / 1.2`, clipped to [0, 1].
+
+`sample_rate_hz` and `nyquist_khz` are recorded with every measurement, so an
+evaluation run can tell whether the track carried any bandwidth above the 7.8 kHz
+band the rules score.
 
 ```
 audio_fake_score = 0.6·cutoff_score + 0.4·flux_score
@@ -305,8 +330,12 @@ engine's templates. `FACT_CHECK_API_KEY` is unused.
 
 ### 5.1 Meta-learner
 
-`fusion/meta_learner.py` loads `configs/weights/fusion/meta_learner.json` with
-`xgboost.Booster` when the file exists.
+`fusion/meta_learner.py` prefers `configs/weights/fusion/meta_learner.json`
+(`xgboost.Booster`). If that file is missing or fails to load or infer, it loads
+the sibling `meta_learner_rf.pkl` and uses the Random Forest's positive-class
+probability as the fake probability. If neither loads, the rule combiner is used.
+Random Forest weights are unpickled, so `WEIGHTS_DIR` must only contain files this
+project generated.
 
 Feature order is fixed:
 
@@ -315,8 +344,8 @@ claim_confidence, visual_fake_score, audio_fake_score,
 sync_error_rate, sync_offset_abs_ms, compression_rate
 ```
 
-Inference returns `credibility = 1 − fake_probability`. Two guards fall back to the
-rule combiner:
+Inference from either backend returns `credibility = 1 − fake_probability`. Two
+guards fall back to the rule combiner:
 
 - **saturation**: `fake_probability < 0.05` or `> 0.95`
 - **disagreement**: `|credibility − rule_score| > 0.25`
@@ -476,7 +505,7 @@ the replacement behaviour.
 | Visual model | ViT + EfficientNet ensemble, mask output | Optional single HF image classifier + hand-weighted heuristics |
 | Audio model | AASIST / Mel-ResNet34 | STFT cutoff + flux heuristics |
 | Splice model | Temporal ResNet / SyncNet | SSIM cuts + envelope cross-correlation |
-| Fusion | Trainable meta-learner on labeled folds | XGBoost booster trained on synthetic bootstrap data, rule fallback |
+| Fusion | Trainable meta-learner on labeled folds | XGBoost booster, Random Forest sibling fallback, rule combiner guard |
 | Workers | Celery + Redis | In-process thread pool; Redis provisioned but unused |
 | Config files | `configs/*.yaml` drive behaviour | Reference only; settings come from env + JSON files |
 | Detector training | Per-detector training loops | Only `scripts/train_meta_learner.py` exists |

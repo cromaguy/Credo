@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlparse, urlunparse
 
+from credo.config import settings
 from credo.errors import PipelineToolError
 from credo.schemas import IngestionResult, PlatformSource
 from credo.utils.ffmpeg import ensure_ffmpeg_in_path, find_ffmpeg, probe_media_metadata
@@ -15,12 +16,64 @@ from .content_lake import ContentLake
 
 logger = logging.getLogger(__name__)
 
+DOWNLOAD_FORMAT = "bestvideo[height<=480]+bestaudio/best[height<=480]/best"
+
+
+def _estimated_download_bytes(info: dict[str, Any]) -> int:
+    """Best-effort size of the streams yt-dlp selected, 0 when unknown.
+
+    For merged video+audio yt-dlp exposes both streams in ``requested_downloads``,
+    so their sizes are summed.
+    """
+    sizes = [
+        int(fmt.get("filesize") or fmt.get("filesize_approx") or 0)
+        for fmt in (info.get("requested_downloads") or [])
+        if isinstance(fmt, dict)
+    ]
+    total = sum(size for size in sizes if size > 0)
+    if total:
+        return total
+    return int(info.get("filesize") or info.get("filesize_approx") or 0)
+
 
 class IngestionBroker:
     """Orchestrates metadata fetching and media byte extraction across social platforms."""
 
     def __init__(self, content_lake: ContentLake | None = None):
         self.content_lake = content_lake or ContentLake()
+
+    @staticmethod
+    def _check_duration_limit(duration_seconds: float, context: str) -> None:
+        """Rejects remote media longer than the configured ingestion limit.
+
+        A limit of 0 disables the check. Local files are never limited: the cap
+        exists to stop downloads, not to refuse media the user already has.
+        """
+        limit = int(settings.max_video_duration_seconds or 0)
+        if limit > 0 and duration_seconds > limit:
+            raise PipelineToolError(
+                "ingestion",
+                f"{context} is {duration_seconds:.0f}s long, above the {limit}s "
+                "ingestion limit. Raise MAX_VIDEO_DURATION_SECONDS (or set it to 0 "
+                "to disable the limit) to analyze it.",
+                stage="level_0_ingestion",
+            )
+
+    @staticmethod
+    def _check_size_limit(size_bytes: float, context: str) -> None:
+        """Rejects downloads larger than the configured size limit (0 disables it)."""
+        limit_mb = int(settings.max_download_size_mb or 0)
+        if limit_mb <= 0 or size_bytes <= 0:
+            return
+        limit_bytes = limit_mb * 1024 * 1024
+        if size_bytes > limit_bytes:
+            raise PipelineToolError(
+                "ingestion",
+                f"{context} is {size_bytes / (1024 * 1024):.0f} MB, above the "
+                f"{limit_mb} MB download limit. Raise MAX_DOWNLOAD_SIZE_MB (or set "
+                "it to 0 to disable the limit) to download it.",
+                stage="level_0_ingestion",
+            )
 
     def identify_platform(self, url_or_path: str) -> PlatformSource:
         """Determines platform origin from URL string."""
@@ -62,7 +115,6 @@ class IngestionBroker:
         video_id = target_video_id or self.generate_video_id(url_or_path)
         platform = self.identify_platform(url_or_path)
         video_dir = self.content_lake.get_video_dir(video_id)
-        local_video_path = video_dir / "raw_video.mp4"
 
         local_src = Path(url_or_path)
         if not url_or_path.startswith("http") and not (
@@ -183,6 +235,9 @@ class IngestionBroker:
             "quiet": True,
             "no_warnings": True,
             "noplaylist": True,
+            # Select the same format that will be downloaded so the size
+            # estimate checked below describes the actual download.
+            "format": DOWNLOAD_FORMAT,
             "ffmpeg_location": ffmpeg_bin,
         }
 
@@ -210,6 +265,11 @@ class IngestionBroker:
         title = info.get("title") or "Social Media Video"
         desc = info.get("description") or ""
         actual_duration = float(info.get("duration", 0.0) or 0.0)
+        if actual_duration > 0:
+            self._check_duration_limit(actual_duration, f"'{title}'")
+        estimated_bytes = _estimated_download_bytes(info)
+        if estimated_bytes > 0:
+            self._check_size_limit(estimated_bytes, f"'{title}'")
         fps_val = float(info.get("fps", 30.0) or 30.0)
 
         meta = {
@@ -235,7 +295,7 @@ class IngestionBroker:
         outtmpl_pattern = str(video_dir / "raw_video.%(ext)s")
         download_opts: dict[str, Any] = {
             "outtmpl": outtmpl_pattern,
-            "format": "bestvideo[height<=480]+bestaudio/best[height<=480]/best",
+            "format": DOWNLOAD_FORMAT,
             "merge_output_format": "mp4",
             "overwrites": True,
             "quiet": True,
@@ -290,6 +350,19 @@ class IngestionBroker:
                 f"Downloaded media '{resolved_video_path.name}' has no readable duration.",
                 stage="level_0_ingestion",
             )
+
+        try:
+            self._check_duration_limit(probed_duration, f"'{resolved_video_path.name}'")
+            self._check_size_limit(
+                resolved_video_path.stat().st_size, f"'{resolved_video_path.name}'"
+            )
+        except PipelineToolError:
+            # Never keep a rejected download in the content lake.
+            try:
+                resolved_video_path.unlink()
+            except OSError:
+                pass
+            raise
 
         actual_duration = probed_duration
         fps_val = float(probed.get("fps") or fps_val)

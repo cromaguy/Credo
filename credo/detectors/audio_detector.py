@@ -26,6 +26,8 @@ DEFAULT_METRICS = {
     "cutoff_khz": 14.5,
     "flux_variance": 0.0,
     "speech_band_ratio": 0.0,
+    "sample_rate_hz": 0.0,
+    "nyquist_khz": 0.0,
 }
 
 
@@ -121,9 +123,25 @@ def analyze_audio_metrics(wav_path: str) -> dict[str, float]:
             "rms": round(rms, 6),
             "silence_ratio": round(silence_ratio, 4),
             "clipping_ratio": round(clipping_ratio, 4),
+            "sample_rate_hz": float(sample_rate),
+            "nyquist_khz": round(sample_rate / 2000.0, 1),
         }
     )
     return metrics
+
+
+def _select_audio_track(features: PreprocessedFeatures) -> dict[str, float]:
+    """Measures the native-rate forensic track, falling back to the 16 kHz ASR downmix.
+
+    The conditioned track is resampled to 16 kHz, so its anti-alias filter removes
+    everything above 8 kHz — including the high-band rolloff this detector scores.
+    The native track is preferred whenever it decodes; older lakes and hand-built
+    feature objects only carry the conditioned path.
+    """
+    native_metrics = analyze_audio_metrics(features.native_audio_path or "")
+    if native_metrics["available"] >= 0.5:
+        return native_metrics
+    return analyze_audio_metrics(features.conditioned_audio_path or "")
 
 
 def analyze_spectral_cutoff_and_flux(wav_path: str) -> tuple[float, float, float]:
@@ -146,8 +164,7 @@ class AudioDetector(BaseDetector):
     def analyze(
         self, ingestion: IngestionResult, features: PreprocessedFeatures
     ) -> AudioDetectorResult:
-        wav_path = features.conditioned_audio_path or ""
-        metrics = analyze_audio_metrics(wav_path)
+        metrics = _select_audio_track(features)
         cutoff_score = metrics["cutoff_score"]
         flux_score = metrics["flux_score"]
         cutoff_khz = metrics["cutoff_khz"]
@@ -178,6 +195,10 @@ class AudioDetector(BaseDetector):
             reasons.append(
                 f"Normalized spectral-flux variance {metrics['flux_variance']:.3f} gives a "
                 f"synthesis score of {flux_score:.2f}."
+            )
+            reasons.append(
+                f"Measured a {metrics['sample_rate_hz'] / 1000:.1f} kHz track "
+                f"(Nyquist {metrics['nyquist_khz']:.1f} kHz)."
             )
 
         audio_fake_score = round(max(0.0, min(1.0, audio_fake_score)), 3)

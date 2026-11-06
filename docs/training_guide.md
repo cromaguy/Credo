@@ -95,15 +95,18 @@ num_boost_round = 50
 - On any exception (including a missing `xgboost`), it falls back to
   `RandomForestClassifier(n_estimators=100, max_depth=5, random_state=42)` and
   writes `meta_learner_rf.pkl`.
-- **The runtime cannot load the Random Forest file.** `MetaLearner` only reads
-  `configs/weights/fusion/meta_learner.json` via `xgboost.Booster.load_model`. If
-  the trainer fell back, Credo keeps using the weighted rule combiner until a
-  booster JSON exists.
+- **The runtime loads both artifacts.** `MetaLearner` prefers
+  `configs/weights/fusion/meta_learner.json` (XGBoost). When that file is missing
+  or fails to load or infer, it loads the sibling `meta_learner_rf.pkl` with
+  `pickle` and uses its positive-class probability as the fake probability. A
+  pickled model is rejected if it has no `predict_proba` or expects a feature
+  count other than six. If neither loads, the weighted rule combiner is used.
 
 ### Deploying new weights
 
 ```bash
 cp meta_learner.json configs/weights/fusion/meta_learner.json
+# if the trainer fell back, copy meta_learner_rf.pkl beside it instead
 # restart the API process
 ```
 
@@ -117,12 +120,30 @@ features requires retraining.
 
 With labelled rows (not pseudo-labels), measure:
 
-- **ROC-AUC** and **accuracy** (the trainer prints both)
+- **ROC-AUC** and **accuracy** (the trainer prints both; the harness below adds
+  PR-AUC, equal error rate, Brier score and recall at a fixed false-positive rate)
 - **Calibration**: whether `credibility_score` tracks observed authenticity
 - **Rule agreement**: share of rows where the model and `WeightedRuleCombiner`
   differ by more than 0.25 — those are the cases the runtime discards
 - **Per-manipulation recall**: visual-only, audio-only, claim-only, multimodal.
   A model that only fires on multimodal fakes is not useful for recycled footage.
+
+### Running the harness
+
+```bash
+python scripts/evaluate_accuracy.py \
+  --manifest configs/accuracy_manifest.example.csv \
+  --out reports/accuracy/run1.csv --no-asr
+```
+
+The manifest is CSV with required `path,label` and optional `id,source,modality`
+(`visual`, `audio`, `av`); start from `configs/accuracy_manifest.example.csv`.
+Each path is scored once per run, `--skip-existing` resumes an interrupted run,
+and the output CSV plus a sibling `.summary.json` land beside `--out`. The CSV's
+six feature columns and `final_target_label` are valid `--data-path` input for
+the trainer, so an evaluation run doubles as a labelled training set. Claim
+verification uses the deterministic offline engine by default;
+`--claim-provider configured` uses the engine selected in settings.
 
 To keep only rows with trustworthy labels, filter the CSV on
 `final_target_label` that came from a supplied label rather than pseudo-labelling.

@@ -8,6 +8,7 @@ transcript from metadata.
 import subprocess
 
 import pytest
+import scipy.io.wavfile as wavfile
 
 from credo.config import settings
 from credo.detectors.llm_client import create_llm_client
@@ -48,7 +49,7 @@ def test_pipeline_analyzes_real_local_media(tmp_path, monkeypatch):
             "-f",
             "lavfi",
             "-i",
-            "sine=frequency=440:sample_rate=16000",
+            "sine=frequency=440:sample_rate=44100",
             "-t",
             "2",
             "-pix_fmt",
@@ -87,3 +88,11 @@ def test_pipeline_analyzes_real_local_media(tmp_path, monkeypatch):
     content = md_report.read_text(encoding="utf-8")
     assert "Credo Forensic Audit Report" in content
     assert "Multimodal Explainability" in content
+
+    # The forensic track keeps the decoder's rate; only the ASR track is downsampled.
+    native_wavs = list((tmp_path / "lake").rglob("forensic_native.wav"))
+    assert len(native_wavs) == 1
+    assert wavfile.read(str(native_wavs[0]))[0] == 44100
+    conditioned_wavs = list((tmp_path / "lake").rglob("speech_conditioned_16k.wav"))
+    assert len(conditioned_wavs) == 1
+    assert wavfile.read(str(conditioned_wavs[0]))[0] == 16000

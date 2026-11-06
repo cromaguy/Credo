@@ -58,6 +58,7 @@ class PreprocessedFeatures(BaseModel):
     video_id: str
     enhanced_frame_paths: list[str] = Field(default_factory=list)
     conditioned_audio_path: str | None = None
+    native_audio_path: str | None = None
     mel_spectrogram_path: str | None = None
     transcript_segments: list[TranscriptSegment] = Field(default_factory=list)
     full_transcript_text: str = ""

@@ -24,6 +24,17 @@ else
 fi
 
 echo ""
+# An unquoted version spec such as `pip install pkg>=2.15.0` is a shell
+# redirection: it creates a file named "=2.15.0" and installs the wrong version.
+# Refuse to start while such artifacts are still in the project root.
+for stray in "$PWD"/=*; do
+  [ -e "$stray" ] || continue
+  echo -e "  ${RED}[!] ERROR:${NC} Stray file '$(basename "$stray")' in the project root." >&2
+  echo -e "      It comes from an unquoted pip version spec, e.g." >&2
+  echo -e "      ${BOLD}pip install 'pkg>=2.15.0'${NC} (quotes required). Delete it and re-run." >&2
+  exit 1
+done
+
 cat << 'EOF'
 ________/\\\\\\\\\____/\\\\\\\\\______/\\\\\\\\\\\\\\\__/\\\\\\\\\\\\__________/\\\\\______        
  _____/\\\////////___/\\\///////\\\___\/\\\///////////__\/\\\////////\\\______/\\\///\\\____       

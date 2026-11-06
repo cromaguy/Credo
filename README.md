@@ -21,14 +21,14 @@ heuristic and which are model-backed.
 |---|---|---|
 | URL / file ingestion | Implemented | `yt-dlp` download plus `ffprobe` metadata, or local file copy, into a content lake |
 | Frame sampling | Implemented | `ffmpeg` samples 6–120 PNGs spread evenly across the clip duration |
-| Speech conditioning | Implemented | `ffmpeg` extracts 16 kHz mono PCM, capped at the first 180 s |
+| Speech conditioning | Implemented | `ffmpeg` extracts 16 kHz mono PCM for ASR plus a native-rate track for the audio detector, each capped at 180 s |
 | Spectrogram | Implemented | SciPy STFT (1024-point FFT, 512 hop) saved as `.npy` and PNG |
 | Transcription | Implemented | `faster-whisper` (default `turbo`, int8), OpenAI Whisper API, or VTT subtitles, with configurable fallback |
 | Visual forgery detection | Implemented | FFT periodic-peak analysis, Error Level Analysis, Laplacian sharpness, high-frequency ratio, blockiness, noise uniformity, chroma smoothness; optional Hugging Face classifier (`umm-maybe/AI-image-detector`) blends into the per-frame score |
 | Audio forgery detection | Implemented (heuristic) | STFT high-band energy, 6–7.8 kHz decay ratio, normalized spectral flux variance |
 | Splice / A-V sync detection | Implemented | Frame-to-frame SSIM drops for cuts, cross-correlation of audio envelope vs. frame motion for offset |
 | Claim verification | Implemented | Local Ollama, OpenAI, Anthropic, or an offline rule engine; the prompt receives the measured detector numbers |
-| Fusion | Implemented | XGBoost booster (`configs/weights/fusion/meta_learner.json`) with a deterministic weighted-rule fallback |
+| Fusion | Implemented | XGBoost booster (`configs/weights/fusion/meta_learner.json`), Random Forest sibling fallback, and a deterministic weighted-rule guard |
 | Explainability | Implemented | SHAP TreeSHAP when the booster is used, linear attribution otherwise |
 | Reports | Implemented | JSON + Markdown scorecards in `reports/`, per-frame and audio detail sections |
 | REST API + SSE jobs | Implemented | FastAPI with in-process job threads and event streaming |
@@ -116,7 +116,7 @@ Credo/
 │   │   ├── claim_verifier.py  # Delegates to an LLM client
 │   │   └── llm_client.py      # Ollama / OpenAI / Anthropic / offline rules
 │   ├── fusion/
-│   │   ├── meta_learner.py    # XGBoost loader + safety guards
+│   │   ├── meta_learner.py    # model loader (XGBoost / Random Forest) + guards
 │   │   ├── rule_combiner.py   # Deterministic weighted fallback
 │   │   └── explainer.py       # SHAP TreeExplainer or linear attribution
 │   ├── reporting/scorecard.py # TrustScoreCard assembly + JSON/Markdown export
@@ -133,6 +133,7 @@ Credo/
 │   ├── demo_pipeline.py           # End-to-end run with console output
 │   ├── generate_dataset_from_links.py
 │   ├── generate_splice_dataset.py # Simulated splice manifests
+│   ├── evaluate_accuracy.py       # Accuracy harness over a labeled manifest
 │   ├── train_meta_learner.py
 │   └── install_ffmpeg.py          # Portable FFmpeg installer
 ├── tests/                     # 55 pytest tests
@@ -286,8 +287,11 @@ The settings that change pipeline behaviour most often:
 | `REPORTS_DIR` | `./reports` | JSON/Markdown report output |
 
 `YOUTUBE_API_KEY`, `FACT_CHECK_API_KEY`, and `NUM_WORKERS` are currently only
-surfaced in telemetry (or unused); `MAX_VIDEO_DURATION_SECONDS` and
-`MAX_DOWNLOAD_SIZE_MB` are reported but **not enforced** by the downloader.
+surfaced in telemetry (or unused). `MAX_VIDEO_DURATION_SECONDS` (default 300) and
+`MAX_DOWNLOAD_SIZE_MB` (default 250) are enforced for remote downloads: yt-dlp's
+reported duration/size is checked before downloading, and the downloaded file is
+checked again. Set either to `0` to disable the check. Local files and uploads are
+not limited.
 
 ---
 
@@ -298,10 +302,11 @@ pip install -r requirements-dev.txt
 pytest tests/ -v
 ```
 
-55 tests cover schemas, detector math (FFT/ELA/STFT/SSIM), the LLM clients,
-fusion/rule combiner, the API, dataset generation, and an end-to-end pipeline run on
-generated local media. Some tests require FFmpeg; the network-dependent CLI step in
-CI (`credo analyze` against a YouTube URL) will fail offline.
+76 tests cover schemas, detector math (FFT/ELA/STFT/SSIM), the LLM clients,
+fusion/rule combiner, ingestion limits, the API, dataset generation, accuracy
+evaluation, and an end-to-end pipeline run on generated local media. Some tests
+require FFmpeg; the network-dependent CLI step in CI (`credo analyze` against a
+YouTube URL) will fail offline.
 
 ```bash
 ruff check credo/ tests/ scripts/
@@ -313,6 +318,7 @@ mypy credo/ --ignore-missing-imports
 
 ## Documentation
 
+- [Roadmap](ROADMAP.md) — architectural vision, audit & phases
 - [Architecture](docs/architecture.md) — levels, data contracts, thresholds, failure modes
 - [Developer onboarding](docs/onboarding_guide.md) — setup, codebase map, conventions
 - [Dataset preparation](docs/dataset_preparation.md) — generator outputs and real schemas

@@ -1,5 +1,10 @@
 """Unit tests for Level 3: Fusion Engine & Explainability."""
 
+import pickle
+
+import numpy as np
+import pytest
+
 from credo.fusion.explainer import SHAPExplainer
 from credo.fusion.meta_learner import MetaLearner
 from credo.fusion.rule_combiner import WeightedRuleCombiner
@@ -13,6 +18,35 @@ from credo.schemas import (
     SpliceDetectorResult,
     VisualDetectorResult,
 )
+
+
+class _FixedProbaModel:
+    """Stands in for a trained scikit-learn classifier with a fixed output."""
+
+    def __init__(self, fake_probability: float):
+        self.fake_probability = fake_probability
+        self.n_features_in_ = len(MetaLearner.FEATURE_NAMES)
+
+    def predict_proba(self, rows):
+        return np.array([[1.0 - self.fake_probability, self.fake_probability]] * len(rows))
+
+
+def create_ingestion():
+    return IngestionResult(
+        video_id="v_1",
+        source_url="https://youtube.com/shorts/benchmark_clip_001",
+        platform=PlatformSource.YOUTUBE,
+        local_video_path="/tmp/v.mp4",
+    )
+
+
+def create_credible_detector_results():
+    return DetectorResults(
+        claim=ClaimVerifierResult(claim_confidence=0.92, veracity_label="Supported"),
+        visual=VisualDetectorResult(visual_fake_score=0.08),
+        audio=AudioDetectorResult(audio_fake_score=0.10),
+        splice=SpliceDetectorResult(sync_error_rate=0.05, sync_offset_ms=10),
+    )
 
 
 def create_benchmark_detector_results():
@@ -34,12 +68,7 @@ def test_weighted_rule_combiner():
 
 
 def test_meta_learner_prediction():
-    ingestion = IngestionResult(
-        video_id="v_1",
-        source_url="https://youtube.com/shorts/benchmark_clip_001",
-        platform=PlatformSource.YOUTUBE,
-        local_video_path="/tmp/v.mp4",
-    )
+    ingestion = create_ingestion()
     results = create_benchmark_detector_results()
     learner = MetaLearner()
     score, verdict, conf, features = learner.predict(ingestion, results)
@@ -50,6 +79,70 @@ def test_meta_learner_prediction():
         CredibilityVerdict.HIGH_RISK_MANIPULATED,
     ]
     assert "visual_fake_score" in features
+
+
+def test_meta_learner_loads_random_forest_when_booster_missing(tmp_path):
+    fusion_dir = tmp_path / "fusion"
+    fusion_dir.mkdir()
+    with open(fusion_dir / "meta_learner_rf.pkl", "wb") as f:
+        pickle.dump(_FixedProbaModel(0.15), f)
+
+    learner = MetaLearner(weights_path=str(fusion_dir / "meta_learner.json"))
+
+    assert learner.model is None
+    assert learner.rf_model is not None
+
+    score, verdict, _, _ = learner.predict(create_ingestion(), create_credible_detector_results())
+
+    assert learner.last_used_model is True
+    assert score == pytest.approx(0.85)
+    assert verdict == CredibilityVerdict.CREDIBLE
+
+
+def test_random_forest_loads_when_booster_is_corrupt(tmp_path):
+    fusion_dir = tmp_path / "fusion"
+    fusion_dir.mkdir()
+    (fusion_dir / "meta_learner.json").write_text("not a booster", encoding="utf-8")
+    with open(fusion_dir / "meta_learner_rf.pkl", "wb") as f:
+        pickle.dump(_FixedProbaModel(0.15), f)
+
+    learner = MetaLearner(weights_path=str(fusion_dir / "meta_learner.json"))
+
+    assert learner.model is None
+    assert learner.rf_model is not None
+
+
+def test_random_forest_saturated_output_falls_back_to_rules(tmp_path):
+    fusion_dir = tmp_path / "fusion"
+    fusion_dir.mkdir()
+    with open(fusion_dir / "meta_learner_rf.pkl", "wb") as f:
+        pickle.dump(_FixedProbaModel(0.999), f)
+
+    learner = MetaLearner(weights_path=str(fusion_dir / "meta_learner.json"))
+    results = create_credible_detector_results()
+    expected_score, expected_verdict, expected_conf = WeightedRuleCombiner().combine(results)
+
+    score, verdict, conf, _ = learner.predict(create_ingestion(), results)
+
+    assert learner.last_used_model is False
+    assert score == pytest.approx(expected_score)
+    assert verdict == expected_verdict
+    assert conf == pytest.approx(expected_conf)
+
+
+def test_random_forest_with_wrong_feature_count_is_ignored(tmp_path):
+    fusion_dir = tmp_path / "fusion"
+    fusion_dir.mkdir()
+    model = _FixedProbaModel(0.15)
+    model.n_features_in_ = 4
+    with open(fusion_dir / "meta_learner_rf.pkl", "wb") as f:
+        pickle.dump(model, f)
+
+    learner = MetaLearner(weights_path=str(fusion_dir / "meta_learner.json"))
+    learner.predict(create_ingestion(), create_credible_detector_results())
+
+    assert learner.rf_model is None
+    assert learner.last_used_model is False
 
 
 def test_shap_explainer():

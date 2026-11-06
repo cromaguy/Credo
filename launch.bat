@@ -3,6 +3,18 @@ setlocal enabledelayedexpansion
 cd /d "%~dp0"
 title Credo Platform
 
+REM An unquoted version spec such as pip install pkg>=2.15.0 is a redirection:
+REM it creates a file named "=2.15.0" and installs the wrong version. Refuse to
+REM start while such artifacts are still in the project root.
+for /f "delims=" %%F in ('dir /b /a-d "%~dp0=*" 2^>nul') do (
+  echo.
+  echo       [-] ERROR: Stray file "%%F" in the project root.
+  echo           It comes from an unquoted pip version spec, e.g.
+  echo           pip install "pkg^>=2.15.0" ^(quotes required^).
+  echo           Delete it and re-run.
+  exit /b 1
+)
+
 echo.
 echo ________/\\\\\\\\\____/\\\\\\\\\______/\\\\\\\\\\\\\\\__/\\\\\\\\\\\\__________/\\\\\______        
 echo  _____/\\\////////___/\\\///////\\\___\/\\\///////////__\/\\\////////\\\______/\\\///\\\____       

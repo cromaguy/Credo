@@ -2,8 +2,7 @@
 
 import json
 import logging
-
-from typing import Any, Callable, Optional
+from typing import Callable, Optional
 
 from credo.config import TranscriptionRuntimeConfig, settings
 from credo.ingestion.content_lake import ContentLake
@@ -44,9 +43,14 @@ class PreprocessingPipeline:
         audio_dir.mkdir(parents=True, exist_ok=True)
 
         audio_wav_path = audio_dir / "speech_conditioned_16k.wav"
+        native_wav_path = audio_dir / "forensic_native.wav"
         mel_spec_path = audio_dir / "mel_spectrogram.npy"
 
-        from credo.preprocessing.media_splitter import extract_conditioned_audio, extract_frames
+        from credo.preprocessing.media_splitter import (
+            extract_conditioned_audio,
+            extract_frames,
+            extract_native_audio,
+        )
         from credo.preprocessing.spectrogram import compute_stft_spectrogram
 
         frame_budget = max(6, min(120, settings.frame_sample_count))
@@ -79,6 +83,14 @@ class PreprocessingPipeline:
 
         if is_cancelled and is_cancelled():
             raise ScanCancelledException("Verification job cancelled during audio conditioning.")
+
+        # The 16 kHz track above is for ASR. Steganalysis needs the decoder's own
+        # output, because resampling to 16 kHz erases the evidence above 8 kHz.
+        extract_native_audio(
+            video_path=ingestion.local_video_path,
+            output_wav_path=native_wav_path,
+            max_duration_s=180.0,
+        )
 
         if notify_fn:
             notify_fn(1, "preprocessing", "Computing STFT mel-spectrogram & frequency power spectrum...", 30)
@@ -129,6 +141,7 @@ class PreprocessingPipeline:
             video_id=ingestion.video_id,
             enhanced_frame_paths=enhanced_frames,
             conditioned_audio_path=str(audio_wav_path),
+            native_audio_path=str(native_wav_path),
             mel_spectrogram_path=str(mel_spec_path),
             transcript_segments=transcript_segments,
             full_transcript_text=full_text,

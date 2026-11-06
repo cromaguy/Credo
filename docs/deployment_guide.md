@@ -119,9 +119,9 @@ list.
 | `DEVICE` | `cpu` | `cuda`, `cuda:0`, `mps`, `cpu` |
 
 Reserved/unused: `YOUTUBE_API_KEY` and `FACT_CHECK_API_KEY` are exposed in telemetry
-but no code path calls those APIs; `NUM_WORKERS` is unused;
-`MAX_VIDEO_DURATION_SECONDS` and `MAX_DOWNLOAD_SIZE_MB` are reported but not
-enforced.
+but no code path calls those APIs; `NUM_WORKERS` is unused.
+`MAX_VIDEO_DURATION_SECONDS` and `MAX_DOWNLOAD_SIZE_MB` are enforced for remote
+URLs only (0 disables each); local files and uploads bypass them.
 
 ### Persisted state
 
@@ -320,9 +320,12 @@ Current state, stated plainly:
 4. **Subprocesses are not sandboxed.** `yt-dlp`, `ffmpeg`, and the FFmpeg installer
    run as the API user with timeouts but no privilege separation.
 5. **No retention policy.** Nothing is pruned automatically; deletes are explicit.
-6. **Download caps are not enforced.** `MAX_VIDEO_DURATION_SECONDS` and
-   `MAX_DOWNLOAD_SIZE_MB` are telemetry values only. The real caps are: audio
-   extraction at 180 s, ASR at 120 s, frames at 6–120, download limited to 480p.
+6. **Download caps apply only to URL ingestion.** `MAX_VIDEO_DURATION_SECONDS`
+   (300) and `MAX_DOWNLOAD_SIZE_MB` (250) are enforced by `IngestionBroker`
+   before and after each `yt-dlp` download; `0` disables either. Local files and
+   `/api/v1/upload` are not limited. Processing caps are separate: audio
+   extraction ends at 180 s, ASR at 120 s, frames are clamped to 6–120, and
+   remote video is downloaded at most at 480p.
 7. **LLM prompts send media context off-box** when a cloud provider is selected.
 
 Recommended before exposure: put the service behind an authenticating reverse

@@ -167,18 +167,14 @@ def extract_frames(
     return [str(p) for p in extracted]
 
 
-def extract_conditioned_audio(
+def _extract_wav(
     video_path: str,
     output_wav_path: Path,
-    sample_rate: int = 16000,
-    max_duration_s: float = 180.0,
+    sample_rate: int | None,
+    max_duration_s: float,
+    success_message: str,
 ) -> str:
-    """Extracts and conditions a 16kHz mono WAV audio file from a video file.
-
-    Limits to max_duration_s (default 180s) to prevent memory and ASR exhaustion.
-    Raises when the audio track cannot be decoded instead of writing a synthetic
-    tone buffer.
-    """
+    """Decodes mono ``pcm_s16le`` audio; ``sample_rate=None`` keeps the source rate."""
     output_wav_path.parent.mkdir(parents=True, exist_ok=True)
     video_file = _require_media(video_path)
     ffmpeg_bin = _ffmpeg_binary()
@@ -195,10 +191,11 @@ def extract_conditioned_audio(
         "pcm_s16le",
         "-ac",
         "1",
-        "-ar",
-        str(sample_rate),
-        str(output_wav_path),
     ]
+    if sample_rate is not None:
+        cmd += ["-ar", str(sample_rate)]
+    cmd.append(str(output_wav_path))
+
     try:
         proc = subprocess.run(
             cmd,
@@ -226,5 +223,47 @@ def extract_conditioned_audio(
             stage=STAGE,
         )
 
-    record_tool_run("ffmpeg", True, "Conditioned 16kHz speech audio")
+    record_tool_run("ffmpeg", True, success_message)
     return str(output_wav_path)
+
+
+def extract_conditioned_audio(
+    video_path: str,
+    output_wav_path: Path,
+    sample_rate: int = 16000,
+    max_duration_s: float = 180.0,
+) -> str:
+    """Extracts and conditions a 16kHz mono WAV audio file from a video file.
+
+    Limits to max_duration_s (default 180s) to prevent memory and ASR exhaustion.
+    Raises when the audio track cannot be decoded instead of writing a synthetic
+    tone buffer.
+    """
+    return _extract_wav(
+        video_path,
+        output_wav_path,
+        sample_rate,
+        max_duration_s,
+        "Conditioned 16kHz speech audio",
+    )
+
+
+def extract_native_audio(
+    video_path: str,
+    output_wav_path: Path,
+    max_duration_s: float = 180.0,
+) -> str:
+    """Extracts mono WAV at the source sample rate for spectral forensics.
+
+    The ASR track is resampled to 16 kHz, which low-passes everything above 8 kHz and
+    erases the high-band rolloff a vocoder leaves behind. This track is never
+    resampled, so the audio detector measures the decoder's own output. Raises when
+    the audio cannot be decoded, exactly like ``extract_conditioned_audio``.
+    """
+    return _extract_wav(
+        video_path,
+        output_wav_path,
+        None,
+        max_duration_s,
+        "Extracted native-rate forensic audio",
+    )
