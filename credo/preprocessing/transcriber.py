@@ -1,13 +1,12 @@
 """Real transcription engine supporting faster-whisper, OpenAI Cloud Whisper, VTT subtitles, and metadata parsing."""
 
 import concurrent.futures
-import json
 import logging
 import re
 from pathlib import Path
 from typing import Any, List, Tuple
 
-from credo.config import settings
+from credo.config import TranscriptionRuntimeConfig, settings
 from credo.errors import PipelineToolError
 from credo.schemas import TranscriptSegment, TranscriptWord
 from credo.utils.tool_health import record_tool_run
@@ -281,7 +280,7 @@ def extract_transcript(
     title: str = "",
     description: str = "",
     duration_s: float = 30.0,
-    config: "TranscriptionRuntimeConfig | None" = None,
+    config: TranscriptionRuntimeConfig | None = None,
 ) -> Tuple[List[TranscriptSegment], str, str]:
     """
     Extracts speech transcripts supporting faster-whisper, OpenAI Whisper API,
@@ -296,7 +295,7 @@ def extract_transcript(
     # 1. Check for subtitles if available or preferred
     vtt_files = list(video_dir.glob("*.vtt"))
     if vtt_files:
-        segments = parse_vtt_subtitles(vtt_files[0])
+        segments: List[TranscriptSegment] = parse_vtt_subtitles(vtt_files[0])
         if segments:
             full_text = " ".join(s.text for s in segments)
             record_tool_run("whisper", True, f"Parsed {len(segments)} segments from VTT subtitles")
@@ -313,7 +312,7 @@ def extract_transcript(
     task = config.task
     model_name = config.model
 
-    segments: List[TranscriptSegment] = []
+    segments = []
     primary_error: Exception | None = None
 
     # 2. Execute Primary Transcription Engine

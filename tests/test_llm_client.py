@@ -11,8 +11,8 @@ from credo.detectors.llm_client import (
     OpenAIClient,
     RuleBasedClaimVerifier,
     get_llm_client,
-    sanitize_retrieved_evidence,
     sanitize_matched_events,
+    sanitize_retrieved_evidence,
 )
 from credo.errors import PipelineToolError
 

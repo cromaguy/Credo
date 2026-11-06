@@ -347,7 +347,7 @@ def save_transcription_settings(
     if fallback_provider not in ASR_FALLBACK_PROVIDERS:
         raise ValueError(f"Unsupported ASR fallback provider '{fallback_provider}'.")
 
-    payload = {
+    payload: dict[str, Any] = {
         "enabled": bool(enabled),
         "provider": provider,
         "model": model,

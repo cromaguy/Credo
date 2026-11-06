@@ -41,25 +41,25 @@ from credo.config import (
     ASR_MODELS,
     ASR_PROVIDERS,
     ASR_TASKS,
-    save_transcription_settings,
     FRAME_SAMPLE_MAX,
     FRAME_SAMPLE_MIN,
     LLM_PROVIDERS,
     save_llm_settings,
     save_media_settings,
     save_tools_settings,
+    save_transcription_settings,
     settings,
-)
-from credo.utils.ffmpeg import (
-    find_ffmpeg,
-    find_ffprobe,
-    get_ffmpeg_telemetry,
-    reset_ffmpeg_cache,
-    test_ffmpeg_path,
 )
 from credo.detectors.llm_client import create_llm_client
 from credo.orchestrator import CredoPipeline
 from credo.schemas import TrustScoreCard
+from credo.utils.ffmpeg import (
+    find_ffmpeg,
+    get_ffmpeg_telemetry,
+    get_ffmpeg_version,
+    reset_ffmpeg_cache,
+    test_ffmpeg_path,
+)
 from credo.utils.log_buffer import clear_logs, get_logs, install_log_buffer
 from credo.utils.tool_health import get_tool_health
 
@@ -392,8 +392,6 @@ def get_system_status(response: Response):
         _LAKE_CACHE["size_mb"] = round(lake_size_bytes / (1024 * 1024), 2)
         _LAKE_CACHE["folders"] = lake_folders_count
         _LAKE_CACHE["last_check"] = now
-
-    from credo.utils.ffmpeg import find_ffmpeg, get_ffmpeg_version
 
     ffmpeg_bin = find_ffmpeg()
     has_ffmpeg = bool(ffmpeg_bin and get_ffmpeg_version(ffmpeg_bin))
@@ -789,9 +787,9 @@ def get_all_tools_telemetry() -> dict[str, Any]:
 
     # Signal & CV Forensics (SciPy, Pillow, NumPy)
     try:
-        import scipy
-        import PIL
         import numpy
+        import PIL
+        import scipy
 
         cv_status = "ready"
         cv_details = {
@@ -1043,7 +1041,7 @@ def get_llm_settings():
     """Returns active LLM configuration and available providers."""
     return {
         "active_provider": getattr(settings, "llm_provider", "ollama"),
-        "ollama_base_url": getattr(settings, "ollama_base_url", "http://localhost:11434"),
+        "ollama_base_url": settings.ollama_base_url,
         "ollama_model": getattr(settings, "ollama_model", "auto"),
         "has_openai_key": bool(getattr(settings, "openai_api_key", None)),
         "has_anthropic_key": bool(getattr(settings, "anthropic_api_key", None)),
@@ -1084,7 +1082,7 @@ def test_llm_connection(req: LLMTestRequest):
         }
 
     if prov == "ollama":
-        base_url = (req.base_url or getattr(settings, "ollama_base_url", "http://localhost:11434")).rstrip("/")
+        base_url = (req.base_url or settings.ollama_base_url).rstrip("/")
         try:
             resp = requests.get(f"{base_url}/api/tags", timeout=3)
             latency = round((time.perf_counter() - start_t) * 1000, 1)
@@ -1428,7 +1426,7 @@ def start_ollama_daemon(req: OllamaStartRequest):
     Ollama is a separate program from Credo, so recovering it means spawning its own
     `serve` process instead of switching Credo's inference backend.
     """
-    clean_url = (req.base_url or getattr(settings, "ollama_base_url", "http://localhost:11434")).rstrip("/")
+    clean_url = (req.base_url or settings.ollama_base_url).rstrip("/")
 
     version = _ollama_version(clean_url)
     if version is not None:
@@ -1500,7 +1498,7 @@ def start_ollama_daemon(req: OllamaStartRequest):
 @app.post("/api/v1/system/ollama/restart", status_code=status.HTTP_200_OK)
 def restart_ollama_daemon(req: OllamaStartRequest):
     """Restarts the local Ollama daemon by terminating existing processes and re-spawning."""
-    clean_url = (req.base_url or getattr(settings, "ollama_base_url", "http://localhost:11434")).rstrip("/")
+    clean_url = (req.base_url or settings.ollama_base_url).rstrip("/")
 
     binary = _ollama_binary()
     if not binary:
@@ -1709,7 +1707,7 @@ def pull_ollama_model(req: OllamaPullRequest):
         )
 
     clean_url = (
-        req.base_url or getattr(settings, "ollama_base_url", "http://localhost:11434")
+        req.base_url or settings.ollama_base_url
     ).rstrip("/")
 
     with _pull_lock:

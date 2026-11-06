@@ -7,7 +7,6 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from credo import __version__
 from credo.banner import print_banner
 from credo.orchestrator import CredoPipeline
 from credo.schemas import CredibilityVerdict

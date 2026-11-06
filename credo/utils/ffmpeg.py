@@ -88,8 +88,8 @@ def find_ffmpeg() -> Optional[str]:
         "/opt/homebrew/bin/ffmpeg",
     ]
 
-    for candidate in candidates:
-        cand_path = Path(candidate)
+    for raw_candidate in candidates:
+        cand_path = Path(raw_candidate)
         if cand_path.is_file():
             _RESOLVED_FFMPEG = str(cand_path.resolve())
             _inject_dir(cand_path.parent)
@@ -162,7 +162,9 @@ def probe_media_metadata(file_path: str) -> Dict[str, Any]:
             data = json.loads(proc.stdout)
             format_info = data.get("format", {})
             streams = data.get("streams", [])
-            video_stream = next((s for s in streams if s.get("width") and s.get("height")), {})
+            video_stream: Dict[str, Any] = next(
+                (s for s in streams if s.get("width") and s.get("height")), {}
+            )
 
             duration = float(format_info.get("duration") or video_stream.get("duration") or 0.0)
             fps = 30.0

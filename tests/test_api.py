@@ -249,7 +249,7 @@ def test_system_logs_endpoint():
 
 
 def test_ffmpeg_settings_endpoint(tmp_path, monkeypatch):
-    from credo.config import apply_persisted_tools_settings, tools_settings_path
+    from credo.config import tools_settings_path
 
     monkeypatch.setattr(settings, "credo_data_dir", str(tmp_path))
 

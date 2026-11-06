@@ -254,7 +254,7 @@ class OllamaClient(BaseLLMClient):
         models fall into that loop on long prompts when sampling is left unbounded
         and the default context is exceeded, so every call sets explicit options.
         """
-        payload = {
+        payload: dict[str, Any] = {
             "model": model or self.model,
             "prompt": prompt,
             "stream": False,
@@ -568,7 +568,7 @@ class OpenAIClient(BaseLLMClient):
             f"Upload Metadata: {json.dumps(upload_metadata)}\n"
             f"Measured forensic signals: {forensic_context or 'not provided'}"
         )
-        payload = {
+        payload: dict[str, Any] = {
             "model": self.model,
             "messages": [
                 {"role": "system", "content": system_instruction},
@@ -660,7 +660,7 @@ class AnthropicClient(BaseLLMClient):
             f"Upload Metadata: {json.dumps(upload_metadata)}\n"
             f"Measured forensic signals: {forensic_context or 'not provided'}"
         )
-        payload = {
+        payload: dict[str, Any] = {
             "model": self.model,
             "max_tokens": 1024,
             "system": system_instruction,

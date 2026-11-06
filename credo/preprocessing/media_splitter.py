@@ -143,7 +143,7 @@ def extract_frames(
             )
             if proc.returncode != 0:
                 raise RuntimeError(_stderr_tail(proc) or "ffmpeg exited with a non-zero code")
-            extracted = sorted(list(output_dir.glob("frame_*.png")))
+            extracted = sorted(str(p) for p in output_dir.glob("frame_*.png"))
     except PipelineToolError:
         raise
     except Exception as e:
