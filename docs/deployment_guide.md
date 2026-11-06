@@ -110,6 +110,7 @@ list.
 | `RATE_LIMIT_REQUESTS` | `240` | Requests per client IP per window on `/api/v1/*`; `0` disables |
 | `RATE_LIMIT_WINDOW_SECONDS` | `60` | Rate-limit window length |
 | `YOUTUBE_API_KEY` | unset | Optional Data API v3 provenance for YouTube ingestion; failures are recorded, never fatal |
+| `FACT_CHECK_API_KEY` | unset | Optional Google Fact Check Tools lookup for claim verification; failures are traced, never fatal |
 | `WEIGHTS_DIR` | `./configs/weights` | Meta-learner is looked up at `fusion/meta_learner.json` |
 | `FFMPEG_PATH` | auto | File or directory; also settable from the UI |
 | `LLM_PROVIDER` | `ollama` | `ollama`, `offline`, `openai`, `anthropic` |
@@ -123,9 +124,10 @@ list.
 | `HF_VISUAL_ENABLED` | `true` | Ignored if torch/transformers are absent |
 | `DEVICE` | `cpu` | `cuda`, `cuda:0`, `mps`, `cpu` |
 
-Reserved/unused: `FACT_CHECK_API_KEY` is exposed in telemetry but no code path calls
-that API; `NUM_WORKERS` is unused. `YOUTUBE_API_KEY` is optional and used only to
-enrich YouTube ingestion with Data API v3 provenance (failures never stop a scan).
+Reserved/unused: `NUM_WORKERS` is unused (the API runs an in-process thread pool).
+`YOUTUBE_API_KEY` and `FACT_CHECK_API_KEY` are optional: the first enriches YouTube
+ingestion with Data API v3 provenance, the second adds ClaimReview evidence to claim
+verification. Their failures are logged and recorded, never fatal.
 `MAX_VIDEO_DURATION_SECONDS` and `MAX_DOWNLOAD_SIZE_MB` are enforced for remote
 URLs only (0 disables each); local files and uploads bypass them.
 

@@ -50,6 +50,7 @@ def test_dataset_generator_output_from_local_media(tmp_path, monkeypatch):
     )
 
     monkeypatch.setattr(settings, "asr_enabled", False)
+    monkeypatch.setattr(settings, "fact_check_api_key", None)
 
     generator = DatasetGenerator(output_root=tmp_path)
     # The dataset build itself should not depend on a running LLM daemon.

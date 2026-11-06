@@ -2,12 +2,17 @@
 
 import logging
 
+from credo.config import settings
 from credo.detectors.llm_client import BaseLLMClient
+from credo.detectors.rag.fact_check_client import search_fact_checks
+from credo.errors import PipelineToolError
 from credo.schemas import ClaimVerifierResult, IngestionResult, PreprocessedFeatures
 
 from .base import BaseDetector
 
 logger = logging.getLogger(__name__)
+
+MAX_FACT_CHECK_EVIDENCE = 3
 
 
 class ClaimVerifier(BaseDetector):
@@ -18,6 +23,27 @@ class ClaimVerifier(BaseDetector):
         from .llm_client import get_llm_client
 
         self.llm_client = get_llm_client()
+
+    def _fact_check_lookup(self, query: str) -> tuple[list[str], str]:
+        """Returns ClaimReview evidence and a reasoning-trace note; never raises.
+
+        The lookup is supporting evidence, so a missing key, an exhausted quota or an
+        unreachable API must not fail a scan that already has measured detectors.
+        """
+        api_key = (settings.fact_check_api_key or "").strip()
+        if not api_key:
+            return [], ""
+
+        try:
+            matches = search_fact_checks(query, api_key)
+        except PipelineToolError as error:
+            logger.warning("Fact-check retrieval skipped: %s", error)
+            return [], f"\nFact-check lookup unavailable: {error}"
+
+        if not matches:
+            return [], "\nFact-check lookup returned no matching ClaimReview record."
+        evidence = [match.describe() for match in matches[:MAX_FACT_CHECK_EVIDENCE]]
+        return evidence, f"\nRetrieved {len(matches)} ClaimReview record(s)."
 
     def analyze(
         self,
@@ -42,10 +68,18 @@ class ClaimVerifier(BaseDetector):
             forensic_context=forensic_context,
         )
 
+        fact_check_evidence, trace_note = self._fact_check_lookup(
+            (claim_text or context_str).strip()
+        )
+        reasoning_trace = str(eval_result.get("reasoning_trace") or "")
+
         return ClaimVerifierResult(
             claim_confidence=float(eval_result.get("claim_confidence", 0.5)),
             veracity_label=eval_result.get("veracity_label", "Supported"),
-            retrieved_evidence=eval_result.get("retrieved_evidence", []),
-            reasoning_trace=eval_result.get("reasoning_trace", ""),
-            matched_historical_events=eval_result.get("matched_historical_events", []),
+            retrieved_evidence=[
+                *fact_check_evidence,
+                *list(eval_result.get("retrieved_evidence") or []),
+            ],
+            reasoning_trace=(reasoning_trace + trace_note).strip(),
+            matched_historical_events=list(eval_result.get("matched_historical_events") or []),
         )

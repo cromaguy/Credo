@@ -80,6 +80,7 @@ In the current release, Credo successfully implements a fully functioning, expla
   - **Claim Verifier**:
     - Prompt-engineered LLM inference (Ollama, OpenAI, Anthropic, or offline rule engine).
     - Feeds measured detector numbers into prompt context to prevent hallucinated veracity labels.
+    - Optional Google Fact Check Tools ClaimReview lookup (up to three matches) when `FACT_CHECK_API_KEY` is set; failures are logged to the reasoning trace, never fatal.
 - [ ] **Remaining from Original Vision**:
   - **Vision Transformer (ViT) & EfficientNet Ensemble**:
     - End-to-end trained `vit_base_patch16_224` and `efficientnet_b4` heads.
@@ -207,7 +208,7 @@ gantt
    - Compute visual feature embeddings on keyframes using `openai/clip-vit-base-patch32`.
    - Store embeddings in `data/content_lake/<video_id>/embeddings.npy`.
 2. **Fact-Checking Knowledge Connector**:
-   - Implement `credo/detectors/rag/fact_check_client.py`: query Google Fact Check Tools API and ClaimReview database using `FACT_CHECK_API_KEY`.
+   - [x] Implemented in `credo/detectors/rag/fact_check_client.py`: query Google Fact Check Tools API (`claims:search`) and ClaimReview database using `FACT_CHECK_API_KEY`; matches are normalised and prepended to `retrieved_evidence`.
    - Implement dense vector search against cached debunk databases.
 3. **Multimodal Chain-of-Thought Verifier**:
    - Feed retrieved claim snippets, visual CLIP similarity scores, and detector measurements into structured CoT prompts.

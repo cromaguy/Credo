@@ -342,9 +342,13 @@ Providers (`create_llm_client`):
 | `anthropic` | `/v1/messages`, key required |
 | `offline` (default fallback) | `RuleBasedClaimVerifier`: scam triggers (crypto giveaway, etc.), crisis-escalation triggers (military deployment, curfew, …), consumer-tech triggers, otherwise a neutral "supported" baseline. Every trace appends a caveat that offline rules cannot verify against live fact databases |
 
-There is **no retrieval step**: no vector index, no fact-check API call, no CLIP
-embedding. `retrieved_evidence` comes from the model's own output or the rule
-engine's templates. `FACT_CHECK_API_KEY` is unused.
+Retrieval is limited to the optional Fact Check Tools lookup. When
+`FACT_CHECK_API_KEY` is set, `detectors/rag/fact_check_client.py` queries
+`claims:search` and up to three ClaimReview matches are prepended to
+`retrieved_evidence`, with the outcome appended to the reasoning trace. A missing
+key, exhausted quota or unreachable API is logged and skipped, never fatal. There is
+still **no vector index and no CLIP embedding**: the rest of `retrieved_evidence`
+comes from the model's own output or the rule engine's templates.
 
 ---
 
@@ -533,7 +537,7 @@ the replacement behaviour.
 | Frame enhancement | Real-ESRGAN super-resolution | None; frames are decoded as extracted |
 | Audio isolation | Demucs / deep spectral denoising | FFmpeg downmix to 16 kHz mono |
 | Transcript alignment | WhisperX + wav2vec2 forced alignment | faster-whisper word timestamps (or OpenAI/VTT) |
-| Claim retrieval | bge/CLIP embeddings, LangChain RAG, fact-check APIs | LLM/rule engine with prompt-only evidence |
+| Claim retrieval | bge/CLIP embeddings, LangChain RAG, vector debunk index | Optional Google Fact Check Tools ClaimReview lookup; no vector index or embeddings |
 | Visual model | ViT + EfficientNet ensemble, mask output | Optional single HF image classifier + hand-weighted heuristics |
 | Audio model | AASIST / Mel-ResNet34 | STFT cutoff + flux heuristics |
 | Splice model | Temporal ResNet / SyncNet | SSIM cuts + envelope cross-correlation |

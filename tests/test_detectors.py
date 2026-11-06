@@ -52,9 +52,11 @@ def create_benchmark_inputs(tmp_path):
     return ingestion, features
 
 
-def test_claim_verifier(tmp_path):
+def test_claim_verifier(tmp_path, monkeypatch):
     from credo.detectors.llm_client import RuleBasedClaimVerifier
 
+    # A developer's .env must not turn this unit test into a network call.
+    monkeypatch.setattr("credo.config.settings.fact_check_api_key", None)
     ingestion, features = create_benchmark_inputs(tmp_path)
     detector = ClaimVerifier()
     res = detector.analyze(ingestion, features, llm_client=RuleBasedClaimVerifier())

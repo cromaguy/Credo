@@ -28,7 +28,7 @@ heuristic and which are model-backed.
 | Visual forgery detection | Implemented | FFT periodic-peak analysis, Error Level Analysis, Laplacian sharpness, high-frequency ratio, blockiness, noise uniformity, chroma smoothness; optional Hugging Face classifier (`umm-maybe/AI-image-detector`) blends into the per-frame score |
 | Audio forgery detection | Implemented (heuristic) | STFT high-band energy, 6–7.8 kHz decay ratio, normalized spectral flux variance |
 | Splice / A-V sync detection | Implemented | Frame-to-frame SSIM drops for cuts, cross-correlation of audio envelope vs. frame motion for offset |
-| Claim verification | Implemented | Local Ollama, OpenAI, Anthropic, or an offline rule engine; the prompt receives the measured detector numbers |
+| Claim verification | Implemented | Local Ollama, OpenAI, Anthropic, or an offline rule engine; the prompt receives the measured detector numbers, plus optional Google Fact Check ClaimReview evidence when `FACT_CHECK_API_KEY` is set |
 | Fusion | Implemented | XGBoost booster (`configs/weights/fusion/meta_learner.json`), Random Forest sibling fallback, and a deterministic weighted-rule guard |
 | Explainability | Implemented | SHAP TreeSHAP when the booster is used, linear attribution otherwise |
 | Reports | Implemented | JSON + Markdown scorecards in `reports/`, per-frame and audio detail sections |
@@ -296,9 +296,11 @@ The settings that change pipeline behaviour most often:
 | `RATE_LIMIT_REQUESTS` | `240` | Requests per client IP per window on `/api/v1/*`; `0` disables the limit |
 | `RATE_LIMIT_WINDOW_SECONDS` | `60` | Window used by the rate limiter |
 | `YOUTUBE_API_KEY` | unset | Optional Data API v3 enrichment for YouTube ingestion (published time, views, category, channel); failures are recorded, never fatal |
+| `FACT_CHECK_API_KEY` | unset | Optional Google Fact Check Tools lookup for claim verification; failures are traced, never fatal |
 
-`FACT_CHECK_API_KEY` and `NUM_WORKERS` are currently only surfaced in telemetry (or
-unused); `YOUTUBE_API_KEY` enables optional Data API enrichment for YouTube URLs.
+`NUM_WORKERS` is currently only surfaced in telemetry (unused). `YOUTUBE_API_KEY` and
+`FACT_CHECK_API_KEY` are optional: they enrich YouTube ingestion and claim
+verification respectively, and their failures never stop a scan.
 `MAX_VIDEO_DURATION_SECONDS` (default 300) and
 `MAX_DOWNLOAD_SIZE_MB` (default 250) are enforced for remote downloads: yt-dlp's
 reported duration/size is checked before downloading, and the downloaded file is
@@ -314,8 +316,8 @@ pip install -r requirements-dev.txt
 pytest tests/ -v
 ```
 
-106 tests cover schemas, detector math (FFT/ELA/STFT/SSIM), the mel filterbank,
-YouTube enrichment, the LLM clients,
+115 tests cover schemas, detector math (FFT/ELA/STFT/SSIM), the mel filterbank,
+YouTube enrichment, Fact Check retrieval, the LLM clients,
 fusion/rule combiner, ingestion limits, retention pruning, CORS/rate-limit
 protections, the API, dataset generation, accuracy evaluation, and an end-to-end
 pipeline run on generated local media. Some tests
