@@ -7,6 +7,7 @@ transcript from metadata.
 
 import subprocess
 
+import numpy as np
 import pytest
 import scipy.io.wavfile as wavfile
 
@@ -96,3 +97,7 @@ def test_pipeline_analyzes_real_local_media(tmp_path, monkeypatch):
     conditioned_wavs = list((tmp_path / "lake").rglob("speech_conditioned_16k.wav"))
     assert len(conditioned_wavs) == 1
     assert wavfile.read(str(conditioned_wavs[0]))[0] == 16000
+
+    mel_banks = list((tmp_path / "lake").rglob("mel_filterbank_128.npy"))
+    assert len(mel_banks) == 1
+    assert np.load(str(mel_banks[0])).shape[0] == 128

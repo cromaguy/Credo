@@ -52,13 +52,13 @@ In the current release, Credo successfully implements a fully functioning, expla
   - Deterministic seek-based frame sampling ($t_i = i \cdot \frac{D}{N}$) spanning 6 to 120 keyframes without temporal bias.
   - Audio extraction downmixed to 16 kHz mono 16-bit PCM WAV (capped at 180 seconds).
   - Hann-windowed STFT log-power spectrogram generation ($N_{fft}=1024$, hop size 512).
+  - 128-band HTK log-mel filterbank tensor (`audio/mel_filterbank_128.npy`, $N_{fft}=512$, hop 160, 0 dB peak, −80 dB floor) matching learned audio-model front ends; no detector reads it yet.
   - Multi-tier speech transcription cascade: VTT subtitles $\rightarrow$ local `faster-whisper` (`turbo` int8) $\rightarrow$ OpenAI Whisper API $\rightarrow$ metadata synthesis.
   - Fail-loud error handling: missing audio or unreadable input halts the scan cleanly.
 - [ ] **Remaining from Original Vision**:
   - **Real-ESRGAN Super-Resolution**: Preprocessing hook running blind 2x/4x super-resolution to mitigate heavy platform compression artifacts (macroblocking, ringing) prior to edge inspection.
   - **Acoustic Source Separation (Demucs)**: Isolating foreground speech from background music (BGM), crowd noise, and sirens.
   - **WhisperX Forced Alignment**: Sub-phoneme acoustic alignment utilizing wav2vec2 to obtain precise word-level and phoneme-level boundaries.
-  - **Mel-Filterbank Extractor**: Dedicated 128-band mel-scale filterbank extraction module matching deep learning audio model conventions.
 
 ---
 

@@ -51,6 +51,7 @@ class PreprocessingPipeline:
             extract_frames,
             extract_native_audio,
         )
+        from credo.preprocessing.mel_filterbank import compute_and_save_mel_filterbank
         from credo.preprocessing.spectrogram import compute_stft_spectrogram
 
         frame_budget = max(6, min(120, settings.frame_sample_count))
@@ -102,6 +103,15 @@ class PreprocessingPipeline:
             output_img_path=str(mel_img_path),
         )
 
+        # The heuristic detector reads the STFT view above; this tensor is the input
+        # convention a learned audio head expects, so it is extracted once per scan
+        # and cached rather than recomputed when one is added.
+        mel_bank_path = audio_dir / "mel_filterbank_128.npy"
+        compute_and_save_mel_filterbank(
+            wav_path=str(audio_wav_path),
+            output_path=mel_bank_path,
+        )
+
         if is_cancelled and is_cancelled():
             raise ScanCancelledException("Verification job cancelled during spectrogram generation.")
 
@@ -143,6 +153,7 @@ class PreprocessingPipeline:
             conditioned_audio_path=str(audio_wav_path),
             native_audio_path=str(native_wav_path),
             mel_spectrogram_path=str(mel_spec_path),
+            mel_filterbank_path=str(mel_bank_path),
             transcript_segments=transcript_segments,
             full_transcript_text=full_text,
             transcript_source=transcript_source,

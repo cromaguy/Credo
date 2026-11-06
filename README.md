@@ -23,6 +23,7 @@ heuristic and which are model-backed.
 | Frame sampling | Implemented | `ffmpeg` samples 6–120 PNGs spread evenly across the clip duration |
 | Speech conditioning | Implemented | `ffmpeg` extracts 16 kHz mono PCM for ASR plus a native-rate track for the audio detector, each capped at 180 s |
 | Spectrogram | Implemented | SciPy STFT (1024-point FFT, 512 hop) saved as `.npy` and PNG |
+| Mel filterbank | Implemented | 128-band HTK log-mel tensor at 16 kHz (`audio/mel_filterbank_128.npy`) for the planned learned audio head |
 | Transcription | Implemented | `faster-whisper` (default `turbo`, int8), OpenAI Whisper API, or VTT subtitles, with configurable fallback |
 | Visual forgery detection | Implemented | FFT periodic-peak analysis, Error Level Analysis, Laplacian sharpness, high-frequency ratio, blockiness, noise uniformity, chroma smoothness; optional Hugging Face classifier (`umm-maybe/AI-image-detector`) blends into the per-frame score |
 | Audio forgery detection | Implemented (heuristic) | STFT high-band energy, 6–7.8 kHz decay ratio, normalized spectral flux variance |
@@ -110,6 +111,7 @@ Credo/
 │   │   ├── pipeline.py        # Level 1 orchestration
 │   │   ├── media_splitter.py  # ffmpeg frame/audio extraction (fails loudly)
 │   │   ├── transcriber.py     # faster-whisper / OpenAI Whisper / VTT
+│   │   ├── mel_filterbank.py  # 128-band HTK log-mel tensor
 │   │   └── spectrogram.py     # STFT power spectrogram
 │   ├── detectors/
 │   │   ├── base.py            # BaseDetector interface
@@ -310,7 +312,8 @@ pip install -r requirements-dev.txt
 pytest tests/ -v
 ```
 
-92 tests cover schemas, detector math (FFT/ELA/STFT/SSIM), the LLM clients,
+98 tests cover schemas, detector math (FFT/ELA/STFT/SSIM), the mel filterbank,
+the LLM clients,
 fusion/rule combiner, ingestion limits, retention pruning, CORS/rate-limit
 protections, the API, dataset generation, accuracy evaluation, and an end-to-end
 pipeline run on generated local media. Some tests

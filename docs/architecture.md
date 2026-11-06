@@ -158,6 +158,17 @@ spectrogram keep using the 16 kHz file.
 `hop=512`), stores the log power spectrogram as `.npy`, and saves a normalized
 PNG. Missing or empty audio raises `PipelineToolError`.
 
+`compute_log_mel_spectrogram` (`credo/preprocessing/mel_filterbank.py`) builds a
+128-band HTK-mel filterbank (`n_fft=512`, `hop=160`, `fmin=20 Hz`, unnormalised
+triangles, 0 dB peak, floored at −80 dB) from the same 16 kHz track and stores the
+`[128, frames]` tensor as `audio/mel_filterbank_128.npy`. A 512-point FFT resolves
+31.25 Hz while the first band is ~14 Hz wide, so band 0 falls between bins and is
+empty by construction — the same limitation librosa reports for this configuration;
+the other 127 bands are populated. A head trained on this tensor must use the same
+parameters. It is the input convention the planned Mel-ResNet34 head expects; no
+detector reads it yet, and the STFT view above is still what the heuristic audio
+detector measures.
+
 ### Transcription
 
 `credo/preprocessing/transcriber.py`, selection order:
@@ -188,6 +199,7 @@ on CPU. Models are cached per `(model, compute_type, device)` for the process.
 | `conditioned_audio_path` | 16 kHz WAV path (ASR and spectrogram input) |
 | `native_audio_path` | Source-rate WAV path measured by the audio detector |
 | `mel_spectrogram_path` | `.npy` log-power STFT |
+| `mel_filterbank_path` | `.npy` 128-band log-mel tensor (`[128, frames]`) |
 | `transcript_segments` | `TranscriptSegment[]` with word-level timings |
 | `full_transcript_text` | Joined segment text |
 | `transcript_source` | `asr`, `vtt`, `metadata`, `asr_fallback_openai`, or `none` |

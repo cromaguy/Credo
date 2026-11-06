@@ -60,6 +60,7 @@ class PreprocessedFeatures(BaseModel):
     conditioned_audio_path: str | None = None
     native_audio_path: str | None = None
     mel_spectrogram_path: str | None = None
+    mel_filterbank_path: str | None = None
     transcript_segments: list[TranscriptSegment] = Field(default_factory=list)
     full_transcript_text: str = ""
     transcript_source: str = "asr"
