@@ -78,8 +78,18 @@ Remote downloads are bounded by `MAX_VIDEO_DURATION_SECONDS` (default 300) and
 3. **Local files and API uploads are not limited.** The caps exist to stop
    downloads, not to refuse media the operator already has.
 
-Errors name the offending value and the variable to raise. The broker does not
-use the YouTube Data API.
+Errors name the offending value and the variable to raise.
+
+### Optional YouTube Data API enrichment
+
+When `YOUTUBE_API_KEY` is set and the source is a YouTube URL,
+`credo/ingestion/youtube_api.py` queries Data API v3 (`videos?part=snippet,statistics,
+contentDetails`) and stores the published timestamp, view/like/comment counts,
+category and channel identity under `metadata.json` → `youtube_api`. `published_at`
+becomes `IngestionResult.upload_timestamp` when available. A failed or rejected call
+is recorded as `youtube_api_error` and the scan continues, because these fields are
+provenance rather than measured media. The Data API exposes no public
+verified-channel flag, so none is claimed.
 
 ### Data contract — `IngestionResult`
 

@@ -13,6 +13,7 @@ from credo.utils.ffmpeg import ensure_ffmpeg_in_path, find_ffmpeg, probe_media_m
 from credo.utils.tool_health import record_tool_run
 
 from .content_lake import ContentLake
+from .youtube_api import fetch_youtube_metadata
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +75,23 @@ class IngestionBroker:
                 "it to 0 to disable the limit) to download it.",
                 stage="level_0_ingestion",
             )
+
+    def _youtube_enrichment(
+        self, url_or_path: str
+    ) -> tuple[dict[str, Any], str | None]:
+        """Fetches optional Data API provenance, recording rather than raising failures.
+
+        The key is optional and these fields are provenance, not measured media, so a
+        quota error must not abort a scan; the reason lands in the lake metadata.
+        """
+        api_key = (settings.youtube_api_key or "").strip()
+        if not api_key:
+            return {}, None
+        try:
+            return fetch_youtube_metadata(url_or_path, api_key), None
+        except PipelineToolError as error:
+            logger.warning("YouTube Data API enrichment skipped: %s", error)
+            return {}, str(error)
 
     def identify_platform(self, url_or_path: str) -> PlatformSource:
         """Determines platform origin from URL string."""
@@ -270,6 +288,7 @@ class IngestionBroker:
         estimated_bytes = _estimated_download_bytes(info)
         if estimated_bytes > 0:
             self._check_size_limit(estimated_bytes, f"'{title}'")
+        youtube_meta, youtube_error = self._youtube_enrichment(url_or_path)
         fps_val = float(info.get("fps", 30.0) or 30.0)
 
         meta = {
@@ -283,6 +302,10 @@ class IngestionBroker:
             "subtitles": info.get("subtitles", {}),
             "automatic_captions": info.get("automatic_captions", {}),
         }
+        if youtube_meta:
+            meta["youtube_api"] = youtube_meta
+        if youtube_error:
+            meta["youtube_api_error"] = youtube_error
 
         valid_exts = {".mp4", ".webm", ".mkv", ".mov", ".avi"}
         for stale in video_dir.glob("raw_video.*"):
@@ -385,7 +408,9 @@ class IngestionBroker:
             duration_seconds=actual_duration,
             fps=fps_val,
             resolution=probed.get("resolution"),
-            upload_timestamp=str(info.get("upload_date") or ""),
+            upload_timestamp=str(
+                youtube_meta.get("published_at") or info.get("upload_date") or ""
+            ),
             uploader=str(info.get("uploader") or ""),
             raw_metadata=meta,
         )

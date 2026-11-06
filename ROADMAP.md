@@ -14,7 +14,7 @@ In the current release, Credo successfully implements a fully functioning, expla
 
 | System Domain | Original Architectural Design | Current Implementation State | Status |
 |---|---|---|---|
-| **Level 0: Ingestion** | Official YouTube Data API v3 + `yt-dlp` fallback + download caps | Direct `yt-dlp` + `ffprobe` metadata + enforced duration/size caps + immutable content lake | **Functional** (API key pending) |
+| **Level 0: Ingestion** | Official YouTube Data API v3 + `yt-dlp` fallback + download caps | Direct `yt-dlp` + `ffprobe` metadata + enforced duration/size caps + optional Data API v3 provenance + immutable content lake | **Functional** (API key optional) |
 | **Level 1: Visual Conditioning** | Blind Super-Resolution via Real-ESRGAN (2x/4x upscaling) | Raw frame decoding via FFmpeg (seek-based sampling 6–120 frames) | **Deferred** |
 | **Level 1: Audio Conditioning** | Deep source separation via Demucs / spectral filtering | FFmpeg 16 kHz mono downmix (180 s cap) | **Basic Implemented** |
 | **Level 1: Transcription** | WhisperX with wav2vec2 forced phoneme alignment | `faster-whisper` (int8 turbo) + OpenAI Whisper + VTT fallback | **Functional** |
@@ -40,8 +40,8 @@ In the current release, Credo successfully implements a fully functioning, expla
   - Strong failure handling: corrupted media without readable duration raises typed `PipelineToolError`.
   - Auto-discovery of FFmpeg binary across custom paths, `.tools/ffmpeg/bin`, and system `PATH`.
   - **Download guardrails**: `MAX_VIDEO_DURATION_SECONDS` and `MAX_DOWNLOAD_SIZE_MB` are enforced before downloading (from yt-dlp metadata) and again after (ffprobe duration plus actual file size), with rejected files deleted. `0` disables either check; local files and uploads are never capped.
+  - **Optional YouTube Data API v3 enrichment**: with `YOUTUBE_API_KEY` set, YouTube ingestion records the authoritative published timestamp (used as `upload_timestamp`), view/like/comment counts, category and channel identity under `metadata.json` → `youtube_api`; a failed call is recorded as `youtube_api_error` and never stops a scan. The Data API exposes no public verified-channel flag, so none is claimed.
 - [ ] **Remaining from Original Vision**:
-  - **YouTube Data API v3 integration**: Fetch authoritative channel verification badges, view counts, category IDs, and verified upload timestamps via `YOUTUBE_API_KEY`.
   - **Network Resilience**: Proxy rotation, session pooling, and rate-limit handling for high-throughput social scraping.
   - **Download provenance**: Unify guardrail constants with the 480p format selector so the reported limit matches the merged-stream estimate exactly (the pre-download size check is best-effort when yt-dlp omits per-stream sizes).
 

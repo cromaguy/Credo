@@ -109,6 +109,7 @@ list.
 | `CORS_ALLOW_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated browser origins; `*` reopens the API to any origin |
 | `RATE_LIMIT_REQUESTS` | `240` | Requests per client IP per window on `/api/v1/*`; `0` disables |
 | `RATE_LIMIT_WINDOW_SECONDS` | `60` | Rate-limit window length |
+| `YOUTUBE_API_KEY` | unset | Optional Data API v3 provenance for YouTube ingestion; failures are recorded, never fatal |
 | `WEIGHTS_DIR` | `./configs/weights` | Meta-learner is looked up at `fusion/meta_learner.json` |
 | `FFMPEG_PATH` | auto | File or directory; also settable from the UI |
 | `LLM_PROVIDER` | `ollama` | `ollama`, `offline`, `openai`, `anthropic` |
@@ -122,8 +123,9 @@ list.
 | `HF_VISUAL_ENABLED` | `true` | Ignored if torch/transformers are absent |
 | `DEVICE` | `cpu` | `cuda`, `cuda:0`, `mps`, `cpu` |
 
-Reserved/unused: `YOUTUBE_API_KEY` and `FACT_CHECK_API_KEY` are exposed in telemetry
-but no code path calls those APIs; `NUM_WORKERS` is unused.
+Reserved/unused: `FACT_CHECK_API_KEY` is exposed in telemetry but no code path calls
+that API; `NUM_WORKERS` is unused. `YOUTUBE_API_KEY` is optional and used only to
+enrich YouTube ingestion with Data API v3 provenance (failures never stop a scan).
 `MAX_VIDEO_DURATION_SECONDS` and `MAX_DOWNLOAD_SIZE_MB` are enforced for remote
 URLs only (0 disables each); local files and uploads bypass them.
 

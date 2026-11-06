@@ -58,6 +58,8 @@ def broker(monkeypatch, tmp_path):
             "bitrate_kbps": 900.0,
         },
     )
+    # Enrichment must never be driven by whatever key this developer has in .env.
+    monkeypatch.setattr(settings, "youtube_api_key", None)
     FakeYoutubeDL.info = {"title": "clip", "duration": 30.0, "fps": 30.0}
     FakeYoutubeDL.downloaded = False
     FakeYoutubeDL.payload_bytes = 2048

@@ -19,7 +19,7 @@ heuristic and which are model-backed.
 
 | Capability | Status | How it works |
 |---|---|---|
-| URL / file ingestion | Implemented | `yt-dlp` download plus `ffprobe` metadata, or local file copy, into a content lake |
+| URL / file ingestion | Implemented | `yt-dlp` download plus `ffprobe` metadata, or local file copy, into a content lake; optional YouTube Data API provenance when `YOUTUBE_API_KEY` is set |
 | Frame sampling | Implemented | `ffmpeg` samples 6–120 PNGs spread evenly across the clip duration |
 | Speech conditioning | Implemented | `ffmpeg` extracts 16 kHz mono PCM for ASR plus a native-rate track for the audio detector, each capped at 180 s |
 | Spectrogram | Implemented | SciPy STFT (1024-point FFT, 512 hop) saved as `.npy` and PNG |
@@ -295,9 +295,11 @@ The settings that change pipeline behaviour most often:
 | `CORS_ALLOW_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Browser origins allowed to call the API; `*` reopens the old behaviour |
 | `RATE_LIMIT_REQUESTS` | `240` | Requests per client IP per window on `/api/v1/*`; `0` disables the limit |
 | `RATE_LIMIT_WINDOW_SECONDS` | `60` | Window used by the rate limiter |
+| `YOUTUBE_API_KEY` | unset | Optional Data API v3 enrichment for YouTube ingestion (published time, views, category, channel); failures are recorded, never fatal |
 
-`YOUTUBE_API_KEY`, `FACT_CHECK_API_KEY`, and `NUM_WORKERS` are currently only
-surfaced in telemetry (or unused). `MAX_VIDEO_DURATION_SECONDS` (default 300) and
+`FACT_CHECK_API_KEY` and `NUM_WORKERS` are currently only surfaced in telemetry (or
+unused); `YOUTUBE_API_KEY` enables optional Data API enrichment for YouTube URLs.
+`MAX_VIDEO_DURATION_SECONDS` (default 300) and
 `MAX_DOWNLOAD_SIZE_MB` (default 250) are enforced for remote downloads: yt-dlp's
 reported duration/size is checked before downloading, and the downloaded file is
 checked again. Set either to `0` to disable the check. Local files and uploads are
@@ -312,8 +314,8 @@ pip install -r requirements-dev.txt
 pytest tests/ -v
 ```
 
-98 tests cover schemas, detector math (FFT/ELA/STFT/SSIM), the mel filterbank,
-the LLM clients,
+106 tests cover schemas, detector math (FFT/ELA/STFT/SSIM), the mel filterbank,
+YouTube enrichment, the LLM clients,
 fusion/rule combiner, ingestion limits, retention pruning, CORS/rate-limit
 protections, the API, dataset generation, accuracy evaluation, and an end-to-end
 pipeline run on generated local media. Some tests
