@@ -1289,7 +1289,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="flex flex-col items-center justify-center text-center gap-3 py-8">
               <CredoLogo size="xl" />
               <span className="px-2.5 py-1 rounded-full bg-[var(--bg-pill)] text-[11px] font-mono font-semibold text-[var(--text-secondary)]">
-                v{appInfo?.version ? appInfo.version.replace(/^v/i, '') : '0.2.5 Alpha'}
+                v{appInfo?.version ? appInfo.version.replace(/^v/i, '') : '0.2.6 Alpha'}
               </span>
             </div>
 
