@@ -259,9 +259,91 @@ def save_tools_settings(ffmpeg_path: str | None = None) -> Path:
     return path
 
 
+# --- Provider credentials -------------------------------------------------
+# Keys can come from the environment/.env or be saved from the dashboard. A saved
+# value overrides .env so the UI is the last word; forgetting it falls back to the
+# value the process started with. Values are never returned by the API.
+SECRET_KEY_NAMES = (
+    "openai_api_key",
+    "anthropic_api_key",
+    "youtube_api_key",
+    "fact_check_api_key",
+)
+
+
+def secrets_settings_path() -> Path:
+    """Location of the dashboard-saved provider credentials."""
+    return Path(settings.credo_data_dir) / "settings" / "secrets.json"
+
+
+def load_persisted_secrets() -> dict[str, str]:
+    """Reads saved credentials, ignoring a missing/corrupt file or unknown names."""
+    path = secrets_settings_path()
+    if not path.exists():
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError) as e:
+        logger.warning(f"Ignoring unreadable saved credentials at {path}: {e}")
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {
+        name: value.strip()
+        for name, value in data.items()
+        if name in SECRET_KEY_NAMES and isinstance(value, str) and value.strip()
+    }
+
+
+# Frozen at import time so clearing a dashboard key can restore the .env value.
+_ENV_SECRET_VALUES: dict[str, str | None] = {
+    name: getattr(settings, name, None) for name in SECRET_KEY_NAMES
+}
+
+
+def apply_persisted_secrets() -> dict[str, str]:
+    """Overrides .env credentials with the values saved from the dashboard."""
+    data = load_persisted_secrets()
+    for name, value in data.items():
+        setattr(settings, name, value)
+    return data
+
+
+def save_secret(name: str, value: str | None) -> Path:
+    """Saves or forgets one credential and applies it in memory immediately.
+
+    ``None`` or an empty string removes the saved entry and restores the value the
+    process started with, so deleting in the dashboard falls back to .env.
+    """
+    if name not in SECRET_KEY_NAMES:
+        raise ValueError(f"Unknown credential '{name}'.")
+    cleaned = (value or "").strip()
+    data = load_persisted_secrets()
+    if cleaned:
+        data[name] = cleaned
+    else:
+        data.pop(name, None)
+
+    path = secrets_settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_suffix(".json.tmp")
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+    try:
+        os.chmod(tmp_path, 0o600)
+    except OSError:
+        pass
+    os.replace(tmp_path, path)
+
+    setattr(settings, name, cleaned or _ENV_SECRET_VALUES.get(name))
+    return path
+
+
 apply_persisted_media_settings()
 apply_persisted_llm_settings()
 apply_persisted_tools_settings()
+apply_persisted_secrets()
 
 
 @dataclass(frozen=True)

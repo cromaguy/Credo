@@ -298,6 +298,11 @@ The settings that change pipeline behaviour most often:
 | `YOUTUBE_API_KEY` | unset | Optional Data API v3 enrichment for YouTube ingestion (published time, views, category, channel); failures are recorded, never fatal |
 | `FACT_CHECK_API_KEY` | unset | Optional Google Fact Check Tools lookup for claim verification; failures are traced, never fatal |
 
+Provider keys can also be saved from **Settings → AI Engine → API Keys**. They are
+written to `data/settings/secrets.json` (created with mode `0600`), are never returned
+by the API, and a saved key overrides `.env`; **Forget** removes the saved copy and
+falls back to `.env`.
+
 `NUM_WORKERS` is currently only surfaced in telemetry (unused). `YOUTUBE_API_KEY` and
 `FACT_CHECK_API_KEY` are optional: they enrich YouTube ingestion and claim
 verification respectively, and their failures never stop a scan.
@@ -316,7 +321,7 @@ pip install -r requirements-dev.txt
 pytest tests/ -v
 ```
 
-115 tests cover schemas, detector math (FFT/ELA/STFT/SSIM), the mel filterbank,
+120 tests cover schemas, detector math (FFT/ELA/STFT/SSIM), the mel filterbank,
 YouTube enrichment, Fact Check retrieval, the LLM clients,
 fusion/rule combiner, ingestion limits, retention pruning, CORS/rate-limit
 protections, the API, dataset generation, accuracy evaluation, and an end-to-end

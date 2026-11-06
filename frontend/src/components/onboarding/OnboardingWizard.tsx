@@ -3,6 +3,7 @@ import { AlertTriangle, ArrowLeft, ArrowRight, Check, Cpu, Loader2, RefreshCw, Z
 import type { LLMConfig, OllamaStatus } from '../../types/credo';
 import { OllamaModelManager } from '../settings/OllamaModelManager';
 import { EngineRecoveryPanel } from '../system/EngineRecoveryPanel';
+import { ApiKeysPanel } from '../settings/ApiKeysPanel';
 import { CredoLogo } from '../common/CredoLogo';
 import {
   AUTO_OLLAMA_MODEL,
@@ -21,7 +22,7 @@ interface OnboardingWizardProps {
   onComplete: () => void;
 }
 
-/** Step 0 is the welcome hero; these describe steps 1-3. */
+/** Step 0 is the welcome hero; these describe steps 1-4. */
 const STEP_META = [
   {
     title: 'Engine check',
@@ -32,12 +33,16 @@ const STEP_META = [
     subtitle: 'Ollama runs a real model locally. The offline engine needs nothing at all.',
   },
   {
+    title: 'Optional API keys',
+    subtitle: 'Add provider credentials now or later. Nothing here is required to scan.',
+  },
+  {
     title: 'Ready to verify',
     subtitle: 'Confirm which engine Credo should check spoken claims with.',
   },
 ];
 
-const LAST_STEP = 3;
+const LAST_STEP = 4;
 
 export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   isOpen,
@@ -386,6 +391,20 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
 
             {step === 3 && (
               <div className="space-y-4 max-w-2xl mx-auto">
+                <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                  These keys unlock the optional cloud features: OpenAI and Anthropic for claim
+                  verification, the YouTube Data API for authoritative upload provenance, and Google
+                  Fact Check Tools for ClaimReview evidence. Keys are stored server-side in
+                  data/settings/secrets.json, never sent back to this browser, and can be changed
+                  later under Settings → AI Engine → API Keys. Local Ollama and the offline engine
+                  need none of them.
+                </p>
+                <ApiKeysPanel />
+              </div>
+            )}
+
+            {step === 4 && (
+              <div className="space-y-4 max-w-2xl mx-auto">
                 <div className="p-6 rounded-3xl bg-[var(--accent-lime)]/10">
                   <div className="flex items-center gap-2.5">
                     <Check className="w-5 h-5 text-[var(--accent-lime)] stroke-[2.5]" />
@@ -411,7 +430,10 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                 )}
 
                 <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-                  You can change any of this later under Settings → AI Engine.
+                  Change any of this later under Settings → AI Engine (providers and API keys),
+                  Tools (transcription, FFmpeg, ingestion), or General → Processes. Lake media is
+                  pruned after `DATA_RETENTION_HOURS` (72 h by default); metadata, transcripts and
+                  reports are kept.
                 </p>
               </div>
             )}

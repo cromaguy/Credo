@@ -45,10 +45,14 @@ from credo.config import (
     FRAME_SAMPLE_MAX,
     FRAME_SAMPLE_MIN,
     LLM_PROVIDERS,
+    SECRET_KEY_NAMES,
+    load_persisted_secrets,
     save_llm_settings,
     save_media_settings,
+    save_secret,
     save_tools_settings,
     save_transcription_settings,
+    secrets_settings_path,
     settings,
 )
 from credo.detectors.llm_client import create_llm_client
@@ -1038,6 +1042,116 @@ def install_ffmpeg_route():
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Installation error: {e}",
         )
+
+
+SECRET_KEY_META: dict[str, dict[str, str]] = {
+    "openai_api_key": {
+        "label": "OpenAI",
+        "used_by": "Cloud LLM verification, model listing, and OpenAI Whisper transcription.",
+        "docs_url": "https://platform.openai.com/api-keys",
+    },
+    "anthropic_api_key": {
+        "label": "Anthropic",
+        "used_by": "Cloud LLM verification and model listing.",
+        "docs_url": "https://console.anthropic.com/settings/keys",
+    },
+    "youtube_api_key": {
+        "label": "YouTube Data API v3",
+        "used_by": "Optional published timestamp, view counts, category and channel identity for YouTube ingestion.",
+        "docs_url": "https://console.cloud.google.com/apis/credentials",
+    },
+    "fact_check_api_key": {
+        "label": "Google Fact Check Tools",
+        "used_by": "Optional ClaimReview evidence prepended to claim verification.",
+        "docs_url": "https://developers.google.com/fact-check/tools/api",
+    },
+}
+
+
+class SecretUpdateRequest(BaseModel):
+    value: str
+
+
+def _secret_entry(name: str) -> dict[str, Any]:
+    """Reports configured state without ever returning the credential itself."""
+    saved = load_persisted_secrets()
+    effective = getattr(settings, name, None) or ""
+    meta = SECRET_KEY_META[name]
+
+    if name in saved:
+        source = "settings"
+        preview = f"••••{saved[name][-4:]}" if len(saved[name]) >= 8 else "••••"
+    elif effective:
+        source = "environment"
+        preview = None
+    else:
+        source = "none"
+        preview = None
+
+    return {
+        "name": name,
+        "label": meta["label"],
+        "used_by": meta["used_by"],
+        "docs_url": meta["docs_url"],
+        "configured": bool(effective),
+        "source": source,
+        "preview": preview,
+    }
+
+
+@app.get("/api/v1/settings/secrets")
+def list_secrets():
+    """Lists provider credential state; values never leave the server."""
+    return {
+        "keys": [_secret_entry(name) for name in SECRET_KEY_NAMES],
+        "storage": str(secrets_settings_path()),
+    }
+
+
+@app.put("/api/v1/settings/secrets/{name}")
+def update_secret(name: str, req: SecretUpdateRequest):
+    """Saves one provider credential and applies it to subsequent scans."""
+    if name not in SECRET_KEY_NAMES:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Unknown credential '{name}'.",
+        )
+
+    cleaned = req.value.strip()
+    if not cleaned:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Credential value cannot be empty; use DELETE to forget a key.",
+        )
+    if len(cleaned) > 512 or any(ch in cleaned for ch in "\r\n\t"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Credential values must be a single line of at most 512 characters.",
+        )
+
+    save_secret(name, cleaned)
+    return {
+        "status": "ok",
+        "message": f"{SECRET_KEY_META[name]['label']} credential saved.",
+        "keys": [_secret_entry(n) for n in SECRET_KEY_NAMES],
+    }
+
+
+@app.delete("/api/v1/settings/secrets/{name}")
+def delete_secret(name: str):
+    """Forgets a dashboard-saved credential, restoring the .env value if present."""
+    if name not in SECRET_KEY_NAMES:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Unknown credential '{name}'.",
+        )
+
+    save_secret(name, None)
+    return {
+        "status": "ok",
+        "message": f"{SECRET_KEY_META[name]['label']} credential forgotten.",
+        "keys": [_secret_entry(n) for n in SECRET_KEY_NAMES],
+    }
 
 
 class LLMSettingsRequest(BaseModel):

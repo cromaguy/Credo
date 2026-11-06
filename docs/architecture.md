@@ -91,6 +91,12 @@ is recorded as `youtube_api_error` and the scan continues, because these fields 
 provenance rather than measured media. The Data API exposes no public
 verified-channel flag, so none is claimed.
 
+Provider credentials may be set in `.env` or saved from the dashboard, which writes
+`data/settings/secrets.json` with mode `0600`. A saved value overrides `.env` and is
+applied to `settings` immediately and at startup; forgetting it restores the value the
+process started with. The API reports only whether a key is configured, where it came
+from, and the last four characters of a dashboard-saved value — never the key itself.
+
 ### Data contract — `IngestionResult`
 
 ```json

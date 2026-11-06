@@ -125,6 +125,7 @@ In the current release, Credo successfully implements a fully functioning, expla
   - Synchronous analysis endpoint (`POST /api/v1/analyze`).
   - Full report persistence and management (JSON, Markdown, and frame asset hydration).
   - Dynamic settings management with atomic JSON file persistence (`data/settings/*.json`).
+  - Provider credentials can be saved from the dashboard into `data/settings/secrets.json` (mode `0600`, values never returned by the API), with `.env` as the fallback.
   - In-memory 2000-record log ring buffer (`/api/v1/system/logs`) and tool telemetry (`/api/v1/system/tools`).
   - React 19 + TypeScript + Vite + Tailwind CSS v4 interactive dashboard.
   - Configurable CORS allowlist (`CORS_ALLOW_ORIGINS`) and an in-process per-client rate limiter on `/api/v1/*` (`credo/api/middleware.py`).

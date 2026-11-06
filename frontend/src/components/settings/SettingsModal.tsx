@@ -6,7 +6,6 @@ import {
   RefreshCw,
   Loader2,
   Eye,
-  EyeOff,
   Palette,
   Database,
   Code2,
@@ -53,6 +52,7 @@ import { ACCENTS, type AccentId, type ThemeMode } from '../../hooks/useTheme';
 import type { UserPreferences } from '../../hooks/usePreferences';
 import { OllamaModelManager } from './OllamaModelManager';
 import { RuntimeLogsPanel } from './RuntimeLogsPanel';
+import { ApiKeysPanel } from './ApiKeysPanel';
 import { CredoLogo } from '../common/CredoLogo';
 import { EngineRecoveryPanel } from '../system/EngineRecoveryPanel';
 
@@ -301,6 +301,12 @@ const NAV: NavNode[] = [
         ],
       },
       {
+        id: 'engine.keys',
+        label: 'API Keys',
+        keywords: 'api key secret token credential openai anthropic youtube fact check provider',
+        description: 'Optional provider credentials saved on this machine.',
+      },
+      {
         id: 'engine.cloud',
         label: 'Cloud LLMs',
         keywords: 'cloud providers api key remote openai anthropic',
@@ -508,7 +514,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const [localConfig, setLocalConfig] = useState<LLMConfig>(config);
-  const [showApiKey, setShowApiKey] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
   const [isClearingCache, setIsClearingCache] = useState(false);
   const [clearMessage, setClearMessage] = useState<string | null>(null);
@@ -762,24 +767,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     void probeEngine();
   }, [isOpen]);
 
-  const cloudKey = (provider: 'openai' | 'anthropic'): string =>
-    localConfig.cloud_api_keys?.[provider] ??
-    (localConfig.provider === provider ? (localConfig.api_key ?? '') : '');
-
   const cloudModel = (provider: 'openai' | 'anthropic'): string =>
     localConfig.cloud_models?.[provider] ??
     (localConfig.provider === provider ? (localConfig.model ?? '') : '');
-
-  const setCloudKey = (provider: 'openai' | 'anthropic', value: string) => {
-    setLocalConfig((prev) => {
-      const next: LLMConfig = {
-        ...prev,
-        cloud_api_keys: { ...(prev.cloud_api_keys ?? {}), [provider]: value },
-      };
-      if (prev.provider === provider) next.api_key = value;
-      return next;
-    });
-  };
 
   const setCloudModel = (provider: 'openai' | 'anthropic', value: string) => {
     setLocalConfig((prev) => {
@@ -804,7 +794,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       return {
         ...prev,
         provider,
-        api_key: cloudKey(provider),
         model: cloudModel(provider),
       };
     });
@@ -817,7 +806,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const resp = await fetch('/api/v1/settings/provider/models', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider, api_key: cloudKey(provider) || undefined }),
+        body: JSON.stringify({ provider }),
       });
       const data = await resp.json();
       if (data.status === 'ok') {
@@ -907,7 +896,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           provider: localConfig.provider,
           model: localConfig.model,
           base_url: localConfig.base_url,
-          api_key: localConfig.api_key,
         }),
       });
       const data = await resp.json();
@@ -1395,13 +1383,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         );
 
       case 'engine.provider': {
-        const hasCloudKey = Boolean(cloudKey('openai') || cloudKey('anthropic'));
         const cloudProvider: LLMConfig['provider'] =
           localConfig.provider === 'anthropic' ? 'anthropic' : 'openai';
         const cloudReady =
-          Boolean(engineInfo?.has_openai_key) ||
-          Boolean(engineInfo?.has_anthropic_key) ||
-          hasCloudKey;
+          Boolean(engineInfo?.has_openai_key) || Boolean(engineInfo?.has_anthropic_key);
 
         const providers: Array<{
           key: 'offline' | 'local' | 'cloud';
@@ -1483,6 +1468,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         );
       }
+
+      case 'engine.keys':
+        return <ApiKeysPanel />;
 
       case 'engine.llm.ollama':
         return (
@@ -1576,8 +1564,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               title={isAnthropic ? 'Anthropic account' : 'OpenAI account'}
               description={
                 backendHasKey
-                  ? 'A server-side key is configured; the field below overrides it.'
-                  : 'No server-side key found. Paste one below and save.'
+                  ? 'A server-side key is configured. Manage it under AI Engine → API Keys.'
+                  : 'No server-side key yet. Add one under AI Engine → API Keys, or keep using Offline Heuristics.'
               }
               right={
                 <button
@@ -1594,29 +1582,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               title="Credentials"
             >
               <div className="space-y-3">
-              <div>
-                <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-2">
-                  API key
-                </label>
-                <div className="relative">
-                  <input
-                    type={showApiKey ? 'text' : 'password'}
-                    value={cloudKey(provider)}
-                    onChange={(e) => setCloudKey(provider, e.target.value)}
-                    placeholder={isAnthropic ? 'sk-ant-...' : 'sk-...'}
-                    className="w-full px-4 py-3 rounded-2xl bg-[var(--bg-surface)] text-xs font-mono text-[var(--text-primary)] focus:outline-none pr-10"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowApiKey(!showApiKey)}
-                    aria-label="Toggle API Key visibility"
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                  >
-                    {showApiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
-
               <div>
                 <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-2">
                   Model
@@ -2075,7 +2040,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       case 'tools.transcription':
       case 'analysis.speech': {
         const wh = toolsData?.whisper;
-        const hasOpenAI = Boolean(engineInfo?.has_openai_key) || Boolean(cloudKey('openai'));
+        const hasOpenAI = Boolean(engineInfo?.has_openai_key);
 
         const providers: Array<{
           id: TranscriptionConfig['provider'];

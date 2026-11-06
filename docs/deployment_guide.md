@@ -124,6 +124,32 @@ list.
 | `HF_VISUAL_ENABLED` | `true` | Ignored if torch/transformers are absent |
 | `DEVICE` | `cpu` | `cuda`, `cuda:0`, `mps`, `cpu` |
 
+### Provider credentials and GitHub secrets
+
+Provider keys can be saved from **Settings → AI Engine → API Keys** instead of
+editing `.env`. They are written to `data/settings/secrets.json` (mode `0600`), are
+never returned by the API (status reports only configured/source and the last four
+characters), and a saved key overrides `.env`; forgetting it restores the `.env`
+value. The endpoints are `GET /api/v1/settings/secrets`,
+`PUT /api/v1/settings/secrets/{name}`, and `DELETE /api/v1/settings/secrets/{name}`.
+
+GitHub Actions secrets are a separate store and are not read by the runtime. The
+current workflows (`ci.yml`, `data_pipeline.yml`, `docker_build.yml`) require none:
+tests mock remote APIs and the pipeline checks run local scripts. If a future job
+needs live credentials, keep them out of the repository and set them as repository
+or environment secrets:
+
+```bash
+gh secret set YOUTUBE_API_KEY --body "…"
+gh secret set FACT_CHECK_API_KEY --body "…"
+gh secret set OPENAI_API_KEY --body "…"
+gh secret set ANTHROPIC_API_KEY --body "…"
+```
+
+Or use **GitHub → Settings → Secrets and variables → Actions → New repository
+secret**. Workflows read them as `${{ secrets.YOUTUBE_API_KEY }}`. Never commit a
+populated `.env`, and rotate anything that was pasted into a chat or a commit.
+
 Reserved/unused: `NUM_WORKERS` is unused (the API runs an in-process thread pool).
 `YOUTUBE_API_KEY` and `FACT_CHECK_API_KEY` are optional: the first enriches YouTube
 ingestion with Data API v3 provenance, the second adds ClaimReview evidence to claim

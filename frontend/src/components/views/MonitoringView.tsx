@@ -25,6 +25,15 @@ interface SystemStatus {
   content_lake_size_mb: number;
   ffmpeg_available: boolean;
   active_jobs: number;
+  retention?: {
+    enabled: boolean;
+    retention_hours: number;
+    running: boolean;
+    last_run_at: string | null;
+    last_videos_pruned: number;
+    last_freed_mb: number;
+    last_errors: number;
+  };
 }
 
 export const MonitoringView: React.FC<MonitoringViewProps> = ({
@@ -152,8 +161,13 @@ export const MonitoringView: React.FC<MonitoringViewProps> = ({
               {status?.content_lake_folders ?? 0} video directories cached
             </p>
           </div>
-          <div className="flex items-center gap-1.5 text-[11px] font-mono text-[var(--text-muted)]">
-            <span>Storage Dir: ./data/content_lake</span>
+          <div className="space-y-1 text-[10px] font-mono text-[var(--text-muted)] min-w-0">
+            <span className="block truncate">Storage Dir: ./data/content_lake</span>
+            <span className="block truncate">
+              {status?.retention?.enabled
+                ? `Media pruned after ${status.retention.retention_hours} h · last sweep ${status.retention.last_videos_pruned} folder(s), ${status.retention.last_freed_mb} MB`
+                : 'Media retention disabled'}
+            </span>
           </div>
         </div>
 
