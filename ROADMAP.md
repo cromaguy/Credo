@@ -126,6 +126,7 @@ In the current release, Credo successfully implements a fully functioning, expla
   - Dynamic settings management with atomic JSON file persistence (`data/settings/*.json`).
   - In-memory 2000-record log ring buffer (`/api/v1/system/logs`) and tool telemetry (`/api/v1/system/tools`).
   - React 19 + TypeScript + Vite + Tailwind CSS v4 interactive dashboard.
+  - **Data Retention Sweep**: `credo/utils/retention.py` runs an hourly daemon sweep that prunes raw media, frames, audio and spectrograms from `vid_*` folders older than `DATA_RETENTION_HOURS` (default 72), keeping `metadata.json`, `transcript.json` and every report. Age is the newest media file, so an in-flight scan is never pruned, `uploads/` is untouched, and the last sweep is reported under `retention` in `/api/v1/system/status`.
 - [ ] **Remaining from Original Vision**:
   - **Distributed Celery + Redis Task Architecture**:
     - Decoupling job queuing from process memory.
@@ -136,8 +137,6 @@ In the current release, Credo successfully implements a fully functioning, expla
     - API key authentication, JWT bearer tokens, and role-based access control (RBAC).
     - Sandboxed execution for `ffmpeg` and `yt-dlp` subprocesses.
     - CORS origin restriction and rate limiting.
-  - **Automated Data Retention Worker**:
-    - Scheduled background cleanup pruning content lake video assets according to `DATA_RETENTION_HOURS=72`.
 
 ---
 
@@ -230,7 +229,7 @@ gantt
    - Run `ffmpeg` and `yt-dlp` subprocesses under isolated unprivileged Linux user accounts or gVisor sandbox.
    - Restrict CORS and add rate-limiting middleware (`slowapi`).
 4. **Data Lifecycle & Storage Governance**:
-   - Background retention daemon enforcing `DATA_RETENTION_HOURS=72` to prune heavy video caches while preserving JSON scorecards.
+   - **Retention sweep (implemented)**: hourly daemon enforcing `DATA_RETENTION_HOURS=72`, pruning heavy video caches while preserving `metadata.json`, `transcript.json` and JSON scorecards.
    - S3 / MinIO object storage adapter for distributed content lake deployments.
 
 ---

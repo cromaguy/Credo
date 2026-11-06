@@ -31,6 +31,7 @@ heuristic and which are model-backed.
 | Fusion | Implemented | XGBoost booster (`configs/weights/fusion/meta_learner.json`), Random Forest sibling fallback, and a deterministic weighted-rule guard |
 | Explainability | Implemented | SHAP TreeSHAP when the booster is used, linear attribution otherwise |
 | Reports | Implemented | JSON + Markdown scorecards in `reports/`, per-frame and audio detail sections |
+| Data retention | Implemented | An hourly daemon sweep prunes lake media older than `DATA_RETENTION_HOURS` (72 h) and keeps `metadata.json`, `transcript.json` and reports |
 | REST API + SSE jobs | Implemented | FastAPI with in-process job threads and event streaming |
 | Web UI | Implemented | React 19 + TypeScript + Vite + Tailwind 4 dashboard |
 | Meta-learner training | Implemented | `scripts/train_meta_learner.py` (XGBoost, Random Forest fallback) |
@@ -122,6 +123,7 @@ Credo/
 │   ├── reporting/scorecard.py # TrustScoreCard assembly + JSON/Markdown export
 │   └── utils/
 │       ├── ffmpeg.py          # Binary discovery, ffprobe, telemetry
+│       ├── retention.py       # Scheduled pruning of lake media
 │       ├── tool_health.py     # Last real run per tool
 │       └── log_buffer.py      # In-memory log ring buffer for the UI
 ├── frontend/                  # React 19 + Vite dashboard (see frontend/README.md)
@@ -252,7 +254,7 @@ python scripts/demo_pipeline.py https://youtu.be/VIDEO_ID --output-dir ./reports
 | `POST` | `/api/v1/reports/{video_id}/rerun` | Re-run using cached media |
 | `DELETE` | `/api/v1/reports/{video_id}` | Delete one report and its lake folder |
 | `DELETE` | `/api/v1/reports` or `/api/v1/cache` | Clear all reports, lake folders, and in-memory jobs |
-| `GET` | `/api/v1/system/status` | Storage, report count, FFmpeg availability, active jobs |
+| `GET` | `/api/v1/system/status` | Storage, report count, FFmpeg availability, active jobs, retention sweep state |
 | `GET` | `/api/v1/system/tools` | Per-tool telemetry and last real run |
 | `GET`/`DELETE` | `/api/v1/system/logs` | Runtime log ring buffer |
 
@@ -285,6 +287,7 @@ The settings that change pipeline behaviour most often:
 | `DEVICE` | `cpu` | Torch device for the vision model and ASR |
 | `CONTENT_LAKE_DIR` | `./data/content_lake` | Cached media and derived artifacts |
 | `REPORTS_DIR` | `./reports` | JSON/Markdown report output |
+| `DATA_RETENTION_HOURS` | `72` | Lake media older than this is pruned hourly; audit JSON and `reports/` are kept. `0` disables pruning |
 
 `YOUTUBE_API_KEY`, `FACT_CHECK_API_KEY`, and `NUM_WORKERS` are currently only
 surfaced in telemetry (or unused). `MAX_VIDEO_DURATION_SECONDS` (default 300) and
@@ -302,9 +305,10 @@ pip install -r requirements-dev.txt
 pytest tests/ -v
 ```
 
-76 tests cover schemas, detector math (FFT/ELA/STFT/SSIM), the LLM clients,
-fusion/rule combiner, ingestion limits, the API, dataset generation, accuracy
-evaluation, and an end-to-end pipeline run on generated local media. Some tests
+85 tests cover schemas, detector math (FFT/ELA/STFT/SSIM), the LLM clients,
+fusion/rule combiner, ingestion limits, retention pruning, the API, dataset
+generation, accuracy evaluation, and an end-to-end pipeline run on generated local
+media. Some tests
 require FFmpeg; the network-dependent CLI step in CI (`credo analyze` against a
 YouTube URL) will fail offline.
 

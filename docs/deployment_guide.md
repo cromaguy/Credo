@@ -105,6 +105,7 @@ list.
 | `CREDO_DATA_DIR` | `./data` | Parent of `settings/` and the default lake |
 | `CONTENT_LAKE_DIR` | `./data/content_lake` | Media is also mounted read-only at `/lake` |
 | `REPORTS_DIR` | `./reports` | Must be writable |
+| `DATA_RETENTION_HOURS` | `72` | Lake media older than this is pruned hourly; `metadata.json`, `transcript.json` and reports are kept. `0` disables pruning |
 | `WEIGHTS_DIR` | `./configs/weights` | Meta-learner is looked up at `fusion/meta_learner.json` |
 | `FFMPEG_PATH` | auto | File or directory; also settable from the UI |
 | `LLM_PROVIDER` | `ollama` | `ollama`, `offline`, `openai`, `anthropic` |
@@ -278,7 +279,7 @@ Report files are named `report_<video_id>.json` / `.md` in `REPORTS_DIR`.
 
 | Request | Purpose |
 |---|---|
-| `GET /api/v1/system/status` | Report count, lake size (15 s cache), FFmpeg availability, active jobs |
+| `GET /api/v1/system/status` | Report count, lake size (15 s cache), FFmpeg availability, active jobs, retention sweep state |
 | `GET /api/v1/system/tools` | FFmpeg/ffprobe, yt-dlp, faster-whisper, CV stack, vision model, plus last run per tool |
 | `GET /api/v1/system/logs?level&q&since_id&limit` | Ring-buffer log records |
 | `DELETE /api/v1/system/logs` | Clear the buffer |
@@ -319,7 +320,11 @@ Current state, stated plainly:
 3. **Media is publicly served** under `/lake`.
 4. **Subprocesses are not sandboxed.** `yt-dlp`, `ffmpeg`, and the FFmpeg installer
    run as the API user with timeouts but no privilege separation.
-5. **No retention policy.** Nothing is pruned automatically; deletes are explicit.
+5. **Retention is in-process and best-effort.** A daemon thread prunes lake media
+   older than `DATA_RETENTION_HOURS` (72) once an hour, keeping `metadata.json`,
+   `transcript.json` and `reports/`. A folder's newest media file decides its age,
+   so running scans are safe. Because the sweep lives in the API process, a crashed
+   or stopped API prunes nothing; `0` disables it, and `uploads/` is never swept.
 6. **Download caps apply only to URL ingestion.** `MAX_VIDEO_DURATION_SECONDS`
    (300) and `MAX_DOWNLOAD_SIZE_MB` (250) are enforced by `IngestionBroker`
    before and after each `yt-dlp` download; `0` disables either. Local files and

@@ -61,6 +61,7 @@ from credo.utils.ffmpeg import (
     test_ffmpeg_path,
 )
 from credo.utils.log_buffer import clear_logs, get_logs, install_log_buffer
+from credo.utils.retention import RetentionWorker
 from credo.utils.tool_health import get_tool_health
 
 install_log_buffer()
@@ -68,6 +69,7 @@ install_log_buffer()
 logger = logging.getLogger(__name__)
 
 pipeline = CredoPipeline()
+retention_worker = RetentionWorker()
 job_manager = JobManager(pipeline=pipeline)
 
 app = FastAPI(
@@ -403,6 +405,7 @@ def get_system_status(response: Response):
         "content_lake_size_mb": _LAKE_CACHE["size_mb"],
         "ffmpeg_available": has_ffmpeg,
         "active_jobs": len([j for j in job_manager.jobs.values() if j.status in ("queued", "running")]),
+        "retention": retention_worker.status(),
     }
 
 
@@ -1820,8 +1823,15 @@ if frontend_dist.exists() and frontend_dist.is_dir():
     app.mount("/", StaticFiles(directory=str(frontend_dist), html=True), name="frontend")
 
 
+@app.on_event("startup")
+def on_startup():
+    """Starts the scheduled content-lake retention sweep (roadmap Phase 4)."""
+    retention_worker.start()
+
+
 @app.on_event("shutdown")
 def on_shutdown():
     """Ensures background threadpools and active tasks terminate cleanly."""
     logger.info("Credo backend shutting down. Terminating worker pools...")
+    retention_worker.stop()
     job_manager.shutdown()

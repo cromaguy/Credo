@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     content_lake_dir: str = "./data/content_lake"
     weights_dir: str = "./configs/weights"
     reports_dir: str = "./reports"
+    # Roadmap Phase 4 storage governance: lake media older than this is pruned by a
+    # background sweep. metadata.json and reports/ are kept, so audits stay readable.
+    # 0 disables pruning.
+    data_retention_hours: float = 72.0
 
     asr_enabled: bool = True
     asr_provider: str = "faster-whisper"

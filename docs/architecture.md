@@ -489,8 +489,13 @@ the replacement behaviour.
   user.
 - Uploads are stored under `content_lake/uploads` with a UUID prefix; the original
   filename is preserved inside that name.
-- There is no data-retention scheduler. Cleanup happens only through the delete
-  endpoints.
+- Data retention is enforced by `credo/utils/retention.py`. A daemon thread sweeps
+  every hour and deletes raw media, frames, audio and spectrograms from `vid_*`
+  folders older than `DATA_RETENTION_HOURS` (default 72), while `metadata.json`,
+  `transcript.json` and `reports/` are kept so a stored audit stays readable.
+  A folder's age is its newest media file, so a scan that is writing frames is
+  never pruned mid-run. `0` disables the sweep, and `uploads/` is never swept.
+  The last sweep is reported under `retention` in `/api/v1/system/status`.
 
 ---
 
@@ -509,6 +514,6 @@ the replacement behaviour.
 | Workers | Celery + Redis | In-process thread pool; Redis provisioned but unused |
 | Config files | `configs/*.yaml` drive behaviour | Reference only; settings come from env + JSON files |
 | Detector training | Per-detector training loops | Only `scripts/train_meta_learner.py` exists |
-| Auth / retention | Nginx ingress, TLS, retention window | Neither implemented |
+| Auth / retention | Nginx ingress, TLS, retention window | No auth; scheduled in-process retention sweep |
 
 Treat the left column as a roadmap, not a description of runtime behaviour.
