@@ -36,6 +36,13 @@ class Settings(BaseSettings):
     # 0 disables pruning.
     data_retention_hours: float = 72.0
 
+    # Browser origins allowed to call the API. The Vite dev server is the only
+    # cross-origin caller in normal use; "*" restores the old wide-open behaviour.
+    cors_allow_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    # Requests allowed per client IP per window on /api/v1/*; 0 disables the limit.
+    rate_limit_requests: int = 240
+    rate_limit_window_seconds: int = 60
+
     asr_enabled: bool = True
     asr_provider: str = "faster-whisper"
     asr_model: str = "turbo"

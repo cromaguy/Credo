@@ -93,7 +93,7 @@ served by the backend, which cannot restart itself.
 ## 3. Day-one verification
 
 ```bash
-# 1. Unit/integration tests (85 tests)
+# 1. Unit/integration tests (92 tests)
 pytest tests/ -v
 
 # 2. End-to-end scan with console output

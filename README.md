@@ -33,6 +33,7 @@ heuristic and which are model-backed.
 | Reports | Implemented | JSON + Markdown scorecards in `reports/`, per-frame and audio detail sections |
 | Data retention | Implemented | An hourly daemon sweep prunes lake media older than `DATA_RETENTION_HOURS` (72 h) and keeps `metadata.json`, `transcript.json` and reports |
 | REST API + SSE jobs | Implemented | FastAPI with in-process job threads and event streaming |
+| API protections | Implemented (no auth) | CORS restricted to `CORS_ALLOW_ORIGINS` and a per-client rate limit on `/api/v1/*`; authentication is not implemented |
 | Web UI | Implemented | React 19 + TypeScript + Vite + Tailwind 4 dashboard |
 | Meta-learner training | Implemented | `scripts/train_meta_learner.py` (XGBoost, Random Forest fallback) |
 | Dataset generation | Implemented | `scripts/generate_dataset_from_links.py` and `scripts/generate_splice_dataset.py` |
@@ -100,7 +101,8 @@ Credo/
 │   ├── errors.py              # PipelineToolError
 │   ├── api/
 │   │   ├── app.py             # FastAPI routes, telemetry, settings, Ollama control
-│   │   └── jobs.py            # In-memory JobManager + SSE streaming
+│   │   ├── jobs.py            # In-memory JobManager + SSE streaming
+│   │   └── middleware.py      # CORS allowlist + per-client rate limit
 │   ├── ingestion/
 │   │   ├── broker.py          # yt-dlp / local-file ingestion
 │   │   └── content_lake.py    # Per-video artifact folders
@@ -288,6 +290,9 @@ The settings that change pipeline behaviour most often:
 | `CONTENT_LAKE_DIR` | `./data/content_lake` | Cached media and derived artifacts |
 | `REPORTS_DIR` | `./reports` | JSON/Markdown report output |
 | `DATA_RETENTION_HOURS` | `72` | Lake media older than this is pruned hourly; audit JSON and `reports/` are kept. `0` disables pruning |
+| `CORS_ALLOW_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Browser origins allowed to call the API; `*` reopens the old behaviour |
+| `RATE_LIMIT_REQUESTS` | `240` | Requests per client IP per window on `/api/v1/*`; `0` disables the limit |
+| `RATE_LIMIT_WINDOW_SECONDS` | `60` | Window used by the rate limiter |
 
 `YOUTUBE_API_KEY`, `FACT_CHECK_API_KEY`, and `NUM_WORKERS` are currently only
 surfaced in telemetry (or unused). `MAX_VIDEO_DURATION_SECONDS` (default 300) and
@@ -305,10 +310,10 @@ pip install -r requirements-dev.txt
 pytest tests/ -v
 ```
 
-85 tests cover schemas, detector math (FFT/ELA/STFT/SSIM), the LLM clients,
-fusion/rule combiner, ingestion limits, retention pruning, the API, dataset
-generation, accuracy evaluation, and an end-to-end pipeline run on generated local
-media. Some tests
+92 tests cover schemas, detector math (FFT/ELA/STFT/SSIM), the LLM clients,
+fusion/rule combiner, ingestion limits, retention pruning, CORS/rate-limit
+protections, the API, dataset generation, accuracy evaluation, and an end-to-end
+pipeline run on generated local media. Some tests
 require FFmpeg; the network-dependent CLI step in CI (`credo analyze` against a
 YouTube URL) will fail offline.
 

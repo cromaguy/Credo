@@ -126,6 +126,7 @@ In the current release, Credo successfully implements a fully functioning, expla
   - Dynamic settings management with atomic JSON file persistence (`data/settings/*.json`).
   - In-memory 2000-record log ring buffer (`/api/v1/system/logs`) and tool telemetry (`/api/v1/system/tools`).
   - React 19 + TypeScript + Vite + Tailwind CSS v4 interactive dashboard.
+  - Configurable CORS allowlist (`CORS_ALLOW_ORIGINS`) and an in-process per-client rate limiter on `/api/v1/*` (`credo/api/middleware.py`).
   - **Data Retention Sweep**: `credo/utils/retention.py` runs an hourly daemon sweep that prunes raw media, frames, audio and spectrograms from `vid_*` folders older than `DATA_RETENTION_HOURS` (default 72), keeping `metadata.json`, `transcript.json` and every report. Age is the newest media file, so an in-flight scan is never pruned, `uploads/` is untouched, and the last sweep is reported under `retention` in `/api/v1/system/status`.
 - [ ] **Remaining from Original Vision**:
   - **Distributed Celery + Redis Task Architecture**:
@@ -136,7 +137,6 @@ In the current release, Credo successfully implements a fully functioning, expla
   - **Security, Auth & Multi-Tenancy**:
     - API key authentication, JWT bearer tokens, and role-based access control (RBAC).
     - Sandboxed execution for `ffmpeg` and `yt-dlp` subprocesses.
-    - CORS origin restriction and rate limiting.
 
 ---
 
@@ -225,9 +225,9 @@ gantt
    - Implement SQLAlchemy / SQLModel models with PostgreSQL backend.
    - Persist job statuses, raw telemetry, user accounts, and scorecards.
 3. **Security & Sandboxing**:
+   - **CORS and rate limiting (implemented)**: `CORS_ALLOW_ORIGINS` (default: the Vite dev server) replaces the wildcard, and `/api/v1/*` is limited per client IP by `RATE_LIMIT_REQUESTS`/`RATE_LIMIT_WINDOW_SECONDS`, answering `429` with `Retry-After`. The limiter is in-process and dependency-free, so `slowapi` was not needed.
    - Implement API key authentication and JWT user auth (`/api/v1/auth`).
    - Run `ffmpeg` and `yt-dlp` subprocesses under isolated unprivileged Linux user accounts or gVisor sandbox.
-   - Restrict CORS and add rate-limiting middleware (`slowapi`).
 4. **Data Lifecycle & Storage Governance**:
    - **Retention sweep (implemented)**: hourly daemon enforcing `DATA_RETENTION_HOURS=72`, pruning heavy video caches while preserving `metadata.json`, `transcript.json` and JSON scorecards.
    - S3 / MinIO object storage adapter for distributed content lake deployments.

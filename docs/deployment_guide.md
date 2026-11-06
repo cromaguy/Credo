@@ -106,6 +106,9 @@ list.
 | `CONTENT_LAKE_DIR` | `./data/content_lake` | Media is also mounted read-only at `/lake` |
 | `REPORTS_DIR` | `./reports` | Must be writable |
 | `DATA_RETENTION_HOURS` | `72` | Lake media older than this is pruned hourly; `metadata.json`, `transcript.json` and reports are kept. `0` disables pruning |
+| `CORS_ALLOW_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated browser origins; `*` reopens the API to any origin |
+| `RATE_LIMIT_REQUESTS` | `240` | Requests per client IP per window on `/api/v1/*`; `0` disables |
+| `RATE_LIMIT_WINDOW_SECONDS` | `60` | Rate-limit window length |
 | `WEIGHTS_DIR` | `./configs/weights` | Meta-learner is looked up at `fusion/meta_learner.json` |
 | `FFMPEG_PATH` | auto | File or directory; also settable from the UI |
 | `LLM_PROVIDER` | `ollama` | `ollama`, `offline`, `openai`, `anthropic` |
@@ -316,25 +319,33 @@ Current state, stated plainly:
 
 1. **No authentication.** Every endpoint, including settings mutation, report
    deletion, and FFmpeg installation, is open.
-2. **CORS allows any origin** with credentials enabled.
-3. **Media is publicly served** under `/lake`.
-4. **Subprocesses are not sandboxed.** `yt-dlp`, `ffmpeg`, and the FFmpeg installer
+2. **CORS is restricted to `CORS_ALLOW_ORIGINS`** (default: the Vite dev server on
+   `localhost:5173`/`127.0.0.1:5173`). Set `*` only for trusted local development;
+   a browser origin outside the list cannot read responses.
+3. **Requests are rate limited in-process.** `/api/v1/*` allows
+   `RATE_LIMIT_REQUESTS` (240) per client IP per `RATE_LIMIT_WINDOW_SECONDS` (60),
+   returning `429` with `Retry-After`. The bucket is keyed on the socket peer, so
+   behind a reverse proxy every client shares one bucket; an open job stream counts
+   as one request, and `0` disables the limit.
+4. **Media is publicly served** under `/lake`.
+5. **Subprocesses are not sandboxed.** `yt-dlp`, `ffmpeg`, and the FFmpeg installer
    run as the API user with timeouts but no privilege separation.
-5. **Retention is in-process and best-effort.** A daemon thread prunes lake media
+6. **Retention is in-process and best-effort.** A daemon thread prunes lake media
    older than `DATA_RETENTION_HOURS` (72) once an hour, keeping `metadata.json`,
    `transcript.json` and `reports/`. A folder's newest media file decides its age,
    so running scans are safe. Because the sweep lives in the API process, a crashed
    or stopped API prunes nothing; `0` disables it, and `uploads/` is never swept.
-6. **Download caps apply only to URL ingestion.** `MAX_VIDEO_DURATION_SECONDS`
+7. **Download caps apply only to URL ingestion.** `MAX_VIDEO_DURATION_SECONDS`
    (300) and `MAX_DOWNLOAD_SIZE_MB` (250) are enforced by `IngestionBroker`
    before and after each `yt-dlp` download; `0` disables either. Local files and
    `/api/v1/upload` are not limited. Processing caps are separate: audio
    extraction ends at 180 s, ASR at 120 s, frames are clamped to 6–120, and
    remote video is downloaded at most at 480p.
-7. **LLM prompts send media context off-box** when a cloud provider is selected.
+8. **LLM prompts send media context off-box** when a cloud provider is selected.
 
 Recommended before exposure: put the service behind an authenticating reverse
-proxy, restrict `/lake` and `/api/v1/system/*`, pin `allow_origins`, and run the
+proxy, restrict `/lake` and `/api/v1/system/*`, pin `CORS_ALLOW_ORIGINS` to your
+UI origin, and run the
 container as a non-root user with a read-only root filesystem plus writable
 `/data` and `/app/reports`.
 

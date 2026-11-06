@@ -482,8 +482,13 @@ the replacement behaviour.
 
 ## 11. Security and operational state
 
-- No authentication or authorization on any endpoint; CORS is `allow_origins=["*"]`.
-  Do not expose the API to the public internet as-is.
+- No authentication or authorization on any endpoint. CORS is restricted to
+  `CORS_ALLOW_ORIGINS` (default: the Vite dev server on port 5173), and `/api/v1/*`
+  is rate limited per client IP by `RATE_LIMIT_REQUESTS` /
+  `RATE_LIMIT_WINDOW_SECONDS` (default 240 per 60 s; `0` disables). The limiter is
+  in-process and keyed on the socket peer, so behind a proxy every client shares one
+  bucket, and an open event stream counts as one request. A rejected request gets
+  `429` with `Retry-After`. Do not expose the API to the public internet as-is.
 - `yt-dlp` and `ffmpeg` run as subprocesses with timeouts (yt-dlp via its own
   settings, FFmpeg 20–60 s per operation) but not in a sandbox or as a separate
   user.
@@ -514,6 +519,6 @@ the replacement behaviour.
 | Workers | Celery + Redis | In-process thread pool; Redis provisioned but unused |
 | Config files | `configs/*.yaml` drive behaviour | Reference only; settings come from env + JSON files |
 | Detector training | Per-detector training loops | Only `scripts/train_meta_learner.py` exists |
-| Auth / retention | Nginx ingress, TLS, retention window | No auth; scheduled in-process retention sweep |
+| Auth / retention | Nginx ingress, TLS, retention window | No auth; CORS allowlist, per-client rate limit, scheduled retention sweep |
 
 Treat the left column as a roadmap, not a description of runtime behaviour.

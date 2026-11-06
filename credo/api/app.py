@@ -36,6 +36,7 @@ from pydantic import BaseModel, HttpUrl
 
 from credo import __version__
 from credo.api.jobs import JobManager
+from credo.api.middleware import RateLimiter, RateLimitMiddleware, parse_allowed_origins
 from credo.config import (
     ASR_FALLBACK_PROVIDERS,
     ASR_MODELS,
@@ -78,9 +79,15 @@ app = FastAPI(
     version=__version__,
 )
 
+# Middleware is applied inside-out: CORS is added last so it also decorates the
+# 429 responses produced by the limiter, letting a browser read the error body.
+app.add_middleware(
+    RateLimitMiddleware,
+    limiter=RateLimiter(settings.rate_limit_requests, settings.rate_limit_window_seconds),
+)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=parse_allowed_origins(settings.cors_allow_origins),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
