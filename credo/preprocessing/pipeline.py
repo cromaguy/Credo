@@ -72,6 +72,18 @@ class PreprocessingPipeline:
         if is_cancelled and is_cancelled():
             raise ScanCancelledException("Verification job cancelled during frame extraction.")
 
+        asr_cfg = asr_config
+        if asr_cfg is None:
+            from credo.config import snapshot_transcription_config
+            asr_cfg = snapshot_transcription_config()
+
+        duration_mode = getattr(asr_cfg, "duration_mode", "capped")
+        if duration_mode in ("full", "smart_sample"):
+            audio_max_duration_s = None
+        else:
+            cap_limit = getattr(asr_cfg, "max_duration_seconds", 120) or 120
+            audio_max_duration_s = float(max(60, cap_limit))
+
         if notify_fn:
             notify_fn(1, "preprocessing", "Conditioning and isolating 16kHz speech audio...", 25)
 
@@ -79,7 +91,7 @@ class PreprocessingPipeline:
             video_path=ingestion.local_video_path,
             output_wav_path=audio_wav_path,
             sample_rate=16000,
-            max_duration_s=180.0,
+            max_duration_s=audio_max_duration_s,
         )
 
         if is_cancelled and is_cancelled():
@@ -90,7 +102,7 @@ class PreprocessingPipeline:
         extract_native_audio(
             video_path=ingestion.local_video_path,
             output_wav_path=native_wav_path,
-            max_duration_s=180.0,
+            max_duration_s=audio_max_duration_s if audio_max_duration_s else 300.0,
         )
 
         if notify_fn:
@@ -126,7 +138,7 @@ class PreprocessingPipeline:
             title=ingestion.title or "",
             description=ingestion.description or "",
             duration_s=ingestion.duration_seconds or 30.0,
-            config=asr_config,
+            config=asr_cfg,
         )
 
         if is_cancelled and is_cancelled():

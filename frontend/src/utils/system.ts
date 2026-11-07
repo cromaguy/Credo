@@ -283,3 +283,30 @@ export const saveTranscriptionSettings = async (
   }
   return await resp.json();
 };
+
+
+export interface IngestionSettings {
+  max_video_duration_seconds: number;
+  max_download_size_mb: number;
+}
+
+export const fetchIngestionSettings = async (): Promise<IngestionSettings> => {
+  const resp = await fetch('/api/v1/settings/ingestion');
+  if (!resp.ok) throw new Error(`Failed to load ingestion settings (${resp.status})`);
+  return await resp.json();
+};
+
+export const saveIngestionSettings = async (
+  config: IngestionSettings
+): Promise<IngestionSettings> => {
+  const resp = await fetch('/api/v1/settings/ingestion', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(config),
+  });
+  if (!resp.ok) {
+    const data = await resp.json().catch(() => ({}));
+    throw new Error(data.detail || `Failed to save ingestion settings (${resp.status})`);
+  }
+  return await resp.json();
+};

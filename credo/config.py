@@ -16,6 +16,7 @@ ASR_MODELS = ["tiny", "base", "small", "medium", "turbo", "large-v3-turbo"]
 ASR_PROVIDERS = ["faster-whisper", "openai", "subtitles"]
 ASR_TASKS = ["transcribe", "translate"]
 ASR_FALLBACK_PROVIDERS = ["subtitles", "openai", "metadata", "none"]
+ASR_DURATION_MODES = ["capped", "smart_sample", "full"]
 FRAME_SAMPLE_MIN = 6
 FRAME_SAMPLE_MAX = 120
 LLM_PROVIDERS = ["ollama", "offline", "openai", "anthropic", "custom_openai"]
@@ -55,6 +56,8 @@ class Settings(BaseSettings):
     # CPU transcription of the capped audio can take minutes (turbo int8 runs at
     # roughly 2x realtime), so the ASR budget must not be a short HTTP-style value.
     asr_timeout_seconds: int = 600
+    asr_duration_mode: str = "capped"
+    asr_max_duration_seconds: int = 120
     frame_sample_count: int = 30
 
     llm_provider: str = "ollama"
@@ -76,8 +79,8 @@ class Settings(BaseSettings):
 
     device: str = "cpu"
     num_workers: int = 4
-    max_video_duration_seconds: int = 300
-    max_download_size_mb: int = 250
+    max_video_duration_seconds: int = 2400
+    max_download_size_mb: int = 1000
     ffmpeg_path: str | None = None
 
 
@@ -150,6 +153,57 @@ def save_media_settings(frame_sample_count: int) -> Path:
     os.replace(tmp_path, path)
 
     settings.frame_sample_count = payload["frame_sample_count"]
+    return path
+
+
+def ingestion_settings_path() -> Path:
+    """Location of the stream ingestion limits written by the UI."""
+    return Path(settings.credo_data_dir) / "settings" / "ingestion.json"
+
+
+def load_persisted_ingestion_settings() -> dict[str, Any]:
+    """Reads persisted ingestion limits, ignoring a missing or corrupt file."""
+    path = ingestion_settings_path()
+    if not path.exists():
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError) as e:
+        logger.warning(f"Ignoring unreadable ingestion settings at {path}: {e}")
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def apply_persisted_ingestion_settings() -> dict[str, Any]:
+    """Overrides ingestion limits with values saved from the UI."""
+    data = load_persisted_ingestion_settings()
+    max_dur = data.get("max_video_duration_seconds")
+    if isinstance(max_dur, (int, float)) and max_dur >= 0:
+        settings.max_video_duration_seconds = int(max_dur)
+
+    max_size = data.get("max_download_size_mb")
+    if isinstance(max_size, (int, float)) and max_size >= 0:
+        settings.max_download_size_mb = int(max_size)
+
+    return data
+
+
+def save_ingestion_settings(max_video_duration_seconds: int, max_download_size_mb: int) -> Path:
+    """Persists ingestion duration and download size limits."""
+    payload = {
+        "max_video_duration_seconds": max(0, int(max_video_duration_seconds)),
+        "max_download_size_mb": max(0, int(max_download_size_mb)),
+    }
+    path = ingestion_settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_suffix(".json.tmp")
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2)
+    os.replace(tmp_path, path)
+
+    settings.max_video_duration_seconds = payload["max_video_duration_seconds"]
+    settings.max_download_size_mb = payload["max_download_size_mb"]
     return path
 
 
@@ -344,6 +398,7 @@ apply_persisted_media_settings()
 apply_persisted_llm_settings()
 apply_persisted_tools_settings()
 apply_persisted_secrets()
+apply_persisted_ingestion_settings()
 
 
 @dataclass(frozen=True)
@@ -364,6 +419,8 @@ class TranscriptionRuntimeConfig:
     compute_type: str
     device: str
     timeout_seconds: float
+    duration_mode: str = "capped"
+    max_duration_seconds: int = 120
 
 
 def snapshot_transcription_config() -> TranscriptionRuntimeConfig:
@@ -379,6 +436,8 @@ def snapshot_transcription_config() -> TranscriptionRuntimeConfig:
         compute_type=settings.asr_compute_type,
         device=settings.device,
         timeout_seconds=float(settings.asr_timeout_seconds or 600),
+        duration_mode=getattr(settings, "asr_duration_mode", "capped"),
+        max_duration_seconds=int(getattr(settings, "asr_max_duration_seconds", 120) or 120),
     )
 
 
@@ -418,6 +477,10 @@ def apply_persisted_transcription_settings() -> dict[str, Any]:
         settings.asr_auto_fallback = data["auto_fallback"]
     if data.get("fallback_provider") in ASR_FALLBACK_PROVIDERS:
         settings.asr_fallback_provider = data["fallback_provider"]
+    if data.get("duration_mode") in ASR_DURATION_MODES:
+        settings.asr_duration_mode = data["duration_mode"]
+    if isinstance(data.get("max_duration_seconds"), (int, float)) and data["max_duration_seconds"] > 0:
+        settings.asr_max_duration_seconds = int(data["max_duration_seconds"])
     return data
 
 
@@ -429,6 +492,8 @@ def save_transcription_settings(
     task: str = "transcribe",
     auto_fallback: bool = True,
     fallback_provider: str = "subtitles",
+    duration_mode: str = "capped",
+    max_duration_seconds: int = 120,
 ) -> Path:
     """Persists transcription settings and updates in-memory configuration."""
     if model not in ASR_MODELS:
@@ -439,6 +504,8 @@ def save_transcription_settings(
         raise ValueError(f"Unsupported ASR task '{task}'.")
     if fallback_provider not in ASR_FALLBACK_PROVIDERS:
         raise ValueError(f"Unsupported ASR fallback provider '{fallback_provider}'.")
+    if duration_mode not in ASR_DURATION_MODES:
+        raise ValueError(f"Unsupported ASR duration mode '{duration_mode}'.")
 
     payload: dict[str, Any] = {
         "enabled": bool(enabled),
@@ -448,6 +515,8 @@ def save_transcription_settings(
         "task": task,
         "auto_fallback": bool(auto_fallback),
         "fallback_provider": fallback_provider,
+        "duration_mode": duration_mode,
+        "max_duration_seconds": int(max_duration_seconds),
     }
     path = transcription_settings_path()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -463,6 +532,8 @@ def save_transcription_settings(
     settings.asr_task = payload["task"]
     settings.asr_auto_fallback = payload["auto_fallback"]
     settings.asr_fallback_provider = payload["fallback_provider"]
+    settings.asr_duration_mode = payload["duration_mode"]
+    settings.asr_max_duration_seconds = payload["max_duration_seconds"]
     return path
 
 apply_persisted_transcription_settings()

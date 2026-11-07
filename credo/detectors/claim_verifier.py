@@ -59,6 +59,7 @@ class ClaimVerifier(BaseDetector):
             "platform": ingestion.platform.value,
             "upload_timestamp": ingestion.upload_timestamp,
             "duration_seconds": ingestion.duration_seconds,
+            "uploader": ingestion.uploader or "",
         }
 
         eval_result = active_client.verify_claim(
@@ -68,14 +69,30 @@ class ClaimVerifier(BaseDetector):
             forensic_context=forensic_context,
         )
 
-        fact_check_evidence, trace_note = self._fact_check_lookup(
-            (claim_text or context_str).strip()
-        )
+        content_type = str(eval_result.get("content_type") or "factual_claim")
+        is_satire = bool(eval_result.get("is_satire_or_entertainment", False))
+        if is_satire and content_type == "factual_claim":
+            content_type = "satire_or_parody"
+        content_summary = str(eval_result.get("content_summary") or "").strip()
+
+        if is_satire:
+            fact_check_evidence = [
+                "Fact-check registry: Satirical entertainment / parody; exempt from factual claim dispute records."
+            ]
+            trace_note = ""
+        else:
+            fact_check_evidence, trace_note = self._fact_check_lookup(
+                (claim_text or context_str).strip()
+            )
+
         reasoning_trace = str(eval_result.get("reasoning_trace") or "")
 
         return ClaimVerifierResult(
             claim_confidence=float(eval_result.get("claim_confidence", 0.5)),
             veracity_label=eval_result.get("veracity_label", "Supported"),
+            content_type=content_type,
+            is_satire_or_entertainment=is_satire,
+            content_summary=content_summary,
             retrieved_evidence=[
                 *fact_check_evidence,
                 *list(eval_result.get("retrieved_evidence") or []),

@@ -13,6 +13,9 @@ export interface EvidenceItem {
 export interface ClaimVerifierResult {
   claim_confidence: number;
   veracity_label: 'Supported' | 'Refuted' | 'Unrelated' | string;
+  content_type?: string;
+  is_satire_or_entertainment?: boolean;
+  content_summary?: string;
   retrieved_evidence: string[];
   reasoning_trace: string;
   matched_historical_events: string[];
@@ -263,6 +266,9 @@ export interface TranscriptionConfig {
   task: 'transcribe' | 'translate';
   auto_fallback: boolean;
   fallback_provider: 'openai' | 'subtitles' | 'metadata' | 'none';
+  duration_mode?: 'capped' | 'smart_sample' | 'full';
+  max_duration_seconds?: number;
+  available_duration_modes?: string[];
   available_models?: string[];
   available_providers?: string[];
   available_tasks?: string[];

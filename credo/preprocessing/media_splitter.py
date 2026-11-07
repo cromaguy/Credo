@@ -171,7 +171,7 @@ def _extract_wav(
     video_path: str,
     output_wav_path: Path,
     sample_rate: int | None,
-    max_duration_s: float,
+    max_duration_s: float | None,
     success_message: str,
 ) -> str:
     """Decodes mono ``pcm_s16le`` audio; ``sample_rate=None`` keeps the source rate."""
@@ -184,25 +184,28 @@ def _extract_wav(
         "-y",
         "-i",
         str(video_file),
-        "-t",
-        str(max_duration_s),
+    ]
+    if max_duration_s is not None and max_duration_s > 0:
+        cmd.extend(["-t", str(max_duration_s)])
+    cmd.extend([
         "-vn",
         "-acodec",
         "pcm_s16le",
         "-ac",
         "1",
-    ]
+    ])
     if sample_rate is not None:
         cmd += ["-ar", str(sample_rate)]
     cmd.append(str(output_wav_path))
 
+    timeout_s = max(60, int((max_duration_s or 600) / 2)) if max_duration_s else 300
     try:
         proc = subprocess.run(
             cmd,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             stdin=subprocess.DEVNULL,
-            timeout=60,
+            timeout=timeout_s,
         )
         if proc.returncode != 0:
             raise RuntimeError(_stderr_tail(proc) or "ffmpeg exited with a non-zero code")
@@ -231,7 +234,7 @@ def extract_conditioned_audio(
     video_path: str,
     output_wav_path: Path,
     sample_rate: int = 16000,
-    max_duration_s: float = 180.0,
+    max_duration_s: float | None = 180.0,
 ) -> str:
     """Extracts and conditions a 16kHz mono WAV audio file from a video file.
 
@@ -251,7 +254,7 @@ def extract_conditioned_audio(
 def extract_native_audio(
     video_path: str,
     output_wav_path: Path,
-    max_duration_s: float = 180.0,
+    max_duration_s: float | None = 180.0,
 ) -> str:
     """Extracts mono WAV at the source sample rate for spectral forensics.
 

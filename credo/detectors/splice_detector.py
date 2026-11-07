@@ -53,6 +53,9 @@ def detect_frame_cuts_and_ssim(
     if len(frame_paths) < 2:
         return False, [], 0.05
 
+    if fps < 0.5:
+        return False, [], 0.05
+
     cut_timestamps: List[float] = []
     prev_gray = None
 

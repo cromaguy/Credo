@@ -20,6 +20,42 @@ logger = logging.getLogger(__name__)
 DOWNLOAD_FORMAT = "bestvideo[height<=480]+bestaudio/best[height<=480]/best"
 
 
+def _get_base_ytdlp_opts(ffmpeg_bin: str | None = None) -> dict[str, Any]:
+    """Base options for yt-dlp to maximize extraction reliability across platforms.
+
+    Circumvents bot detection and 'This video is not available' errors (common on YouTube
+    Made-for-Kids, music, and age-gated videos) by configuring client rotation (android, ios, mweb, web),
+    realistic browser headers, and Node.js JavaScript runtime for challenge solving.
+    """
+    import shutil
+
+    opts: dict[str, Any] = {
+        "quiet": True,
+        "no_warnings": True,
+        "noplaylist": True,
+        "extractor_args": {
+            "youtube": {
+                "player_client": ["android", "ios", "mweb", "web"]
+            }
+        },
+        "http_headers": {
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+            ),
+            "Accept-Language": "en-US,en;q=0.9,hi;q=0.8",
+        },
+        "retries": 3,
+        "fragment_retries": 3,
+        "socket_timeout": 30,
+    }
+    if ffmpeg_bin:
+        opts["ffmpeg_location"] = ffmpeg_bin
+    if shutil.which("node"):
+        opts["js_runtimes"] = {"node": {}}
+    return opts
+
+
 def _estimated_download_bytes(info: dict[str, Any]) -> int:
     """Best-effort size of the streams yt-dlp selected, 0 when unknown.
 
@@ -212,6 +248,26 @@ class IngestionBroker:
             )
 
         if cached_media is not None:
+            if url_or_path.startswith("http") and not list(video_dir.glob("*.vtt")):
+                try:
+                    import yt_dlp
+                    ffmpeg_bin = find_ffmpeg()
+                    sub_opts = _get_base_ytdlp_opts(ffmpeg_bin)
+                    sub_opts.update(
+                        {
+                            "skip_download": True,
+                            "writesubtitles": True,
+                            "writeautomaticsub": True,
+                            "subtitlesformat": "vtt/best",
+                            "subtitleslangs": ["en", "hi", "all"],
+                            "outtmpl": str(video_dir / "raw_video.%(ext)s"),
+                        }
+                    )
+                    with yt_dlp.YoutubeDL(sub_opts) as ydl:
+                        ydl.download([url_or_path])
+                except Exception as e:
+                    logger.debug(f"Subtitle backfill failed for cached media {video_id}: {e}")
+
             meta = self.content_lake.load_metadata(video_id) or {}
             return IngestionResult(
                 video_id=video_id,
@@ -249,35 +305,37 @@ class IngestionBroker:
                 stage="level_0_ingestion",
             )
 
-        info_opts: dict[str, Any] = {
-            "quiet": True,
-            "no_warnings": True,
-            "noplaylist": True,
-            # Select the same format that will be downloaded so the size
-            # estimate checked below describes the actual download.
-            "format": DOWNLOAD_FORMAT,
-            "ffmpeg_location": ffmpeg_bin,
-        }
+        info_opts = _get_base_ytdlp_opts(ffmpeg_bin)
+        info_opts["format"] = DOWNLOAD_FORMAT
 
+        extracted = None
+        extract_error: Exception | None = None
         try:
             with yt_dlp.YoutubeDL(info_opts) as ydl:
                 extracted = ydl.extract_info(url_or_path, download=False)
         except Exception as e:
-            record_tool_run("ytdlp", False, f"Metadata extraction failed: {e}")
-            raise PipelineToolError(
-                "yt-dlp",
-                f"Could not read metadata for {url_or_path}: {e}",
-                stage="level_0_ingestion",
-            ) from e
-
-        if not isinstance(extracted, dict):
-            record_tool_run("ytdlp", False, "yt-dlp returned no media metadata")
-            raise PipelineToolError(
-                "yt-dlp",
-                f"yt-dlp returned no media metadata for {url_or_path}. The URL may be "
-                "unsupported, private or offline.",
-                stage="level_0_ingestion",
+            extract_error = e
+            logger.warning(
+                "Primary yt-dlp metadata extraction failed (%s). Retrying with android client...",
+                e,
             )
+            try:
+                fallback_opts = dict(info_opts)
+                fallback_opts["extractor_args"] = {"youtube": {"player_client": ["android"]}}
+                with yt_dlp.YoutubeDL(fallback_opts) as ydl:
+                    extracted = ydl.extract_info(url_or_path, download=False)
+                extract_error = None
+            except Exception as e2:
+                extract_error = e2
+
+        if extracted is None or not isinstance(extracted, dict):
+            err_msg = str(extract_error) if extract_error else "yt-dlp returned no media metadata"
+            record_tool_run("ytdlp", False, f"Metadata extraction failed: {err_msg}")
+            raise PipelineToolError(
+                "yt-dlp",
+                f"Could not read metadata for {url_or_path}: {err_msg}",
+                stage="level_0_ingestion",
+            ) from extract_error
         info = extracted
 
         title = info.get("title") or "Social Media Video"
@@ -309,36 +367,52 @@ class IngestionBroker:
 
         valid_exts = {".mp4", ".webm", ".mkv", ".mov", ".avi"}
         for stale in video_dir.glob("raw_video.*"):
-            if stale.stat().st_size == 0 or stale.suffix.lower() == ".part" or stale.suffix.lower() not in valid_exts:
+            if stale.stat().st_size == 0 or stale.suffix.lower() == ".part" or (stale.suffix.lower() not in valid_exts and not stale.name.endswith(".vtt")):
                 try:
                     stale.unlink()
                 except Exception:
                     pass
 
         outtmpl_pattern = str(video_dir / "raw_video.%(ext)s")
-        download_opts: dict[str, Any] = {
-            "outtmpl": outtmpl_pattern,
-            "format": DOWNLOAD_FORMAT,
-            "merge_output_format": "mp4",
-            "overwrites": True,
-            "quiet": True,
-            "no_warnings": True,
-            "noplaylist": True,
-            "writesubtitles": False,
-            "writeautomaticsub": False,
-            "ffmpeg_location": ffmpeg_bin,
-        }
+        download_opts = _get_base_ytdlp_opts(ffmpeg_bin)
+        download_opts.update(
+            {
+                "outtmpl": outtmpl_pattern,
+                "format": DOWNLOAD_FORMAT,
+                "merge_output_format": "mp4",
+                "overwrites": True,
+                "writesubtitles": True,
+                "writeautomaticsub": True,
+                "subtitlesformat": "vtt/best",
+                "subtitleslangs": ["en", "hi", "all"],
+            }
+        )
 
+        download_error: Exception | None = None
         try:
             with yt_dlp.YoutubeDL(download_opts) as ydl:
                 ydl.download([url_or_path])
         except Exception as e:
-            record_tool_run("ytdlp", False, f"Download failed: {e}")
+            download_error = e
+            logger.warning(
+                "Primary yt-dlp download failed (%s). Retrying with android client...", e
+            )
+            try:
+                fallback_opts = dict(download_opts)
+                fallback_opts["extractor_args"] = {"youtube": {"player_client": ["android"]}}
+                with yt_dlp.YoutubeDL(fallback_opts) as ydl:
+                    ydl.download([url_or_path])
+                download_error = None
+            except Exception as e2:
+                download_error = e2
+
+        if download_error is not None:
+            record_tool_run("ytdlp", False, f"Download failed: {download_error}")
             raise PipelineToolError(
                 "yt-dlp",
-                f"Download failed for {url_or_path}: {e}",
+                f"Download failed for {url_or_path}: {download_error}",
                 stage="level_0_ingestion",
-            ) from e
+            ) from download_error
 
         video_candidates = [
             f

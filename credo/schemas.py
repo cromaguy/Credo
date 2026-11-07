@@ -77,6 +77,18 @@ class ClaimVerifierResult(BaseModel):
         ..., ge=0.0, le=1.0, description="1.0 = verified credible, 0.0 = refuted"
     )
     veracity_label: str = Field(..., description="Supported, Refuted, or Unrelated")
+    content_type: str = Field(
+        default="factual_claim",
+        description="satire_or_parody, comedy_entertainment, sponsored_commercial, factual_news_or_claim, or malicious_deception",
+    )
+    is_satire_or_entertainment: bool = Field(
+        default=False,
+        description="True if content is comedic entertainment, parody, satire, or sketch comedy",
+    )
+    content_summary: str = Field(
+        default="",
+        description="Human-readable explanation of video content, creator intent, and narrative",
+    )
     retrieved_evidence: list[str] = Field(default_factory=list)
     reasoning_trace: str = ""
     matched_historical_events: list[str] = Field(default_factory=list)

@@ -38,6 +38,7 @@ from credo import __version__
 from credo.api.jobs import JobManager
 from credo.api.middleware import RateLimiter, RateLimitMiddleware, parse_allowed_origins
 from credo.config import (
+    ASR_DURATION_MODES,
     ASR_FALLBACK_PROVIDERS,
     ASR_MODELS,
     ASR_PROVIDERS,
@@ -48,6 +49,7 @@ from credo.config import (
     SECRET_KEY_NAMES,
     load_persisted_secrets,
     save_llm_settings,
+    save_ingestion_settings,
     save_media_settings,
     save_secret,
     save_tools_settings,
@@ -125,6 +127,11 @@ class MediaSettingsRequest(BaseModel):
     frame_sample_count: int = 30
 
 
+class IngestionSettingsRequest(BaseModel):
+    max_video_duration_seconds: int = 2400
+    max_download_size_mb: int = 1000
+
+
 class TranscriptionSettingsRequest(BaseModel):
     enabled: bool = True
     provider: str = "faster-whisper"
@@ -132,7 +139,9 @@ class TranscriptionSettingsRequest(BaseModel):
     language: str = "auto"
     task: str = "transcribe"
     auto_fallback: bool = True
-    fallback_provider: str = "subtitles" 
+    fallback_provider: str = "subtitles"
+    duration_mode: str = "capped"
+    max_duration_seconds: int = 120 
 
 
 class OllamaPullRequest(BaseModel):
@@ -654,6 +663,24 @@ def update_media_settings(req: MediaSettingsRequest):
     return get_media_settings()
 
 
+@app.get("/api/v1/settings/ingestion")
+def get_ingestion_settings():
+    return {
+        "max_video_duration_seconds": int(settings.max_video_duration_seconds),
+        "max_download_size_mb": int(settings.max_download_size_mb),
+    }
+
+
+@app.post("/api/v1/settings/ingestion")
+@app.put("/api/v1/settings/ingestion")
+def update_ingestion_settings(req: IngestionSettingsRequest):
+    save_ingestion_settings(
+        max_video_duration_seconds=req.max_video_duration_seconds,
+        max_download_size_mb=req.max_download_size_mb,
+    )
+    return get_ingestion_settings()
+
+
 @app.get("/api/v1/settings/transcription")
 def get_transcription_settings():
     return {
@@ -664,6 +691,9 @@ def get_transcription_settings():
         "task": getattr(settings, "asr_task", "transcribe"),
         "auto_fallback": bool(getattr(settings, "asr_auto_fallback", True)),
         "fallback_provider": getattr(settings, "asr_fallback_provider", "subtitles"),
+        "duration_mode": getattr(settings, "asr_duration_mode", "capped"),
+        "max_duration_seconds": getattr(settings, "asr_max_duration_seconds", 120),
+        "available_duration_modes": ASR_DURATION_MODES,
         "available_models": ASR_MODELS,
         "available_providers": ASR_PROVIDERS,
         "available_tasks": ASR_TASKS,
@@ -711,6 +741,11 @@ def update_transcription_settings(req: TranscriptionSettingsRequest):
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"Unsupported ASR fallback provider '{req.fallback_provider}'.",
         )
+    if req.duration_mode not in ASR_DURATION_MODES:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Unsupported ASR duration mode '{req.duration_mode}'.",
+        )
     save_transcription_settings(
         enabled=req.enabled,
         provider=req.provider,
@@ -719,6 +754,8 @@ def update_transcription_settings(req: TranscriptionSettingsRequest):
         task=req.task,
         auto_fallback=req.auto_fallback,
         fallback_provider=req.fallback_provider,
+        duration_mode=req.duration_mode,
+        max_duration_seconds=req.max_duration_seconds,
     )
     return get_transcription_settings()
 

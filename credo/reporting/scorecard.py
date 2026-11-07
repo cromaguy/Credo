@@ -28,12 +28,24 @@ class ReportGenerator:
         """Assembles itemized multimodal evidence trail."""
         evidence: list[EvidenceItem] = []
 
-        if results.claim.claim_confidence < 0.50:
+        is_satire = getattr(results.claim, "is_satire_or_entertainment", False) or getattr(
+            results.claim, "content_type", ""
+        ) in ("satire_or_parody", "comedy_entertainment")
+
+        if results.claim.claim_confidence < 0.50 and not is_satire:
             evidence.append(
                 EvidenceItem(
                     modality="text_claim",
                     confidence=round(1.0 - results.claim.claim_confidence, 2),
                     description=f"Claim Mismatch: {results.claim.reasoning_trace}",
+                )
+            )
+        elif is_satire:
+            evidence.append(
+                EvidenceItem(
+                    modality="text_claim",
+                    confidence=round(results.claim.claim_confidence, 2),
+                    description=f"Authentic Satire / Entertainment: {results.claim.reasoning_trace}",
                 )
             )
 
@@ -87,7 +99,7 @@ class ReportGenerator:
                 )
             )
 
-        if results.splice.ssim_drop_flag or results.splice.sync_error_rate > 0.40:
+        if (results.splice.ssim_drop_flag or results.splice.sync_error_rate > 0.40) and not is_satire:
             cut_str = ", ".join(f"{t:.1f}s" for t in results.splice.cut_timestamps_seconds)
             evidence.append(
                 EvidenceItem(
@@ -180,6 +192,26 @@ class ReportGenerator:
 
         shap_lines = "\n".join(f"| `{k}` | {v:+.4f} |" for k, v in card.shap_attributions.items())
 
+        claim_breakdown = card.detector_breakdown["claim_verifier"]
+        content_type_raw = str(claim_breakdown.get("content_type", "factual_claim"))
+        is_satire = bool(claim_breakdown.get("is_satire_or_entertainment", False))
+        genre_display = content_type_raw.replace("_", " ").title()
+        if is_satire and "satire" not in genre_display.lower() and "comedy" not in genre_display.lower():
+            genre_display += " (Satire / Entertainment)"
+
+        satire_notice = ""
+        if is_satire:
+            satire_notice = (
+                "\n> [!NOTE]\n"
+                "> **Authentic Creative Entertainment**: This content is classified as comedic satire / parody. "
+                "Fictional pitches, exaggerated statements, and comedic dramatizations are artistic performance elements, "
+                "not factual news claims or digital disinformation.\n"
+            )
+
+        summary_line = ""
+        if claim_breakdown.get("content_summary"):
+            summary_line = f"\n  - Editorial Summary: {claim_breakdown['content_summary']}"
+
         splice_breakdown = card.detector_breakdown["splice_detector"]
         sync_lag_line = (
             "not sampled (frames too sparse)"
@@ -204,7 +236,8 @@ class ReportGenerator:
 | **Final Credibility Score** | **{card.credibility_score:.3f}** / 1.000 |
 | **Integrity Verdict** | **{card.verdict.value}** |
 | **Analysis Confidence** | {card.confidence_level * 100:.1f}% |
-
+| **Content Genre** | **{genre_display}** |
+{satire_notice}
 ---
 
 ## 2. Multimodal Explainability (SHAP Feature Contributions)
@@ -226,8 +259,9 @@ Positive attributions push towards manipulated/fake; negative values corroborate
 ## 4. Forensic Detector Breakdown
 
 - **Claim & Intent Verifier**:
-  - Veracity: `{card.detector_breakdown["claim_verifier"]["veracity_label"]}` (Confidence: {card.detector_breakdown["claim_verifier"]["claim_confidence"]:.2f})
-  - Reasoning: {card.detector_breakdown["claim_verifier"]["reasoning_trace"]}
+  - Content Genre: `{genre_display}`{summary_line}
+  - Veracity: `{claim_breakdown["veracity_label"]}` (Confidence: {claim_breakdown["claim_confidence"]:.2f})
+  - Reasoning: {claim_breakdown["reasoning_trace"]}
 - **Visual Forgeries Detector**:
   - Forgery Classification: `{card.detector_breakdown["visual_detector"]["forgery_type"]}` (Score: {card.detector_breakdown["visual_detector"]["visual_fake_score"]:.2f})
 - **Audio Forgeries Detector**:

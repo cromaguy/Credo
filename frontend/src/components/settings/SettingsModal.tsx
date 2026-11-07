@@ -45,6 +45,7 @@ import {
   restartOllama,
   fetchTranscriptionSettings,
   saveTranscriptionSettings,
+  saveIngestionSettings,
 } from '../../utils/system';
 import { DropdownSelect } from '../common/DropdownSelect';
 import type { LLMConfig, OllamaStatus, VerificationJob, TranscriptionConfig } from '../../types/credo';
@@ -558,6 +559,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     task: 'transcribe',
     auto_fallback: true,
     fallback_provider: 'subtitles',
+    duration_mode: 'capped',
+    max_duration_seconds: 120,
     available_models: ['turbo', 'small', 'base', 'medium', 'tiny'],
     available_providers: ['faster-whisper', 'openai', 'subtitles'],
     available_tasks: ['transcribe', 'translate'],
@@ -857,6 +860,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       window.setTimeout(() => setMediaNotice(null), 2400);
     } catch {
       setMediaNotice('Backend offline — settings not saved.');
+    }
+  };
+
+  const handleSaveIngestion = async (maxDurationSeconds: number, maxDownloadSizeMb: number) => {
+    try {
+      await saveIngestionSettings({
+        max_video_duration_seconds: maxDurationSeconds,
+        max_download_size_mb: maxDownloadSizeMb,
+      });
+      if (toolsData?.ytdlp) {
+        setToolsData({
+          ...toolsData,
+          ytdlp: {
+            ...toolsData.ytdlp,
+            max_duration_seconds: maxDurationSeconds,
+            max_download_size_mb: maxDownloadSizeMb,
+          },
+        });
+      }
+    } catch (e) {
+      console.error('Failed to save ingestion settings', e);
     }
   };
 
@@ -2155,6 +2179,54 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               )}
 
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono mb-2">
+                  Coverage & Duration Mode
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <ChoiceCard
+                    icon={<Zap className="w-5 h-5 stroke-[2]" />}
+                    title="Fast (Capped)"
+                    status={`First ${transcription.max_duration_seconds ?? 120}s`}
+                    selected={(transcription.duration_mode ?? 'capped') === 'capped'}
+                    onClick={() => void saveTranscription({ ...transcription, duration_mode: 'capped' })}
+                  />
+                  <ChoiceCard
+                    icon={<Activity className="w-5 h-5 stroke-[2]" />}
+                    title="Smart Sample"
+                    status="Start, Mid & End Windows"
+                    selected={transcription.duration_mode === 'smart_sample'}
+                    onClick={() => void saveTranscription({ ...transcription, duration_mode: 'smart_sample' })}
+                  />
+                  <ChoiceCard
+                    icon={<Film className="w-5 h-5 stroke-[2]" />}
+                    title="Full Video (Unlimited)"
+                    status="Transcribe 100% of Audio"
+                    selected={transcription.duration_mode === 'full'}
+                    onClick={() => void saveTranscription({ ...transcription, duration_mode: 'full' })}
+                  />
+                </div>
+                {(transcription.duration_mode ?? 'capped') === 'capped' && (
+                  <div className="flex items-center gap-2 mt-2 px-1">
+                    <span className="text-[11px] font-mono text-[var(--text-muted)]">Capped limit:</span>
+                    {[60, 120, 180, 300].map((sec) => (
+                      <button
+                        key={sec}
+                        type="button"
+                        onClick={() => void saveTranscription({ ...transcription, max_duration_seconds: sec })}
+                        className={`px-2 py-0.5 rounded text-[11px] font-mono transition-all ${
+                          (transcription.max_duration_seconds ?? 120) === sec
+                            ? 'bg-[var(--accent-lime)] text-black font-bold shadow-sm'
+                            : 'bg-[var(--bg-app)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        {sec}s
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <DropdownSelect
                   label="Spoken Language"
@@ -2214,8 +2286,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
       case 'tools.ingestion': {
         const yt = toolsData?.ytdlp;
+        const currentDuration = yt?.max_duration_seconds ?? 2400;
+        const currentSize = yt?.max_download_size_mb ?? 1000;
+
+        const durationOptions = [
+          { label: '10 min', seconds: 600 },
+          { label: '20 min', seconds: 1200 },
+          { label: '40 min (Default)', seconds: 2400 },
+          { label: '60 min', seconds: 3600 },
+          { label: 'Unlimited', seconds: 0 },
+        ];
+
+        const sizeOptions = [
+          { label: '250 MB', mb: 250 },
+          { label: '500 MB', mb: 500 },
+          { label: '1 GB (Default)', mb: 1000 },
+          { label: '2 GB', mb: 2000 },
+          { label: 'Unlimited', mb: 0 },
+        ];
+
         return (
-          <div className="space-y-4">
+          <div className="space-y-5">
             <SettingCard
               icon={<Cloud className="w-4 h-4 text-[var(--accent-lime)] stroke-[2.2]" />}
               title="yt-dlp Stream Broker"
@@ -2233,18 +2324,64 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             </SettingCard>
 
-            <div>
-              <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono mb-2">
-                Ingestion Limits
-              </h4>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="p-3.5 rounded-2xl bg-[var(--bg-app)]">
-                  <span className="text-[10px] uppercase font-mono text-[var(--text-muted)] block">Max Download Size</span>
-                  <span className="text-sm font-bold text-[var(--text-primary)] block mt-1">{yt?.max_download_size_mb ?? 250} MB</span>
+            <div className="p-4 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-subtle)] space-y-4">
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
+                    Max Video Ingestion Duration
+                  </h4>
+                  <span className="text-xs font-mono font-bold text-[var(--accent-cyan)]">
+                    {currentDuration === 0 ? 'Unlimited (No limit)' : `${Math.round(currentDuration / 60)} min (${currentDuration}s)`}
+                  </span>
                 </div>
-                <div className="p-3.5 rounded-2xl bg-[var(--bg-app)]">
-                  <span className="text-[10px] uppercase font-mono text-[var(--text-muted)] block">Max Video Duration</span>
-                  <span className="text-sm font-bold text-[var(--text-primary)] block mt-1">{yt?.max_duration_seconds ?? 300} seconds</span>
+                <p className="text-xs text-[var(--text-secondary)] mb-3">
+                  Videos longer than this limit will be rejected at ingestion. Set higher for podcasts, TV shows, and long-form YouTube sketches.
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  {durationOptions.map((opt) => (
+                    <button
+                      key={opt.seconds}
+                      type="button"
+                      onClick={() => void handleSaveIngestion(opt.seconds, currentSize)}
+                      className={`px-3 py-2 rounded-xl text-xs font-mono font-semibold transition-all cursor-pointer border ${
+                        currentDuration === opt.seconds
+                          ? 'bg-[var(--accent-lime)] text-black border-[var(--accent-lime)] font-bold shadow-sm'
+                          : 'bg-[var(--bg-app)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="border-t border-[var(--border-subtle)] pt-4">
+                <div className="flex items-center justify-between mb-2">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
+                    Max Download Size Limit
+                  </h4>
+                  <span className="text-xs font-mono font-bold text-[var(--accent-cyan)]">
+                    {currentSize === 0 ? 'Unlimited (No limit)' : `${currentSize >= 1000 ? `${(currentSize / 1000).toFixed(1)} GB` : `${currentSize} MB`}`}
+                  </span>
+                </div>
+                <p className="text-xs text-[var(--text-secondary)] mb-3">
+                  Rejects file downloads that exceed estimated size to conserve local bandwidth and disk space.
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  {sizeOptions.map((opt) => (
+                    <button
+                      key={opt.mb}
+                      type="button"
+                      onClick={() => void handleSaveIngestion(currentDuration, opt.mb)}
+                      className={`px-3 py-2 rounded-xl text-xs font-mono font-semibold transition-all cursor-pointer border ${
+                        currentSize === opt.mb
+                          ? 'bg-[var(--accent-lime)] text-black border-[var(--accent-lime)] font-bold shadow-sm'
+                          : 'bg-[var(--bg-app)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
                 </div>
               </div>
             </div>

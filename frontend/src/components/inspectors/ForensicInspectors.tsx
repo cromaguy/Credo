@@ -114,8 +114,10 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
     {
       id: 'claim',
       label: 'Claim & Intent',
-      badge: claim_verifier.veracity_label,
-      isAlert: claim_verifier.veracity_label === 'Refuted',
+      badge: claim_verifier.is_satire_or_entertainment
+        ? 'Satire/Parody'
+        : claim_verifier.veracity_label,
+      isAlert: !claim_verifier.is_satire_or_entertainment && claim_verifier.veracity_label === 'Refuted',
       icon: MessageSquare,
     },
   ];
@@ -525,7 +527,19 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
 
         {activeTab === 'claim' && (
           <div className="space-y-6 animate-fade-in">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="p-4 rounded-xl bg-[var(--bg-pill)] border border-[var(--border-subtle)]">
+                <span className="text-[11px] text-[var(--text-muted)] uppercase tracking-wider font-semibold">
+                  Content Genre
+                </span>
+                <p className="text-lg font-bold mt-1 font-mono text-[var(--accent-cyan)] capitalize truncate">
+                  {claim_verifier.content_type?.replace(/_/g, ' ') || 'Factual Claim'}
+                </p>
+                <span className="text-xs text-[var(--text-muted)]">
+                  {claim_verifier.is_satire_or_entertainment ? 'Satire / Entertainment' : 'Factual claim'}
+                </span>
+              </div>
+
               <div className="p-4 rounded-xl bg-[var(--bg-pill)] border border-[var(--border-subtle)]">
                 <span className="text-[11px] text-[var(--text-muted)] uppercase tracking-wider font-semibold">
                   Claim Veracity Status
@@ -542,7 +556,7 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
                   {claim_verifier.veracity_label}
                 </p>
                 <span className="text-xs text-[var(--text-muted)]">
-                  Narrative + measured-signal correlation
+                  {claim_verifier.is_satire_or_entertainment ? 'Authentic performance' : 'Narrative correlation'}
                 </span>
               </div>
 
@@ -558,6 +572,18 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
                 </span>
               </div>
             </div>
+
+            {claim_verifier.content_summary && (
+              <div className="p-4 rounded-xl bg-[var(--bg-pill)] border border-[var(--border-subtle)] space-y-2">
+                <span className="text-xs font-semibold text-[var(--accent-cyan)] uppercase tracking-wider flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-[var(--accent-cyan)]" />
+                  Video Narrative & Content Overview
+                </span>
+                <p className="text-sm text-[var(--text-primary)] leading-relaxed font-sans">
+                  {claim_verifier.content_summary}
+                </p>
+              </div>
+            )}
 
             {claim_verifier.reasoning_trace && (
               <div className="p-4 rounded-xl bg-[var(--bg-pill)] border border-[var(--border-subtle)] space-y-2">

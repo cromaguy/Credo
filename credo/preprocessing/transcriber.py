@@ -150,8 +150,12 @@ def transcribe_with_faster_whisper(
     device: str = "cpu",
     language: str = "auto",
     task: str = "transcribe",
+    duration_mode: str = "capped",
+    max_duration_seconds: float = 120.0,
 ) -> List[TranscriptSegment]:
-    """Transcribes speech with local faster-whisper, supporting Hindi and 99+ languages."""
+    """Transcribes speech with local faster-whisper, supporting Hindi and 99+ languages.
+    Supports duration_mode: 'full' (unlimited), 'smart_sample' (multi-window), or 'capped'.
+    """
     import numpy as np
     import scipy.io.wavfile as wavfile
 
@@ -159,53 +163,84 @@ def transcribe_with_faster_whisper(
     if audio.ndim > 1:
         audio = audio.mean(axis=1)
 
-    max_samples = int(sample_rate * MAX_ASR_AUDIO_DURATION_S)
-    if len(audio) > max_samples:
-        audio = audio[:max_samples]
+    total_audio_s = len(audio) / float(sample_rate)
 
-    audio = audio.astype(np.float32) / 32768.0
+    audio_chunks: List[Tuple[int, np.ndarray]] = []
+
+    if duration_mode == "full":
+        audio_chunks.append((0, audio))
+    elif duration_mode == "smart_sample":
+        if total_audio_s <= 180.0:
+            audio_chunks.append((0, audio))
+        else:
+            win_len_s = 60.0
+            audio_chunks.append((0, audio[: int(win_len_s * sample_rate)]))
+
+            mid_s = total_audio_s / 2.0
+            mid_start_s = max(win_len_s, mid_s - win_len_s / 2.0)
+            mid_end_s = min(total_audio_s - win_len_s, mid_s + win_len_s / 2.0)
+            if mid_end_s > mid_start_s:
+                w2 = audio[int(mid_start_s * sample_rate) : int(mid_end_s * sample_rate)]
+                audio_chunks.append((int(mid_start_s * 1000), w2))
+
+            end_start_s = max(0.0, total_audio_s - win_len_s)
+            w3 = audio[int(end_start_s * sample_rate) :]
+            audio_chunks.append((int(end_start_s * 1000), w3))
+    else:  # "capped"
+        cap_s = max(10.0, float(max_duration_seconds or MAX_ASR_AUDIO_DURATION_S))
+        max_samples = int(sample_rate * cap_s)
+        audio_chunks.append((0, audio[:max_samples]))
 
     model = _load_faster_whisper(model_size, compute_type, device)
 
     lang_param = None if (not language or language.lower() in ("auto", "none")) else language.strip().lower()
     task_param = task if task in ("transcribe", "translate") else "transcribe"
 
-    segment_iter, info = model.transcribe(
-        audio,
-        beam_size=1,
-        vad_filter=True,
-        word_timestamps=True,
-        language=lang_param,
-        task=task_param,
-    )
-
-    detected_lang = getattr(info, "language", language)
-    logger.info(f"faster-whisper transcribed audio (language={detected_lang}, task={task_param})")
-
     segments: List[TranscriptSegment] = []
-    for segment in segment_iter:
-        text = segment.text.strip()
-        if not text:
+
+    for offset_ms, chunk in audio_chunks:
+        if len(chunk) == 0:
             continue
-        words = [
-            TranscriptWord(
-                word=word.word.strip(),
-                start_ms=int(word.start * 1000),
-                end_ms=int(word.end * 1000),
-                score=round(float(word.probability), 3),
-            )
-            for word in (segment.words or [])
-            if word.word.strip()
-        ]
-        segments.append(
-            TranscriptSegment(
-                text=text,
-                start_ms=int(segment.start * 1000),
-                end_ms=int(segment.end * 1000),
-                words=words,
-            )
+        chunk_f32 = chunk.astype(np.float32) / 32768.0
+
+        segment_iter, info = model.transcribe(
+            chunk_f32,
+            beam_size=1,
+            vad_filter=True,
+            word_timestamps=True,
+            language=lang_param,
+            task=task_param,
         )
 
+        detected_lang = getattr(info, "language", language)
+        logger.info(f"faster-whisper transcribed audio (offset={offset_ms}ms, language={detected_lang}, task={task_param})")
+
+        for segment in segment_iter:
+            text = segment.text.strip()
+            if not text:
+                continue
+            seg_start_ms = int(segment.start * 1000) + offset_ms
+            seg_end_ms = int(segment.end * 1000) + offset_ms
+            words = [
+                TranscriptWord(
+                    word=word.word.strip(),
+                    start_ms=int(word.start * 1000) + offset_ms,
+                    end_ms=int(word.end * 1000) + offset_ms,
+                    score=round(float(word.probability), 3),
+                )
+                for word in (segment.words or [])
+                if word.word.strip()
+            ]
+            segments.append(
+                TranscriptSegment(
+                    text=text,
+                    start_ms=seg_start_ms,
+                    end_ms=seg_end_ms,
+                    words=words,
+                )
+            )
+
+    segments.sort(key=lambda s: s.start_ms)
     return segments
 
 
@@ -295,10 +330,18 @@ def extract_transcript(
     # 1. Check for subtitles if available or preferred
     vtt_files = list(video_dir.glob("*.vtt"))
     if vtt_files:
-        segments: List[TranscriptSegment] = parse_vtt_subtitles(vtt_files[0])
+        chosen_vtt = vtt_files[0]
+        if config and config.language and config.language not in ("auto", "none"):
+            lang_match = [
+                f for f in vtt_files
+                if f".{config.language.lower()}." in f.name.lower() or f.name.lower().endswith(f".{config.language.lower()}.vtt")
+            ]
+            if lang_match:
+                chosen_vtt = lang_match[0]
+        segments: List[TranscriptSegment] = parse_vtt_subtitles(chosen_vtt)
         if segments:
             full_text = " ".join(s.text for s in segments)
-            record_tool_run("whisper", True, f"Parsed {len(segments)} segments from VTT subtitles")
+            record_tool_run("whisper", True, f"Parsed {len(segments)} segments from VTT subtitles ({chosen_vtt.name})")
             return segments, full_text, "vtt"
 
     if not config.enabled:
@@ -328,12 +371,18 @@ def extract_transcript(
             raise FileNotFoundError("No VTT subtitle files found for media.")
         else:
             # Default: faster-whisper
-            logger.info(f"Running local faster-whisper on {wav_path} (model={model_name}, lang={language}, task={task})...")
+            duration_mode = getattr(config, "duration_mode", "capped")
+            max_duration_seconds = getattr(config, "max_duration_seconds", 120) or 120
+            logger.info(
+                f"Running local faster-whisper on {wav_path} (model={model_name}, lang={language}, "
+                f"task={task}, mode={duration_mode}, cap={max_duration_seconds}s)..."
+            )
             asr_timeout_s = config.timeout_seconds
-            # A CPU turbo model transcribes roughly twice as slow as realtime, so
-            # the budget must cover the capped audio plus model load. The pool is
-            # shut down without waiting, otherwise a timed-out transcription keeps
-            # blocking the scan for its full runtime before the error surfaces.
+            if duration_mode == "full":
+                asr_timeout_s = max(config.timeout_seconds, max(600.0, float(duration_s) * 2.5))
+            elif duration_mode == "smart_sample":
+                asr_timeout_s = max(config.timeout_seconds, 600.0)
+
             pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
             try:
                 future = pool.submit(
@@ -344,6 +393,8 @@ def extract_transcript(
                     device=config.device,
                     language=language,
                     task=task,
+                    duration_mode=duration_mode,
+                    max_duration_seconds=max_duration_seconds,
                 )
                 try:
                     segments = future.result(timeout=asr_timeout_s)

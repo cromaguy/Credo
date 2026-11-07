@@ -21,21 +21,57 @@ class WeightedRuleCombiner:
 
     def combine(self, results: DetectorResults) -> tuple[float, CredibilityVerdict, float]:
         """Returns (credibility_score, verdict, confidence_level)."""
-        claim_term = results.claim.claim_confidence * self.weights["claim"]
-        visual_term = (1.0 - results.visual.visual_fake_score) * self.weights["visual"]
-        audio_term = (1.0 - results.audio.audio_fake_score) * self.weights["audio"]
-        splice_term = (1.0 - results.splice.sync_error_rate) * self.weights["splice"]
+        is_satire = getattr(results.claim, "is_satire_or_entertainment", False) or getattr(
+            results.claim, "content_type", ""
+        ) in ("satire_or_parody", "comedy_entertainment")
 
-        credibility_score = max(0.0, min(1.0, claim_term + visual_term + audio_term + splice_term))
+        if is_satire:
+            effective_splice_error = min(results.splice.sync_error_rate, 0.15)
+            effective_claim_confidence = max(results.claim.claim_confidence, 0.88)
 
-        strongest_anomaly = max(
-            results.visual.visual_fake_score,
-            results.audio.audio_fake_score,
-            results.splice.sync_error_rate,
-            1.0 - results.claim.claim_confidence,
-        )
-        if strongest_anomaly >= self.STRONG_SIGNAL_THRESHOLD:
-            credibility_score = min(credibility_score, self.STRONG_SIGNAL_CEILING)
+            claim_term = effective_claim_confidence * self.weights["claim"]
+            visual_term = (1.0 - results.visual.visual_fake_score) * self.weights["visual"]
+            audio_term = (1.0 - results.audio.audio_fake_score) * self.weights["audio"]
+            splice_term = (1.0 - effective_splice_error) * self.weights["splice"]
+
+            credibility_score = max(0.0, min(1.0, claim_term + visual_term + audio_term + splice_term))
+
+            deepfake_anomaly = max(
+                results.visual.visual_fake_score,
+                results.audio.audio_fake_score,
+            )
+            if deepfake_anomaly >= self.STRONG_SIGNAL_THRESHOLD:
+                credibility_score = min(credibility_score, self.STRONG_SIGNAL_CEILING)
+
+            signals = [
+                effective_claim_confidence,
+                1.0 - results.visual.visual_fake_score,
+                1.0 - results.audio.audio_fake_score,
+                1.0 - effective_splice_error,
+            ]
+        else:
+            claim_term = results.claim.claim_confidence * self.weights["claim"]
+            visual_term = (1.0 - results.visual.visual_fake_score) * self.weights["visual"]
+            audio_term = (1.0 - results.audio.audio_fake_score) * self.weights["audio"]
+            splice_term = (1.0 - results.splice.sync_error_rate) * self.weights["splice"]
+
+            credibility_score = max(0.0, min(1.0, claim_term + visual_term + audio_term + splice_term))
+
+            strongest_anomaly = max(
+                results.visual.visual_fake_score,
+                results.audio.audio_fake_score,
+                results.splice.sync_error_rate,
+                1.0 - results.claim.claim_confidence,
+            )
+            if strongest_anomaly >= self.STRONG_SIGNAL_THRESHOLD:
+                credibility_score = min(credibility_score, self.STRONG_SIGNAL_CEILING)
+
+            signals = [
+                results.claim.claim_confidence,
+                1.0 - results.visual.visual_fake_score,
+                1.0 - results.audio.audio_fake_score,
+                1.0 - results.splice.sync_error_rate,
+            ]
 
         if credibility_score < 0.40:
             verdict = CredibilityVerdict.HIGH_RISK_MANIPULATED
@@ -44,12 +80,6 @@ class WeightedRuleCombiner:
         else:
             verdict = CredibilityVerdict.CREDIBLE
 
-        signals = [
-            results.claim.claim_confidence,
-            1.0 - results.visual.visual_fake_score,
-            1.0 - results.audio.audio_fake_score,
-            1.0 - results.splice.sync_error_rate,
-        ]
         spread = pstdev(signals)
         confidence_level = max(0.55, min(0.95, 0.55 + 0.40 * (1.0 - min(1.0, spread / 0.35))))
 
