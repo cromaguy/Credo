@@ -156,3 +156,24 @@ def test_shap_explainer():
     attributions = explainer.explain(features)
     assert "visual_artifacts" in attributions
     assert attributions["visual_artifacts"] > 0
+
+
+def test_platform_aware_dynamic_calibration():
+    from credo.schemas import PlatformSource
+
+    combiner = WeightedRuleCombiner()
+
+    standard_ingest = create_ingestion()
+    w_standard = combiner._weights_for(None, ingestion=standard_ingest)
+    assert w_standard["visual"] == 0.30
+
+    tiktok_ingest = IngestionResult(
+        video_id="vid_tiktok_01",
+        source_url="https://tiktok.com/@user/video/123",
+        platform=PlatformSource.TIKTOK,
+        local_video_path="/tmp/tiktok.mp4",
+        bitrate=800_000,
+    )
+    w_tiktok = combiner._weights_for(None, ingestion=tiktok_ingest)
+    assert w_tiktok["visual"] < 0.30
+    assert w_tiktok["audio"] > 0.25

@@ -18,6 +18,27 @@ from credo.schemas import (
 )
 
 
+def derive_manipulation_class(
+    results: DetectorResults, credibility_score: float, is_satire: bool
+) -> str:
+    """Assigns fine-grained manipulation category based on multimodal detector cues."""
+    if is_satire or credibility_score >= 0.70:
+        return "Authentic"
+    if getattr(results.visual, "forgery_type", "") == "FaceSwap":
+        return "FaceSwap"
+    if results.audio.voice_clone_label == 1:
+        return "VoiceClone"
+    if results.visual.visual_fake_score >= 0.60 and results.audio.audio_fake_score >= 0.60:
+        return "FullSyntheticDiffusion"
+    if results.visual.visual_fake_score >= 0.60:
+        return "VisualDeepfake"
+    if results.claim.claim_confidence <= 0.35 and results.visual.visual_fake_score < 0.40:
+        return "ContextMisattribution"
+    if results.splice.ssim_drop_flag and results.splice.sync_error_rate >= 0.40:
+        return "CheapfakeSplice"
+    return "Manipulated_Unclassified"
+
+
 class ReportGenerator:
     """Compiles multimodal forensic signals into an interpretable Trust Score Card."""
 
@@ -31,13 +52,12 @@ class ReportGenerator:
         """Assembles itemized multimodal evidence trail."""
         evidence: list[EvidenceItem] = []
         profile = profile_for_ingestion(ingestion) if ingestion is not None else None
-        is_creative = bool(
-            profile and (profile.is_animated or profile.is_performance)
-        )
+        is_creative = bool(profile and (profile.is_animated or profile.is_performance))
 
-        is_satire = bool(getattr(results.claim, "is_satire_or_entertainment", False)) or getattr(
-            results.claim, "content_type", ""
-        ) in CREATIVE_CONTENT_TYPES
+        is_satire = (
+            bool(getattr(results.claim, "is_satire_or_entertainment", False))
+            or getattr(results.claim, "content_type", "") in CREATIVE_CONTENT_TYPES
+        )
 
         if results.claim.claim_confidence < 0.50 and not is_satire:
             evidence.append(
@@ -130,8 +150,10 @@ class ReportGenerator:
             )
 
         if (
-            results.splice.ssim_drop_flag or results.splice.sync_error_rate > 0.40
-        ) and not is_satire and not is_creative:
+            (results.splice.ssim_drop_flag or results.splice.sync_error_rate > 0.40)
+            and not is_satire
+            and not is_creative
+        ):
             cut_str = ", ".join(f"{t:.1f}s" for t in results.splice.cut_timestamps_seconds)
             evidence.append(
                 EvidenceItem(
@@ -158,6 +180,10 @@ class ReportGenerator:
     ) -> TrustScoreCard:
         """Assembles the TrustScoreCard data object."""
         evidence_trail = self.build_evidence_trail(results, ingestion)
+        is_satire = (
+            bool(getattr(results.claim, "is_satire_or_entertainment", False))
+            or getattr(results.claim, "content_type", "") in CREATIVE_CONTENT_TYPES
+        )
 
         segments = list(features.transcript_segments) if features else []
         full_text = (features.full_transcript_text if features else "") or ""
@@ -192,6 +218,7 @@ class ReportGenerator:
             },
             evidence_trail=evidence_trail,
             platform=ingestion.platform,
+            manipulation_class=derive_manipulation_class(results, credibility_score, is_satire),
             content=content,
             transcript=transcript,
             generated_at=datetime.now(timezone.utc).isoformat(),
@@ -290,10 +317,7 @@ class ReportGenerator:
                     "the format, not evidence of fabrication or disinformation.",
                 ),
             )
-            satire_notice = (
-                "\n> [!NOTE]\n"
-                f"> **Authentic {label}**: {detail}\n"
-            )
+            satire_notice = f"\n> [!NOTE]\n> **Authentic {label}**: {detail}\n"
 
         summary_line = ""
         if claim_breakdown.get("content_summary"):

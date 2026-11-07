@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 
 class ScanCancelledException(Exception):
     """Raised when an active verification scan has been cancelled by the user."""
+
     pass
 
 
@@ -75,6 +76,7 @@ class PreprocessingPipeline:
         asr_cfg = asr_config
         if asr_cfg is None:
             from credo.config import snapshot_transcription_config
+
             asr_cfg = snapshot_transcription_config()
 
         duration_mode = getattr(asr_cfg, "duration_mode", "capped")
@@ -106,7 +108,12 @@ class PreprocessingPipeline:
         )
 
         if notify_fn:
-            notify_fn(1, "preprocessing", "Computing STFT mel-spectrogram & frequency power spectrum...", 30)
+            notify_fn(
+                1,
+                "preprocessing",
+                "Computing STFT mel-spectrogram & frequency power spectrum...",
+                30,
+            )
 
         mel_img_path = audio_dir / "mel_spectrogram.png"
         compute_stft_spectrogram(
@@ -125,7 +132,9 @@ class PreprocessingPipeline:
         )
 
         if is_cancelled and is_cancelled():
-            raise ScanCancelledException("Verification job cancelled during spectrogram generation.")
+            raise ScanCancelledException(
+                "Verification job cancelled during spectrogram generation."
+            )
 
         if notify_fn:
             notify_fn(1, "preprocessing", "Running speech transcription & alignment...", 35)
@@ -159,6 +168,34 @@ class PreprocessingPipeline:
         except Exception as e:
             logger.warning(f"Could not persist transcript for {ingestion.video_id}: {e}")
 
+        vocals_path = None
+        bg_path = None
+        try:
+            from credo.preprocessing.media_splitter import separate_speech_sources
+
+            v_wav = audio_dir / "vocals.wav"
+            b_wav = audio_dir / "background.wav"
+            separate_speech_sources(str(audio_wav_path), v_wav, b_wav)
+            vocals_path = str(v_wav)
+            bg_path = str(b_wav)
+        except Exception as sep_err:
+            logger.debug("Source separation skipped: %s", sep_err)
+
+        emb_path = None
+        try:
+            from credo.detectors.rag.multimodal_embeddings import get_multimodal_embedder
+
+            embedder = get_multimodal_embedder()
+            saved_emb = embedder.save_embeddings(
+                output_dir=video_dir,
+                text=full_text or ingestion.title or "",
+                frame_paths=enhanced_frames,
+            )
+            if saved_emb:
+                emb_path = str(saved_emb)
+        except Exception as emb_err:
+            logger.debug("Embeddings save skipped: %s", emb_err)
+
         return PreprocessedFeatures(
             video_id=ingestion.video_id,
             enhanced_frame_paths=enhanced_frames,
@@ -169,6 +206,9 @@ class PreprocessingPipeline:
             transcript_segments=transcript_segments,
             full_transcript_text=full_text,
             transcript_source=transcript_source,
+            clip_embeddings_path=emb_path,
+            vocals_audio_path=vocals_path,
+            background_audio_path=bg_path,
             frame_count=len(enhanced_frames),
             fps=ingestion.fps,
             sampling_fps=round(sampling_fps, 6),

@@ -93,6 +93,27 @@ def compute_error_level_analysis(img: Image.Image, quality: int = 90) -> tuple[f
     return round(ela_score, 4), round(compression_rate, 4)
 
 
+def generate_manipulation_mask(img_path: str, output_path: Path) -> str | None:
+    """Generates high-contrast spatial ELA difference mask for artifact localization."""
+    try:
+        with Image.open(img_path) as img:
+            rgb_img = img.convert("RGB")
+            buffer = io.BytesIO()
+            rgb_img.save(buffer, format="JPEG", quality=90)
+            buffer.seek(0)
+            resaved_img = Image.open(buffer)
+            diff = ImageChops.difference(rgb_img, resaved_img)
+            diff_arr = np.array(diff, dtype=np.float32)
+            max_v = float(np.max(diff_arr)) + 1e-8
+            norm = np.clip((diff_arr / max_v) * 255.0 * 2.5, 0, 255).astype(np.uint8)
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            Image.fromarray(norm).save(output_path)
+            return str(output_path)
+    except Exception as e:
+        logger.debug("Failed to generate mask: %s", e)
+        return None
+
+
 def compute_laplacian_edge_variance(img: Image.Image) -> float:
     """Computes edge variance using Laplacian filtering to evaluate blur boundary seams."""
     gray = img.convert("L")
@@ -447,7 +468,9 @@ class VisualDetector(BaseDetector):
         for idx, (fp, metrics) in enumerate(zip(usable_paths, metrics_per_frame)):
             if not metrics:
                 continue
-            model_prob, model_label = (model_scores[idx] if idx < len(model_scores) else (None, None)) or (
+            model_prob, model_label = (
+                model_scores[idx] if idx < len(model_scores) else (None, None)
+            ) or (
                 None,
                 None,
             )
@@ -485,9 +508,7 @@ class VisualDetector(BaseDetector):
                     ela_score=round(float(metrics.get("ela_score", 0.0)), 4),
                     compression_rate=round(float(metrics.get("compression_rate", 0.0)), 4),
                     sharpness=round(float(metrics.get("sharpness", 0.0)), 4),
-                    high_frequency_ratio=round(
-                        float(metrics.get("high_frequency_ratio", 0.0)), 4
-                    ),
+                    high_frequency_ratio=round(float(metrics.get("high_frequency_ratio", 0.0)), 4),
                     chroma_smoothness=round(float(metrics.get("chroma_smoothness", 0.0)), 4),
                     noise_uniformity=round(float(metrics.get("noise_uniformity", 0.0)), 4),
                     blockiness=round(float(metrics.get("blockiness", 0.0)), 4),
@@ -508,9 +529,7 @@ class VisualDetector(BaseDetector):
         ordered = sorted(frame_scores, reverse=True)
         top_k = ordered[: min(5, len(ordered))]
         if model_used:
-            visual_fake_score = 0.55 * float(np.mean(frame_scores)) + 0.45 * float(
-                np.mean(top_k)
-            )
+            visual_fake_score = 0.55 * float(np.mean(frame_scores)) + 0.45 * float(np.mean(top_k))
         else:
             visual_fake_score = 0.60 * float(np.mean(frame_scores)) + 0.40 * float(
                 np.mean(top_k[:3])
@@ -531,7 +550,9 @@ class VisualDetector(BaseDetector):
                 "heuristic_score",
             )
         }
-        model_probs = [f.model_fake_probability for f in inspections if f.model_fake_probability is not None]
+        model_probs = [
+            f.model_fake_probability for f in inspections if f.model_fake_probability is not None
+        ]
         means["model_mean"] = round(float(np.mean(model_probs)), 4) if model_probs else 0.0
         means["model_max"] = round(float(np.max(model_probs)), 4) if model_probs else 0.0
         means["inspected_frames"] = float(len(inspections))
@@ -543,10 +564,38 @@ class VisualDetector(BaseDetector):
         means["flagged_frames"] = float(len(suspicious))
         means["animated_medium"] = 1.0 if profile.is_animated else 0.0
 
+        mask_paths: list[str] = []
+        target_indices = (
+            suspicious[:3] if suspicious else ([inspections[0].index] if inspections else [])
+        )
+        for idx in target_indices:
+            if idx < len(usable_paths):
+                frame_p = usable_paths[idx]
+                mask_file = Path(frame_p).parent / f"mask_{idx:03d}.png"
+                saved = generate_manipulation_mask(frame_p, mask_file)
+                if saved:
+                    mask_paths.append(saved)
+
+        from credo.detectors.face_extractor import get_face_extractor
+
+        extractor = get_face_extractor()
+        faces_dir = Path(usable_paths[0]).parent.parent / "faces" if usable_paths else None
+        for idx in range(min(4, len(usable_paths))):
+            crops = extractor.extract_faces_from_frame(
+                usable_paths[idx], frame_index=idx, output_dir=faces_dir
+            )
+            if (
+                crops
+                and any(c.boundary_inconsistency >= 0.50 for c in crops)
+                and forgery_type not in ("Animated_Medium",)
+            ):
+                forgery_type = "FaceSwap"
+                visual_fake_score = max(visual_fake_score, 0.65)
+
         return VisualDetectorResult(
             visual_fake_score=visual_fake_score,
             forgery_type=forgery_type,
-            manipulation_mask_paths=[],
+            manipulation_mask_paths=mask_paths,
             compression_rate=means["compression_rate"],
             suspicious_frame_indices=suspicious,
             mode=mode,

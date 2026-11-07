@@ -65,6 +65,8 @@ class PreprocessedFeatures(BaseModel):
     full_transcript_text: str = ""
     transcript_source: str = "asr"
     clip_embeddings_path: str | None = None
+    vocals_audio_path: str | None = None
+    background_audio_path: str | None = None
     frame_count: int = 0
     fps: float = 30.0
     sampling_fps: float = 2.0
@@ -164,6 +166,8 @@ class AudioDetectorResult(BaseModel):
     vocoder_type: str | None = None
     spectral_anomaly_freq_khz: float | None = None
     mode: str = "heuristic"
+    model_id: str | None = None
+    model_fake_probability: float | None = None
     metrics: dict[str, float] = Field(default_factory=dict)
     reasons: list[str] = Field(default_factory=list)
 
@@ -242,6 +246,7 @@ class TrustScoreCard(BaseModel):
     detector_breakdown: dict[str, Any] = Field(default_factory=dict)
     evidence_trail: list[EvidenceItem] = Field(default_factory=list)
     platform: PlatformSource = PlatformSource.UNKNOWN
+    manipulation_class: str | None = None
     generated_at: str
     content: ContentMetadata | None = None
     transcript: TranscriptPayload | None = None

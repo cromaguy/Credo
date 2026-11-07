@@ -26,7 +26,7 @@ def create_benchmark_inputs(tmp_path):
     audio_path = tmp_path / "bench_speech.wav"
     sr = 16000
     t = np.linspace(0, 1.0, sr, endpoint=False)
-    sig = (0.4 * np.sin(2 * np.pi * 300 * t) + 0.1 * np.random.normal(0, 0.05, sr))
+    sig = 0.4 * np.sin(2 * np.pi * 300 * t) + 0.1 * np.random.normal(0, 0.05, sr)
     sig_int16 = (sig / np.max(np.abs(sig)) * 32000).astype(np.int16)
     wavfile.write(str(audio_path), sr, sig_int16)
 
@@ -71,6 +71,8 @@ def test_visual_detector(tmp_path):
     res = detector.analyze(ingestion, features)
     assert 0.0 <= res.visual_fake_score <= 1.0
     assert isinstance(res.forgery_type, str)
+    assert isinstance(res.manipulation_mask_paths, list)
+    assert len(res.manipulation_mask_paths) > 0
 
 
 def test_audio_detector(tmp_path):
@@ -114,3 +116,18 @@ def test_splice_detector(tmp_path):
     assert 0.0 <= res.sync_error_rate <= 1.0
     assert isinstance(res.sync_offset_ms, int)
     assert isinstance(res.ssim_drop_flag, bool)
+
+
+def test_audio_detector_with_mel_resnet(tmp_path):
+    ingestion, features = create_benchmark_inputs(tmp_path)
+    mel_file = tmp_path / "mel_filterbank_128.npy"
+    mel_data = np.random.uniform(-40, 0, (128, 50)).astype(np.float32)
+    np.save(str(mel_file), mel_data)
+
+    features.mel_filterbank_path = str(mel_file)
+    res = AudioDetector().analyze(ingestion, features)
+    assert 0.0 <= res.audio_fake_score <= 1.0
+    assert res.mode in ["hybrid_model", "heuristic"]
+    if res.mode == "hybrid_model":
+        assert res.model_id == "MelResNet34"
+        assert res.model_fake_probability is not None

@@ -1,6 +1,7 @@
 """In-memory Job Manager for asynchronous video verification and SSE progress streaming."""
 
 import asyncio
+import json
 import logging
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -157,7 +158,10 @@ class JobManager:
         return True
 
     def list_jobs(self) -> List[Dict[str, Any]]:
-        return [job.to_dict() for job in sorted(self.jobs.values(), key=lambda j: j.created_at, reverse=True)]
+        return [
+            job.to_dict()
+            for job in sorted(self.jobs.values(), key=lambda j: j.created_at, reverse=True)
+        ]
 
     async def run_job(self, job_id: str) -> None:
         """Executes a job in a dedicated background worker thread."""
@@ -214,14 +218,28 @@ class JobManager:
                 "message": "Forensic verification successfully completed.",
                 "percent": 100,
             }
+            try:
+                from credo.api.database import get_db_manager
+
+                db = get_db_manager()
+                card_dump = scorecard.model_dump()
+                db.save_scorecard(card_dump)
+                db.upsert_job(
+                    job_id=job.job_id,
+                    source_url=job.source_url,
+                    status="completed",
+                    progress_percent=100,
+                    progress_stage="completed",
+                    result_json=json.dumps(card_dump),
+                )
+            except Exception as db_err:
+                logger.debug("Database sync skipped: %s", db_err)
             job.broadcast("complete", scorecard.model_dump())
         except ScanCancelledException:
             if job.cancel_reason == "user":
                 logger.info(f"Verification job {job_id} cancelled by user.")
             else:
-                logger.info(
-                    f"Verification job {job_id} stopped: superseded by a newer scan."
-                )
+                logger.info(f"Verification job {job_id} stopped: superseded by a newer scan.")
             job.status = "cancelled"
             job.progress = {
                 **job.progress,
@@ -233,7 +251,11 @@ class JobManager:
             if job.cancel_requested:
                 logger.info(f"Verification job {job_id} cancelled during exception handling.")
                 job.status = "cancelled"
-                job.progress = {**job.progress, "stage": "cancelled", "message": "Verification cancelled."}
+                job.progress = {
+                    **job.progress,
+                    "stage": "cancelled",
+                    "message": "Verification cancelled.",
+                }
                 job.broadcast("cancel", {"message": "Verification cancelled."})
                 return
             logger.exception(f"Verification job {job_id} failed: {e}")
@@ -251,7 +273,7 @@ class JobManager:
         """Subscribes a client to job SSE progress events with keepalive heartbeat."""
         job = self.get_job(job_id)
         if not job:
-            yield f"event: error\ndata: {{\"message\": \"Job '{job_id}' not found.\"}}\n\n"
+            yield f'event: error\ndata: {{"message": "Job \'{job_id}\' not found."}}\n\n'
             return
 
         queue: asyncio.Queue = asyncio.Queue()

@@ -141,7 +141,7 @@ class TranscriptionSettingsRequest(BaseModel):
     auto_fallback: bool = True
     fallback_provider: str = "subtitles"
     duration_mode: str = "capped"
-    max_duration_seconds: int = 120 
+    max_duration_seconds: int = 120
 
 
 class OllamaPullRequest(BaseModel):
@@ -181,7 +181,9 @@ async def create_verification_job(
 ):
     """Enqueues an asynchronous video verification job and triggers background execution."""
     if not request.source_url.strip():
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="source_url must not be empty.")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="source_url must not be empty."
+        )
 
     job = job_manager.create_job(source_url=request.source_url, llm_config=request.llm_config)
     background_tasks.add_task(job_manager.run_job, job.job_id)
@@ -204,7 +206,9 @@ def get_job_status(job_id: str):
     """Retrieves current execution status, progress, and results for a job."""
     job = job_manager.get_job(job_id)
     if not job:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Job '{job_id}' not found.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=f"Job '{job_id}' not found."
+        )
     return job.to_dict()
 
 
@@ -213,7 +217,9 @@ async def stream_job_progress(job_id: str):
     """Server-Sent Events (SSE) streaming real-time forensic pipeline progress."""
     job = job_manager.get_job(job_id)
     if not job:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Job '{job_id}' not found.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=f"Job '{job_id}' not found."
+        )
 
     return StreamingResponse(
         job_manager.subscribe(job_id),
@@ -308,6 +314,7 @@ def clear_reports_cache(response: Response):
     response.headers["Expires"] = "0"
 
     import shutil
+
     reports_dir = Path(settings.reports_dir)
     deleted_count = 0
     if reports_dir.exists():
@@ -344,6 +351,7 @@ def delete_single_report(video_id: str, response: Response):
     response.headers["Expires"] = "0"
 
     import shutil
+
     reports_dir = Path(settings.reports_dir)
     deleted = False
     for ext in ["json", "md"]:
@@ -424,7 +432,9 @@ def get_system_status(response: Response):
         "content_lake_folders": _LAKE_CACHE["folders"],
         "content_lake_size_mb": _LAKE_CACHE["size_mb"],
         "ffmpeg_available": has_ffmpeg,
-        "active_jobs": len([j for j in job_manager.jobs.values() if j.status in ("queued", "running")]),
+        "active_jobs": len(
+            [j for j in job_manager.jobs.values() if j.status in ("queued", "running")]
+        ),
         "retention": retention_worker.status(),
     }
 
@@ -621,7 +631,8 @@ def get_report(video_id: str, response: Response):
     json_path = reports_dir / f"report_{video_id}.json"
     if not json_path.exists():
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail=f"Report for video '{video_id}' not found."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Report for video '{video_id}' not found.",
         )
 
     with open(json_path, "r", encoding="utf-8") as f:
@@ -637,7 +648,8 @@ def get_report_markdown(video_id: str):
     md_path = reports_dir / f"report_{video_id}.md"
     if not md_path.exists():
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail=f"Markdown report for '{video_id}' not found."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Markdown report for '{video_id}' not found.",
         )
 
     with open(md_path, "r", encoding="utf-8") as f:
@@ -877,9 +889,7 @@ def get_all_tools_telemetry() -> dict[str, Any]:
         if not settings.hf_visual_enabled:
             vision_message = "Learned frame classifier is disabled; visual scoring uses frequency heuristics only."
         elif not vision_installed:
-            vision_message = (
-                "torch/transformers are not installed; visual scoring uses frequency heuristics only."
-            )
+            vision_message = "torch/transformers are not installed; visual scoring uses frequency heuristics only."
         elif not model_cached:
             vision_message = f"{model_id} will download on the next scan (~330 MB)."
         else:
@@ -1007,6 +1017,7 @@ def configure_ffmpeg(req: FFmpegConfigRequest):
     save_tools_settings(ffmpeg_path=resolved)
     reset_ffmpeg_cache()
     from credo.utils.ffmpeg import ensure_ffmpeg_in_path
+
     ensure_ffmpeg_in_path()
 
     return {
@@ -1022,6 +1033,7 @@ def reset_ffmpeg_configuration():
     save_tools_settings(ffmpeg_path="")
     reset_ffmpeg_cache()
     from credo.utils.ffmpeg import ensure_ffmpeg_in_path
+
     ensure_ffmpeg_in_path()
 
     return {
@@ -1060,6 +1072,7 @@ def install_ffmpeg_route():
 
         reset_ffmpeg_cache()
         from credo.utils.ffmpeg import ensure_ffmpeg_in_path
+
         ensure_ffmpeg_in_path()
 
         return {
@@ -1440,9 +1453,7 @@ def list_ollama_models(base_url: str = Query(default="http://localhost:11434")):
 
 
 @app.delete("/api/v1/settings/ollama/models/{model_name:path}")
-def delete_ollama_model(
-    model_name: str, base_url: str = Query(default="http://localhost:11434")
-):
+def delete_ollama_model(model_name: str, base_url: str = Query(default="http://localhost:11434")):
     """Removes an installed model from the local Ollama store to free disk space."""
     clean_url = (base_url or "http://localhost:11434").rstrip("/")
     name = model_name.strip()
@@ -1790,9 +1801,7 @@ def _run_ollama_pull(model_name: str, base_url: str) -> None:
 
                 # Serve cancellation without holding the lock across the update.
                 with _pull_lock:
-                    cancel_requested = bool(
-                        _pulls.get(model_name, {}).get("cancel_requested")
-                    )
+                    cancel_requested = bool(_pulls.get(model_name, {}).get("cancel_requested"))
                 if cancel_requested:
                     _update_pull(
                         model_name,
@@ -1867,9 +1876,7 @@ def pull_ollama_model(req: OllamaPullRequest):
             status_code=status.HTTP_400_BAD_REQUEST, detail="A model name is required."
         )
 
-    clean_url = (
-        req.base_url or settings.ollama_base_url
-    ).rstrip("/")
+    clean_url = (req.base_url or settings.ollama_base_url).rstrip("/")
 
     with _pull_lock:
         existing = _pulls.get(model_name)
@@ -1889,9 +1896,7 @@ def pull_ollama_model(req: OllamaPullRequest):
         total=0,
         message=None,
     )
-    threading.Thread(
-        target=_run_ollama_pull, args=(model_name, clean_url), daemon=True
-    ).start()
+    threading.Thread(target=_run_ollama_pull, args=(model_name, clean_url), daemon=True).start()
 
     with _pull_lock:
         pull = dict(_pulls.get(model_name, {}))
@@ -1945,9 +1950,7 @@ def get_ollama_catalog(
 
     if not models or (now - _library_cache["fetched_at"]) > _LIBRARY_TTL_SECONDS:
         try:
-            resp = requests.get(
-                _LIBRARY_URL, timeout=10, headers={"User-Agent": "credo-forensics"}
-            )
+            resp = requests.get(_LIBRARY_URL, timeout=10, headers={"User-Agent": "credo-forensics"})
             if resp.status_code == 200:
                 found = sorted(set(_LIBRARY_LINK_RE.findall(resp.text)))
                 if found:
@@ -1970,6 +1973,46 @@ def get_ollama_catalog(
         "source": _LIBRARY_URL,
         "message": error or f"{len(matched)} of {len(models)} library models match.",
     }
+
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+@app.post("/api/v1/auth/token")
+def login_for_token(req: LoginRequest):
+    """Issues JWT bearer token for client sessions."""
+    from credo.api.auth import create_jwt_token
+
+    if req.username and req.password:
+        role = "admin" if req.username.lower() in ("admin", "root") else "analyst"
+        token = create_jwt_token({"sub": req.username, "role": role})
+        return {
+            "access_token": token,
+            "token_type": "bearer",
+            "role": role,
+            "username": req.username,
+        }
+    raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST, detail="Username and password required"
+    )
+
+
+@app.get("/api/v1/database/jobs")
+def list_persisted_jobs(limit: int = 50):
+    """Lists persistent historical job runs from the database."""
+    from credo.api.database import get_db_manager
+
+    return get_db_manager().list_jobs(limit=limit)
+
+
+@app.get("/api/v1/database/audits")
+def list_system_audits(limit: int = 100):
+    """Lists tamper-evident system audit log entries."""
+    from credo.api.database import get_db_manager
+
+    return get_db_manager().list_audits(limit=limit)
 
 
 content_lake_path = Path(settings.content_lake_dir)

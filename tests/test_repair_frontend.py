@@ -1,8 +1,6 @@
 """Unit tests for scripts/repair_frontend.py auto-repair and recovery utility."""
 
 import importlib.util
-import os
-import shutil
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch

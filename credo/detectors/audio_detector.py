@@ -11,6 +11,7 @@ from credo.content_profile import profile_for_ingestion
 from credo.schemas import AudioDetectorResult, IngestionResult, PreprocessedFeatures
 
 from .base import BaseDetector
+from .models.audio_mel_resnet import get_mel_resnet_scorer
 
 logger = logging.getLogger(__name__)
 
@@ -199,9 +200,7 @@ class AudioDetector(BaseDetector):
             audio_fake_score = 0.0
             reasons.append("No readable speech track was extracted; audio verdict is inconclusive.")
         elif (
-            metrics["duration_s"] < 0.5
-            or metrics["rms"] < 1e-3
-            or metrics["silence_ratio"] > 0.75
+            metrics["duration_s"] < 0.5 or metrics["rms"] < 1e-3 or metrics["silence_ratio"] > 0.75
         ):
             audio_fake_score = min(base_score, 0.25)
             reasons.append(
@@ -231,7 +230,9 @@ class AudioDetector(BaseDetector):
 
         if voice_cloned:
             vocoder_type = "NeuralVocoder_HiFiGAN" if cutoff_khz <= 8.5 else "ElevenLabs_Synthetic"
-            reasons.append(f"Combined vocoder evidence {audio_fake_score:.2f} exceeds the 0.50 flag.")
+            reasons.append(
+                f"Combined vocoder evidence {audio_fake_score:.2f} exceeds the 0.50 flag."
+            )
         elif not probeable:
             vocoder_type = "Inconclusive_Bandlimited"
         elif profile.genre == "music":
@@ -239,12 +240,38 @@ class AudioDetector(BaseDetector):
         else:
             vocoder_type = "Human_NaturalVocalTract"
 
+        mode = "heuristic"
+        model_id = None
+        model_fake_prob = None
+        mel_path = getattr(features, "mel_filterbank_path", None)
+        if mel_path and Path(mel_path).exists() and metrics["available"] >= 0.5:
+            try:
+                scorer = get_mel_resnet_scorer()
+                scored = scorer.score_file(mel_path)
+                if scored is not None:
+                    model_fake_prob, model_label = scored
+                    model_id = "MelResNet34"
+                    mode = "hybrid_model"
+                    metrics["model_fake_probability"] = model_fake_prob
+                    reasons.append(
+                        f"Mel-ResNet34 neural filterbank classifier scored {model_fake_prob:.2f} ({model_label})."
+                    )
+                    if cutoff_usable:
+                        audio_fake_score = round(
+                            max(0.0, min(1.0, 0.5 * audio_fake_score + 0.5 * model_fake_prob)), 3
+                        )
+                        voice_cloned = int(audio_fake_score > 0.50)
+            except Exception as e:
+                logger.debug("Mel-ResNet audio scoring exception: %s", e)
+
         return AudioDetectorResult(
             audio_fake_score=audio_fake_score,
             voice_clone_label=voice_cloned,
             vocoder_type=vocoder_type,
             spectral_anomaly_freq_khz=cutoff_khz,
-            mode="heuristic",
+            mode=mode,
+            model_id=model_id,
+            model_fake_probability=model_fake_prob,
             metrics=metrics,
             reasons=reasons,
         )

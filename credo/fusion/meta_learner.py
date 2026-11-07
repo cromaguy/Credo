@@ -137,7 +137,9 @@ class MetaLearner:
         """
         features = self.extract_feature_vector(ingestion, results)
         profile = profile_for_ingestion(ingestion)
-        rule_score, rule_verdict, rule_conf = self.fallback.combine(results, profile=profile)
+        rule_score, rule_verdict, rule_conf = self.fallback.combine(
+            results, profile=profile, ingestion=ingestion
+        )
         feature_values = [features[name] for name in self.FEATURE_NAMES]
 
         if self.model is not None:

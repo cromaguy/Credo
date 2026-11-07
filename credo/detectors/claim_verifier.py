@@ -6,6 +6,7 @@ from credo.config import settings
 from credo.content_profile import CONTENT_TYPE_BY_GENRE, FICTION_GENRES, profile_for_ingestion
 from credo.detectors.llm_client import BaseLLMClient
 from credo.detectors.rag.fact_check_client import search_fact_checks
+from credo.detectors.rag.multimodal_embeddings import get_multimodal_embedder
 from credo.errors import PipelineToolError
 from credo.schemas import ClaimVerifierResult, IngestionResult, PreprocessedFeatures
 
@@ -15,9 +16,7 @@ logger = logging.getLogger(__name__)
 
 MAX_FACT_CHECK_EVIDENCE = 3
 
-ENTERTAINMENT_CONTENT_TYPES = {
-    genre: CONTENT_TYPE_BY_GENRE[genre] for genre in FICTION_GENRES
-}
+ENTERTAINMENT_CONTENT_TYPES = {genre: CONTENT_TYPE_BY_GENRE[genre] for genre in FICTION_GENRES}
 
 
 class ClaimVerifier(BaseDetector):
@@ -143,9 +142,10 @@ class ClaimVerifier(BaseDetector):
 
         content_summary = str(eval_result.get("content_summary") or "").strip()
 
-        lookup_query = " ".join(
-            part for part in (ingestion.title, ingestion.uploader) if part
-        ) or (claim_text or context_str).strip()
+        lookup_query = (
+            " ".join(part for part in (ingestion.title, ingestion.uploader) if part)
+            or (claim_text or context_str).strip()
+        )
         fact_check_evidence, trace_note = self._fact_check_lookup(lookup_query)
         if is_satire:
             if content_type == "satire_or_parody":
@@ -158,6 +158,23 @@ class ClaimVerifier(BaseDetector):
                 f"Fact-check registry: {registry_note}; exempt from factual claim dispute records.",
                 *fact_check_evidence,
             ]
+
+        alignment_evidence: list[str] = []
+        frame_paths = getattr(features, "enhanced_frame_paths", None)
+        transcript_text = getattr(features, "full_transcript_text", "")
+        if frame_paths and (transcript_text or getattr(ingestion, "title", None)):
+            try:
+                embedder = get_multimodal_embedder()
+                alignment_score, alignment_note = embedder.compute_crossmodal_alignment(
+                    claim_text, frame_paths
+                )
+                if alignment_score < 0.40 and not is_satire:
+                    alignment_evidence.append(f"Multimodal RAG: {alignment_note}")
+                    confidence = min(confidence, 0.45)
+                elif alignment_score > 0.65:
+                    alignment_evidence.append(f"Multimodal RAG: {alignment_note}")
+            except Exception as e:
+                logger.debug("Multimodal RAG alignment skipped: %s", e)
 
         if reference_snippets:
             trace_note = (
@@ -172,6 +189,7 @@ class ClaimVerifier(BaseDetector):
             is_satire_or_entertainment=is_satire,
             content_summary=content_summary,
             retrieved_evidence=[
+                *alignment_evidence,
                 *fact_check_evidence,
                 *reference_snippets,
                 *list(eval_result.get("retrieved_evidence") or []),

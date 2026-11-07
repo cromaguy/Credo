@@ -14,6 +14,7 @@ class WeightedRuleCombiner:
 
     ANIMATED_WEIGHTS = {"claim": 0.50, "visual": 0.10, "audio": 0.20, "splice": 0.20}
     PERFORMANCE_WEIGHTS = {"claim": 0.45, "visual": 0.15, "audio": 0.20, "splice": 0.20}
+    COMPRESSED_PLATFORM_WEIGHTS = {"claim": 0.32, "visual": 0.18, "audio": 0.30, "splice": 0.20}
 
     def __init__(self, weights: dict[str, float] | None = None):
         self.weights = weights or {
@@ -23,21 +24,32 @@ class WeightedRuleCombiner:
             "splice": 0.20,
         }
 
-    def _weights_for(self, profile) -> dict[str, float]:
-        if profile is None:
-            return self.weights
-        if getattr(profile, "is_animated", False):
-            return self.ANIMATED_WEIGHTS
-        if getattr(profile, "is_performance", False):
-            return self.PERFORMANCE_WEIGHTS
+    def _weights_for(self, profile, ingestion=None) -> dict[str, float]:
+        if profile is not None:
+            if getattr(profile, "is_animated", False):
+                return self.ANIMATED_WEIGHTS
+            if getattr(profile, "is_performance", False):
+                return self.PERFORMANCE_WEIGHTS
+        if ingestion is not None:
+            from credo.schemas import PlatformSource
+
+            platform = getattr(ingestion, "platform", None)
+            bitrate = getattr(ingestion, "bitrate", None)
+            if platform in (PlatformSource.TIKTOK, PlatformSource.INSTAGRAM, PlatformSource.X) or (
+                bitrate is not None and bitrate < 1_500_000
+            ):
+                return self.COMPRESSED_PLATFORM_WEIGHTS
         return self.weights
 
-    def combine(self, results: DetectorResults, profile=None) -> tuple[float, CredibilityVerdict, float]:
+    def combine(
+        self, results: DetectorResults, profile=None, ingestion=None
+    ) -> tuple[float, CredibilityVerdict, float]:
         """Returns (credibility_score, verdict, confidence_level)."""
-        weights = self._weights_for(profile)
-        is_satire = bool(getattr(results.claim, "is_satire_or_entertainment", False)) or getattr(
-            results.claim, "content_type", ""
-        ) in CREATIVE_CONTENT_TYPES
+        weights = self._weights_for(profile, ingestion=ingestion)
+        is_satire = (
+            bool(getattr(results.claim, "is_satire_or_entertainment", False))
+            or getattr(results.claim, "content_type", "") in CREATIVE_CONTENT_TYPES
+        )
 
         claim_signal = results.claim.claim_confidence
         if str(results.claim.veracity_label).strip().lower() == "refuted":
@@ -53,7 +65,9 @@ class WeightedRuleCombiner:
             audio_term = (1.0 - results.audio.audio_fake_score) * weights["audio"]
             splice_term = (1.0 - effective_splice_error) * weights["splice"]
 
-            credibility_score = max(0.0, min(1.0, claim_term + visual_term + audio_term + splice_term))
+            credibility_score = max(
+                0.0, min(1.0, claim_term + visual_term + audio_term + splice_term)
+            )
 
             deepfake_anomaly = max(
                 results.visual.visual_fake_score,
@@ -79,7 +93,9 @@ class WeightedRuleCombiner:
             audio_term = (1.0 - results.audio.audio_fake_score) * weights["audio"]
             splice_term = (1.0 - results.splice.sync_error_rate) * weights["splice"]
 
-            credibility_score = max(0.0, min(1.0, claim_term + visual_term + audio_term + splice_term))
+            credibility_score = max(
+                0.0, min(1.0, claim_term + visual_term + audio_term + splice_term)
+            )
 
             candidates = [
                 results.visual.visual_fake_score,
