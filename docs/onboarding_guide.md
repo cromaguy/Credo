@@ -278,8 +278,9 @@ pytest tests/ -k "ollama"
   `frontend/vite.config.ts` assumes 8000.
 - `launch.sh` reuses an already-running Vite server instead of starting a second.
 
-**Launcher will not reinstall after you changed dependencies**
-- Delete `.venv/.credo-deps-v3` (or the whole `.venv`).
+**Launcher will not reinstall after you changed dependencies or switched branches**
+- For Python: Delete `.venv/.credo-deps-v3` (or the whole `.venv`).
+- For Frontend: Run `./launch.sh --repair-frontend` (or `launch.bat --repair-frontend`), or use `python scripts/repair_frontend.py --deep-repair`. The launcher also automatically detects branch drift, repairs missing binaries, and recovers from corrupted Vite caches on startup.
 
 **Reports keep old content**
 - `/api/v1/reports` responses are `no-store`, but the UI also appends `?_t=` cache

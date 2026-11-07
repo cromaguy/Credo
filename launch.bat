@@ -48,8 +48,10 @@ for /f "delims=" %%v in ('npm --version 2^>^&1') do set "NPM_VER=%%v"
 echo       [+] Node.js / npm:   v!NPM_VER!
 
 set "INSTALL_FFMPEG_FLAG="
+set "REPAIR_FRONTEND_FLAG="
 for %%A in (%*) do (
   if /i "%%A"=="--install-ffmpeg" set "INSTALL_FFMPEG_FLAG=1"
+  if /i "%%A"=="--repair-frontend" set "REPAIR_FRONTEND_FLAG=1"
 )
 
 set "FFMPEG_STATUS="
@@ -169,14 +171,26 @@ if not exist ".env" (
   echo       [+] Configuration:   .env loaded
 )
 
-if not exist "frontend\node_modules" (
-  echo       [+] Installing frontend modules [npm install]...
-  pushd frontend
-  call npm install || (popd & exit /b 1)
-  popd
-  echo       [+] Frontend:        node_modules installed
+set "FRONTEND_SYNC_NEEDED="
+if defined REPAIR_FRONTEND_FLAG (
+  set "FRONTEND_SYNC_NEEDED=1"
 ) else (
-  echo       [+] Frontend:        node_modules ready
+  python "%~dp0scripts\repair_frontend.py" --check >nul 2>nul
+  if errorlevel 1 set "FRONTEND_SYNC_NEEDED=1"
+)
+
+if defined FRONTEND_SYNC_NEEDED (
+  echo       [+] Synchronizing frontend dependencies [auto-repair/install]...
+  python "%~dp0scripts\repair_frontend.py" --repair
+  if errorlevel 1 (
+    echo       [-] ERROR: Frontend dependency setup failed.
+    echo           Run: python scripts\repair_frontend.py --deep-repair
+    pause
+    exit /b 1
+  )
+  echo       [+] Frontend:        node_modules verified and ready
+) else (
+  echo       [+] Frontend:        node_modules verified [ready]
 )
 echo.
 
@@ -257,6 +271,11 @@ if defined VITE_ACTIVE (
   echo   Opening browser at http://localhost:5173 ... [Press Ctrl+C to stop]
   echo   ────────────────────────────────────────────────────────────────────────
   echo.
-  cd frontend
-  call npm run dev -- --open
+  python "%~dp0scripts\repair_frontend.py" --launch
+  if errorlevel 1 (
+    echo.
+    echo   [-] Vite exited with failure. Window kept open for inspection.
+    echo       Press any key to exit...
+    pause >nul
+  )
 )

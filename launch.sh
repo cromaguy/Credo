@@ -69,10 +69,12 @@ NPM_VER="$(npm --version 2>&1 || true)"
 echo -e "      ${GREEN}[+]${NC} Node.js / npm:   ${BOLD}v${NPM_VER}${NC}"
 
 INSTALL_FFMPEG_FLAG=0
+REPAIR_FRONTEND_FLAG=0
 for arg in "$@"; do
   if [ "$arg" = "--install-ffmpeg" ]; then
     INSTALL_FFMPEG_FLAG=1
-    break
+  elif [ "$arg" = "--repair-frontend" ]; then
+    REPAIR_FRONTEND_FLAG=1
   fi
 done
 
@@ -202,12 +204,23 @@ else
   echo -e "      ${GREEN}[+]${NC} Configuration:   .env loaded"
 fi
 
-if [ ! -d frontend/node_modules ]; then
-  echo -e "      ${GREEN}[+]${NC} Installing frontend modules [npm install]..."
-  (cd frontend && npm install)
-  echo -e "      ${GREEN}[+]${NC} Frontend:        node_modules installed"
+FRONTEND_SYNC_NEEDED=0
+if [ "$REPAIR_FRONTEND_FLAG" -eq 1 ]; then
+  FRONTEND_SYNC_NEEDED=1
+elif ! "$PYTHON_BIN" scripts/repair_frontend.py --check >/dev/null 2>&1; then
+  FRONTEND_SYNC_NEEDED=1
+fi
+
+if [ "$FRONTEND_SYNC_NEEDED" -eq 1 ]; then
+  echo -e "      ${GREEN}[+]${NC} Synchronizing frontend dependencies [auto-repair/install]..."
+  if ! "$PYTHON_BIN" scripts/repair_frontend.py --repair; then
+    echo -e "      ${RED}[!] ERROR:${NC} Frontend dependency setup failed." >&2
+    echo -e "          Run: python3 scripts/repair_frontend.py --deep-repair" >&2
+    exit 1
+  fi
+  echo -e "      ${GREEN}[+]${NC} Frontend:        node_modules verified and ready"
 else
-  echo -e "      ${GREEN}[+]${NC} Frontend:        node_modules ready"
+  echo -e "      ${GREEN}[+]${NC} Frontend:        node_modules verified [ready]"
 fi
 echo ""
 
@@ -293,5 +306,5 @@ else
   echo -e "  ${BOLD}Opening browser at http://localhost:5173 ... [Press Ctrl+C to stop]${NC}"
   echo -e "  ${GRAY}────────────────────────────────────────────────────────────────────────${NC}"
   echo ""
-  (cd frontend && CREDO_API_PORT="${BACKEND_PORT}" npm run dev -- --open)
+  CREDO_API_PORT="${BACKEND_PORT}" "$PYTHON_BIN" scripts/repair_frontend.py --launch || true
 fi
