@@ -381,10 +381,6 @@ class IngestionBroker:
                 "format": DOWNLOAD_FORMAT,
                 "merge_output_format": "mp4",
                 "overwrites": True,
-                "writesubtitles": True,
-                "writeautomaticsub": True,
-                "subtitlesformat": "vtt/best",
-                "subtitleslangs": ["en", "hi", "all"],
             }
         )
 
@@ -429,6 +425,26 @@ class IngestionBroker:
 
         record_tool_run("ytdlp", True, f"Downloaded {video_candidates[0].name}")
         resolved_video_path = video_candidates[0]
+
+        if not list(video_dir.glob("*.vtt")):
+            try:
+                sub_opts = _get_base_ytdlp_opts(ffmpeg_bin)
+                sub_opts.update(
+                    {
+                        "skip_download": True,
+                        "writesubtitles": True,
+                        "writeautomaticsub": True,
+                        "subtitlesformat": "vtt/best",
+                        "subtitleslangs": ["en", "hi", "all"],
+                        "outtmpl": outtmpl_pattern,
+                    }
+                )
+                with yt_dlp.YoutubeDL(sub_opts) as ydl:
+                    ydl.download([url_or_path])
+            except Exception as subtitle_error:
+                logger.debug(
+                    "Subtitle backfill skipped for %s: %s", video_id, subtitle_error
+                )
 
         probed = probe_media_metadata(str(resolved_video_path))
         probed_duration = float(probed.get("duration") or 0.0)

@@ -1,16 +1,12 @@
 """Tests for ASR duration modes, subtitle fallback, metadata ad-cleaning, and splice fps handling."""
 
-from pathlib import Path
-from unittest.mock import MagicMock, patch
-import numpy as np
 
-from credo.config import Settings, TranscriptionRuntimeConfig
+from credo.config import TranscriptionRuntimeConfig
 from credo.detectors.llm_client import clean_metadata_context
 from credo.detectors.splice_detector import detect_frame_cuts_and_ssim
 from credo.preprocessing.transcriber import (
-    parse_vtt_subtitles,
     extract_transcript,
-    transcribe_with_faster_whisper,
+    parse_vtt_subtitles,
 )
 
 
@@ -136,7 +132,7 @@ def test_rule_based_claim_verifier_satire():
     assert res["claim_confidence"] >= 0.90
     assert res["is_satire_or_entertainment"] is True
     assert res["content_type"] == "satire_or_parody"
-    assert "satirical parody" in res["reasoning_trace"].lower()
+    assert "satire / parody" in res["reasoning_trace"].lower()
 
 
 def test_post_process_verification_intercepts_hallucination():
@@ -162,10 +158,11 @@ def test_post_process_verification_intercepts_hallucination():
     assert result["claim_confidence"] >= 0.90
     assert result["is_satire_or_entertainment"] is True
     assert result["content_type"] == "satire_or_parody"
-    assert "authentic comedic entertainment and satirical parody" in result["reasoning_trace"]
+    assert "authentic comedic performance" in result["reasoning_trace"]
 
 
 def test_weighted_rule_combiner_satire_editing_cuts():
+    from credo.fusion.rule_combiner import WeightedRuleCombiner
     from credo.schemas import (
         AudioDetectorResult,
         ClaimVerifierResult,
@@ -174,7 +171,6 @@ def test_weighted_rule_combiner_satire_editing_cuts():
         SpliceDetectorResult,
         VisualDetectorResult,
     )
-    from credo.fusion.rule_combiner import WeightedRuleCombiner
 
     combiner = WeightedRuleCombiner()
 
@@ -213,6 +209,7 @@ def test_weighted_rule_combiner_satire_editing_cuts():
 
 
 def test_weighted_rule_combiner_catches_deepfake_disguised_as_satire():
+    from credo.fusion.rule_combiner import WeightedRuleCombiner
     from credo.schemas import (
         AudioDetectorResult,
         ClaimVerifierResult,
@@ -221,7 +218,6 @@ def test_weighted_rule_combiner_catches_deepfake_disguised_as_satire():
         SpliceDetectorResult,
         VisualDetectorResult,
     )
-    from credo.fusion.rule_combiner import WeightedRuleCombiner
 
     combiner = WeightedRuleCombiner()
 
@@ -260,6 +256,7 @@ def test_weighted_rule_combiner_catches_deepfake_disguised_as_satire():
 
 
 def test_report_generator_satire_trail(tmp_path):
+    from credo.reporting.scorecard import ReportGenerator
     from credo.schemas import (
         AudioDetectorResult,
         ClaimVerifierResult,
@@ -267,7 +264,6 @@ def test_report_generator_satire_trail(tmp_path):
         SpliceDetectorResult,
         VisualDetectorResult,
     )
-    from credo.reporting.scorecard import ReportGenerator
 
     gen = ReportGenerator(reports_dir=str(tmp_path))
 
@@ -305,4 +301,4 @@ def test_report_generator_satire_trail(tmp_path):
     assert "temporal_splice" not in modalities
     claim_items = [item for item in trail if item.modality == "text_claim"]
     assert len(claim_items) == 1
-    assert "Authentic Satire / Entertainment" in claim_items[0].description
+    assert "Authentic Satire / Parody" in claim_items[0].description

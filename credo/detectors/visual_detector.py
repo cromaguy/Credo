@@ -18,6 +18,7 @@ import scipy.ndimage as ndimage
 from PIL import Image, ImageChops, ImageFilter
 
 from credo.config import settings
+from credo.content_profile import ContentProfile, profile_for_ingestion
 from credo.schemas import (
     FrameInspection,
     IngestionResult,
@@ -158,6 +159,55 @@ def _chroma_smoothness(img: Image.Image) -> float:
         return 0.0
     ratio = chroma_hf / luma_hf
     return _clip01((0.35 - ratio) / 0.35)
+
+
+def calibrate_visual_medium(
+    profile: ContentProfile,
+    score: float,
+    means: dict[str, float],
+    model_used: bool,
+) -> tuple[float, str, str, str | None]:
+    """Applies format calibration and returns (score, forgery_type, mode, note).
+
+    A still-image "AI or human" classifier is not a manipulation detector for
+    animation, and it also fires on compressed stage footage whose frame
+    heuristics are clean. In both cases the score is capped and the report says
+    why instead of printing ``Diffusion_Generated``.
+    """
+    if profile.is_animated:
+        return (
+            round(min(score, 0.30), 3),
+            "Animated_Medium",
+            "heuristic",
+            "Animated/illustrated content: the still-image classifier is excluded because it "
+            "labels drawn or CGI frames as synthetic; only frame heuristics are reported.",
+        )
+
+    uncorroborated = (
+        model_used
+        and profile.is_creative
+        and means.get("heuristic_score", 0.0) < 0.15
+        and means.get("fft_anomaly", 0.0) < 0.25
+        and means.get("ela_score", 0.0) < 0.35
+    )
+    if uncorroborated and score >= 0.35:
+        return (
+            round(min(score, 0.45), 3),
+            "Inconclusive",
+            "hybrid_model",
+            "The still-image classifier flagged most frames while frame heuristics and "
+            "compression signals were clean; the score is capped until independently corroborated.",
+        )
+
+    if score < 0.35:
+        forgery_type = "Real"
+    elif means.get("fft_anomaly", 0.0) > 0.45:
+        forgery_type = "GAN_Artifact"
+    elif means.get("ela_score", 0.0) > 0.45:
+        forgery_type = "FaceSwap"
+    else:
+        forgery_type = "Diffusion_Generated"
+    return round(score, 3), forgery_type, "hybrid_model" if model_used else "heuristic", None
 
 
 def analyze_frame_metrics(img: Image.Image) -> dict[str, float]:
@@ -351,6 +401,7 @@ class VisualDetector(BaseDetector):
     def analyze(
         self, ingestion: IngestionResult, features: PreprocessedFeatures
     ) -> VisualDetectorResult:
+        profile = profile_for_ingestion(ingestion, features.full_transcript_text or "")
         frame_paths = features.enhanced_frame_paths
         if not frame_paths:
             return VisualDetectorResult(
@@ -401,8 +452,10 @@ class VisualDetector(BaseDetector):
                 None,
             )
             heuristic = float(metrics.get("heuristic_score", 0.0))
-            if model_prob is not None:
+            if model_prob is not None and not profile.is_animated:
                 frame_score = 0.75 * float(model_prob) + 0.25 * heuristic
+            elif profile.is_animated:
+                frame_score = min(heuristic, 0.30)
             else:
                 frame_score = heuristic
             frame_score = round(_clip01(frame_score), 4)
@@ -464,8 +517,6 @@ class VisualDetector(BaseDetector):
             )
         visual_fake_score = round(_clip01(visual_fake_score), 3)
 
-        suspicious = [i for i, f in enumerate(inspections) if f.fake_probability >= 0.5]
-
         means = {
             key: round(float(np.mean([m.get(key, 0.0) for m in metrics_per_frame if m])), 4)
             for key in (
@@ -483,17 +534,14 @@ class VisualDetector(BaseDetector):
         model_probs = [f.model_fake_probability for f in inspections if f.model_fake_probability is not None]
         means["model_mean"] = round(float(np.mean(model_probs)), 4) if model_probs else 0.0
         means["model_max"] = round(float(np.max(model_probs)), 4) if model_probs else 0.0
-        means["flagged_frames"] = float(len(suspicious))
         means["inspected_frames"] = float(len(inspections))
 
-        if visual_fake_score < 0.35:
-            forgery_type = "Real"
-        elif means["fft_anomaly"] > 0.45:
-            forgery_type = "GAN_Artifact"
-        elif means["ela_score"] > 0.45:
-            forgery_type = "FaceSwap"
-        else:
-            forgery_type = "Diffusion_Generated"
+        visual_fake_score, forgery_type, mode, medium_note = calibrate_visual_medium(
+            profile, visual_fake_score, means, model_used
+        )
+        suspicious = [i for i, f in enumerate(inspections) if f.fake_probability >= 0.5]
+        means["flagged_frames"] = float(len(suspicious))
+        means["animated_medium"] = 1.0 if profile.is_animated else 0.0
 
         return VisualDetectorResult(
             visual_fake_score=visual_fake_score,
@@ -501,9 +549,9 @@ class VisualDetector(BaseDetector):
             manipulation_mask_paths=[],
             compression_rate=means["compression_rate"],
             suspicious_frame_indices=suspicious,
-            mode="hybrid_model" if model_used else "heuristic",
-            model_id=self.model_id if model_used else None,
-            model_error=(scorer.error if scorer and not model_used else None),
+            mode=mode,
+            model_id=self.model_id if mode == "hybrid_model" else None,
+            model_error=medium_note or (scorer.error if scorer and not model_used else None),
             frame_inspections=inspections,
             signal_summary=means,
         )

@@ -1,8 +1,9 @@
 # Credo Training Guide
 
 Credo contains exactly one training program: the Level 3 fusion meta-learner
-(`scripts/train_meta_learner.py`). The four forensic detectors are heuristic and
-have no training loop in this repository; their intended architectures are
+(`scripts/train_meta_learner.py`). The three forensic detectors and the claim
+verifier are heuristic and have no training loop in this repository; their
+intended architectures are
 summarised in [§6](#6-detector-training-roadmap) as roadmap, not instructions.
 
 ---

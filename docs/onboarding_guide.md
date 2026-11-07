@@ -1,9 +1,9 @@
 # Credo Developer Onboarding Guide
 
 Credo is a video-credibility forensics pipeline: it ingests a clip, extracts frames,
-audio and a transcript, runs four forensic detectors, fuses their scores, and writes
-an explainable Trust Score Card. This guide gets you from a fresh clone to a working
-scan, then explains where things live and how to add to them.
+audio and a transcript, runs three forensic detectors plus a claim verifier, fuses
+their scores, and writes an explainable Trust Score Card. This guide gets you from a
+fresh clone to a working scan, then explains where things live and how to add to them.
 
 Read [architecture.md](architecture.md) once end-to-end; it is the reference for
 thresholds and data contracts.
@@ -19,7 +19,7 @@ thresholds and data contracts.
   - Ubuntu/Debian: `sudo apt install ffmpeg`
   - macOS: `brew install ffmpeg`
   - Windows: `winget install Gyan.FFmpeg`, or use the built-in portable installer
-    (`python scripts/install_ffmpeg.py`, or Settings → Tools in the UI)
+    (`python scripts/install_ffmpeg.py`, or Settings → Tools → Media Demuxing in the UI)
 - **Node.js 20+ / npm** — only for the web UI
 
 ### Optional
@@ -93,7 +93,7 @@ served by the backend, which cannot restart itself.
 ## 3. Day-one verification
 
 ```bash
-# 1. Unit/integration tests (120 tests)
+# 1. Full pytest suite (schemas, detector math, ingestion limits, API, pipeline)
 pytest tests/ -v
 
 # 2. End-to-end scan with console output
@@ -117,7 +117,7 @@ JSON contains `credibility_score`, `detector_breakdown`, and `evidence_trail`.
 
 Useful UI entry points: <http://localhost:5173> (dashboard),
 <http://127.0.0.1:8000/docs> (OpenAPI), `GET /api/v1/system/tools` (tool health),
-and Settings → Developer → Logs (runtime log buffer).
+and Settings → Developer → Runtime logs (runtime log buffer).
 
 ---
 
@@ -247,7 +247,7 @@ pytest tests/ -k "ollama"
 **`ffmpeg` not found**
 - Check `ffmpeg -version` and `ffprobe -version`.
 - The app searches, in order: `FFMPEG_PATH`, `.tools/ffmpeg/bin`, `PATH`, then
-  common install locations. Set the path in Settings → Tools, or run
+  common install locations. Set the path in Settings → Tools → Media Demuxing, or run
   `python scripts/install_ffmpeg.py`.
 - `GET /api/v1/system/tools` shows the resolved path, version, and last run.
 

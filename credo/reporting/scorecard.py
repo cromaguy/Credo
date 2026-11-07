@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from credo.config import settings
+from credo.content_profile import CREATIVE_CONTENT_TYPES, profile_for_ingestion
 from credo.schemas import (
     ContentMetadata,
     CredibilityVerdict,
@@ -24,13 +25,19 @@ class ReportGenerator:
         self.reports_dir = Path(reports_dir or settings.reports_dir)
         self.reports_dir.mkdir(parents=True, exist_ok=True)
 
-    def build_evidence_trail(self, results: DetectorResults) -> list[EvidenceItem]:
+    def build_evidence_trail(
+        self, results: DetectorResults, ingestion: IngestionResult | None = None
+    ) -> list[EvidenceItem]:
         """Assembles itemized multimodal evidence trail."""
         evidence: list[EvidenceItem] = []
+        profile = profile_for_ingestion(ingestion) if ingestion is not None else None
+        is_creative = bool(
+            profile and (profile.is_animated or profile.is_performance)
+        )
 
-        is_satire = getattr(results.claim, "is_satire_or_entertainment", False) or getattr(
+        is_satire = bool(getattr(results.claim, "is_satire_or_entertainment", False)) or getattr(
             results.claim, "content_type", ""
-        ) in ("satire_or_parody", "comedy_entertainment")
+        ) in CREATIVE_CONTENT_TYPES
 
         if results.claim.claim_confidence < 0.50 and not is_satire:
             evidence.append(
@@ -41,11 +48,22 @@ class ReportGenerator:
                 )
             )
         elif is_satire:
+            claim_label = {
+                "satire_or_parody": "Authentic Satire / Parody",
+                "comedy_entertainment": "Authentic Comedy / Sketch",
+                "film_entertainment": "Authentic Film / Movie Entertainment",
+                "animation_entertainment": "Authentic Animated Entertainment",
+                "standup_entertainment": "Authentic Standup / Live Comedy",
+                "music_entertainment": "Authentic Music / Performance",
+                "gaming_entertainment": "Authentic Gaming / Screen Capture",
+                "dance_performance": "Authentic Dance / Performance",
+                "trailer": "Authentic Trailer / Promo",
+            }.get(getattr(results.claim, "content_type", ""), "Authentic Creative Entertainment")
             evidence.append(
                 EvidenceItem(
                     modality="text_claim",
                     confidence=round(results.claim.claim_confidence, 2),
-                    description=f"Authentic Satire / Entertainment: {results.claim.reasoning_trace}",
+                    description=f"{claim_label}: {results.claim.reasoning_trace}",
                 )
             )
 
@@ -58,7 +76,19 @@ class ReportGenerator:
                 if 0 <= i < len(inspections)
             ]
 
-        if results.visual.visual_fake_score > 0.50 or flagged:
+        if profile is not None and profile.is_animated:
+            evidence.append(
+                EvidenceItem(
+                    modality="visual",
+                    confidence=round(profile.confidence, 2),
+                    description=(
+                        f"Format calibration: {profile.label}. The still-image synthesis classifier "
+                        "and chroma/FFT heuristics are not used as manipulation evidence for drawn "
+                        "or CGI frames; the visual score is reported as limited to this medium."
+                    ),
+                )
+            )
+        elif results.visual.visual_fake_score > 0.50 or flagged:
             top_frames = sorted(
                 flagged or inspections, key=lambda f: f.fake_probability, reverse=True
             )[:3]
@@ -99,7 +129,9 @@ class ReportGenerator:
                 )
             )
 
-        if (results.splice.ssim_drop_flag or results.splice.sync_error_rate > 0.40) and not is_satire:
+        if (
+            results.splice.ssim_drop_flag or results.splice.sync_error_rate > 0.40
+        ) and not is_satire and not is_creative:
             cut_str = ", ".join(f"{t:.1f}s" for t in results.splice.cut_timestamps_seconds)
             evidence.append(
                 EvidenceItem(
@@ -125,7 +157,7 @@ class ReportGenerator:
         features: PreprocessedFeatures | None = None,
     ) -> TrustScoreCard:
         """Assembles the TrustScoreCard data object."""
-        evidence_trail = self.build_evidence_trail(results)
+        evidence_trail = self.build_evidence_trail(results, ingestion)
 
         segments = list(features.transcript_segments) if features else []
         full_text = (features.full_transcript_text if features else "") or ""
@@ -194,18 +226,73 @@ class ReportGenerator:
 
         claim_breakdown = card.detector_breakdown["claim_verifier"]
         content_type_raw = str(claim_breakdown.get("content_type", "factual_claim"))
-        is_satire = bool(claim_breakdown.get("is_satire_or_entertainment", False))
+        is_creative = bool(claim_breakdown.get("is_satire_or_entertainment", False)) or (
+            content_type_raw in CREATIVE_CONTENT_TYPES
+        )
         genre_display = content_type_raw.replace("_", " ").title()
-        if is_satire and "satire" not in genre_display.lower() and "comedy" not in genre_display.lower():
-            genre_display += " (Satire / Entertainment)"
 
         satire_notice = ""
-        if is_satire:
+        if is_creative:
+            notices = {
+                "satire_or_parody": (
+                    "Satire / Parody",
+                    "This content is an explicit parody or satire. Exaggerated statements, "
+                    "mock pitches and fictional dramatizations are artistic performance "
+                    "elements, not factual news claims or digital disinformation.",
+                ),
+                "comedy_entertainment": (
+                    "Comedy / Sketch",
+                    "This content is a comedy or sketch performance. Jokes, staged situations "
+                    "and fictional dialogue are creative expression, not factual news claims.",
+                ),
+                "film_entertainment": (
+                    "Film / Movie",
+                    "This content is a scripted film or movie clip. Character dialogue, cast "
+                    "and plot events are fictional narrative elements, not factual news claims "
+                    "or digital disinformation.",
+                ),
+                "animation_entertainment": (
+                    "Animation / Cartoon",
+                    "This content is animated entertainment. Drawn or CGI characters and "
+                    "scripted dialogue are the medium itself, not evidence of manipulation.",
+                ),
+                "standup_entertainment": (
+                    "Standup / Live Comedy",
+                    "This content is a standup or live-comedy performance. Staged timing, "
+                    "audience reactions and editorial cuts are performance conventions.",
+                ),
+                "music_entertainment": (
+                    "Music / Performance",
+                    "This content is a music or performance video. Staged visuals and "
+                    "creative editing are part of the format, not factual claims.",
+                ),
+                "gaming_entertainment": (
+                    "Gaming / Screen Capture",
+                    "This content is gaming or screen-capture footage. Synthetic-looking "
+                    "rendering and gameplay edits are expected for the format.",
+                ),
+                "dance_performance": (
+                    "Dance / Performance",
+                    "This content is a dance or performance video. Staged choreography and "
+                    "editorial cuts are part of the format, not factual claims.",
+                ),
+                "trailer": (
+                    "Trailer / Promo",
+                    "This content is a trailer or promo for a creative work. Its scenes are "
+                    "promotional or fictional narrative elements, not factual news claims.",
+                ),
+            }
+            label, detail = notices.get(
+                content_type_raw,
+                (
+                    "Creative Entertainment",
+                    "This content uses scripted or performative conventions that are part of "
+                    "the format, not evidence of fabrication or disinformation.",
+                ),
+            )
             satire_notice = (
                 "\n> [!NOTE]\n"
-                "> **Authentic Creative Entertainment**: This content is classified as comedic satire / parody. "
-                "Fictional pitches, exaggerated statements, and comedic dramatizations are artistic performance elements, "
-                "not factual news claims or digital disinformation.\n"
+                f"> **Authentic {label}**: {detail}\n"
             )
 
         summary_line = ""

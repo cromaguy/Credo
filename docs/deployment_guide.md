@@ -111,16 +111,22 @@ list.
 | `RATE_LIMIT_WINDOW_SECONDS` | `60` | Rate-limit window length |
 | `YOUTUBE_API_KEY` | unset | Optional Data API v3 provenance for YouTube ingestion; failures are recorded, never fatal |
 | `FACT_CHECK_API_KEY` | unset | Optional Google Fact Check Tools lookup for claim verification; failures are traced, never fatal |
+| `WIKIPEDIA_LOOKUP_ENABLED` | `true` | Attributed Wikipedia lookup for the video title/channel; best-effort, never fatal |
+| `WIKIPEDIA_TIMEOUT_SECONDS` | `4` | Per-request timeout for the Wikipedia lookup |
 | `WEIGHTS_DIR` | `./configs/weights` | Meta-learner is looked up at `fusion/meta_learner.json` |
 | `FFMPEG_PATH` | auto | File or directory; also settable from the UI |
-| `LLM_PROVIDER` | `ollama` | `ollama`, `offline`, `openai`, `anthropic` |
+| `LLM_PROVIDER` | `ollama` | `ollama`, `offline`, `openai`, `anthropic`, `custom_openai` |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Use `host.docker.internal` from a container |
 | `OLLAMA_TIMEOUT` | `300` | Seconds per generation; too low silently favours fallback |
 | `ASR_ENABLED` | `true` | `false` synthesizes a transcript from metadata |
 | `ASR_MODEL` | `turbo` | `tiny`…`large-v3-turbo`; large models are downgraded to `turbo` on CPU |
 | `ASR_TIMEOUT_SECONDS` | `600` | CPU transcription is slow; keep this generous |
 | `ASR_AUTO_FALLBACK` | `true` | Fall back to `ASR_FALLBACK_PROVIDER` |
+| `ASR_DURATION_MODE` | `capped` | `capped` (first window), `smart_sample` (start/middle/end), `full` |
+| `ASR_MAX_DURATION_SECONDS` | `120` | Window cap for `capped`/`smart_sample` |
 | `FRAME_SAMPLE_COUNT` | `30` | Clamped to 6–120 |
+| `MAX_VIDEO_DURATION_SECONDS` | `2400` | Remote URLs only; `0` disables |
+| `MAX_DOWNLOAD_SIZE_MB` | `1000` | Remote URLs only; `0` disables |
 | `HF_VISUAL_ENABLED` | `true` | Ignored if torch/transformers are absent |
 | `DEVICE` | `cpu` | `cuda`, `cuda:0`, `mps`, `cpu` |
 
@@ -206,7 +212,7 @@ Base URL: `http://<host>:8000`. All bodies are JSON unless noted.
 GET /health
 ```
 ```json
-{"status": "ok", "service": "credo-api", "version": "0.2.6 Alpha"}
+{"status": "ok", "service": "credo-api", "version": "0.2.8 Alpha"}
 ```
 
 ### Synchronous analysis
@@ -301,8 +307,11 @@ Report files are named `report_<video_id>.json` / `.md` in `REPORTS_DIR`.
 |---|---|
 | `GET/POST /api/v1/settings/media` | `{"frame_sample_count": 6–120}` |
 | `GET /api/v1/settings/transcription` | Current ASR config plus available models/providers/tasks/languages |
-| `POST`/`PUT /api/v1/settings/transcription` | Persist ASR config (`enabled`, `provider`, `model`, `language`, `task`, `auto_fallback`, `fallback_provider`) |
-| `GET/POST /api/v1/settings/llm` | Engine defaults (`provider`, `model`, `base_url`) and available providers |
+| `POST`/`PUT /api/v1/settings/transcription` | Persist ASR config (`enabled`, `provider`, `model`, `language`, `task`, `auto_fallback`, `fallback_provider`, `duration_mode`, `max_duration_seconds`) |
+| `GET/POST/PUT /api/v1/settings/ingestion` | Remote download caps (`max_video_duration_seconds`, `max_download_size_mb`; `0` = unlimited) |
+| `GET /api/v1/settings/secrets` | Credential status per provider — configured/source/preview, never the value |
+| `PUT/DELETE /api/v1/settings/secrets/{name}` | Save or forget `openai_api_key`, `anthropic_api_key`, `youtube_api_key`, `fact_check_api_key` |
+| `GET/POST /api/v1/settings/llm` | Engine defaults (`provider`, `model`, `base_url`), active provider and which cloud keys exist |
 | `POST /api/v1/settings/llm/test` | Connectivity + latency probe; `offline` returns immediately |
 | `POST /api/v1/settings/provider/models` | Lists models from Anthropic/OpenAI with the supplied key |
 | `POST/DELETE /api/v1/settings/tools/ffmpeg` | Validate/persist a custom FFmpeg path, or revert to auto-discovery |
@@ -366,11 +375,13 @@ Current state, stated plainly:
    so running scans are safe. Because the sweep lives in the API process, a crashed
    or stopped API prunes nothing; `0` disables it, and `uploads/` is never swept.
 7. **Download caps apply only to URL ingestion.** `MAX_VIDEO_DURATION_SECONDS`
-   (300) and `MAX_DOWNLOAD_SIZE_MB` (250) are enforced by `IngestionBroker`
-   before and after each `yt-dlp` download; `0` disables either. Local files and
-   `/api/v1/upload` are not limited. Processing caps are separate: audio
-   extraction ends at 180 s, ASR at 120 s, frames are clamped to 6–120, and
-   remote video is downloaded at most at 480p.
+   (2400) and `MAX_DOWNLOAD_SIZE_MB` (1000) are enforced by `IngestionBroker`
+   before and after each `yt-dlp` download; `0` disables either, and both are
+   editable under Settings → Tools → Stream Ingestion. Local files and
+   `/api/v1/upload` are not limited. Processing caps are separate: speech coverage
+   follows the ASR mode (capped window of 120 s by default, sampled
+   start/middle/end windows, or the whole track), frames are clamped to 6–120,
+   and remote video is downloaded at most at 480p.
 8. **LLM prompts send media context off-box** when a cloud provider is selected.
 
 Recommended before exposure: put the service behind an authenticating reverse

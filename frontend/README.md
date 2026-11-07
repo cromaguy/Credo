@@ -101,8 +101,8 @@ src/
     ├── bento/                 AuditTimelineCard, VisualRealismCard,
     │                          AudioVoiceCard, CapsuleEqualizerCard
     ├── inspectors/            ForensicInspectors (frame table, raw signals)
-    ├── views/                 MonitoringView (tools/health), InsightsView (methodology)
-    ├── settings/              SettingsModal, OllamaModelManager, RuntimeLogsPanel
+    ├── views/                 MonitoringView (system health), InsightsView (methodology)
+    ├── settings/              SettingsModal, OllamaModelManager, RuntimeLogsPanel, ApiKeysPanel
     ├── onboarding/            OnboardingWizard (first-run engine setup)
     ├── history/               AuditDrawer (report list, search, rerun, delete)
     └── system/                CatastrophicOutageView, EngineRecoveryPanel
@@ -111,8 +111,15 @@ src/
 ### Navigation
 
 Three tabs: **Verify**, **Monitoring**, **Support**. The left dock adds History,
-AI Engine, and Settings. `SettingsTab` values are `general`, `appearance`,
-`developer`, `productivity`, `engine`, `data`, `tools`, `logs`.
+AI Engine, and Settings.
+
+Settings opens full-screen and is a tree: **General** (Guided setup, Processes),
+**Appearance** (Theme & color, Density), **AI Engine** (Local LLMs → Ollama,
+API Keys, Cloud LLMs → OpenAI/Anthropic), **Tools** (Transcription, Media
+Demuxing, Stream Ingestion, Visual Forensics, Runtime health), **Data** (History &
+cache, Server addresses), **Productivity**, **About**, and **Developer**. Deep
+links still use the `SettingsTab` values `general`, `appearance`, `developer`,
+`productivity`, `engine`, `data`, `tools`, `logs`.
 
 ### Scan lifecycle
 

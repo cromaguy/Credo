@@ -79,11 +79,21 @@ class ClaimVerifierResult(BaseModel):
     veracity_label: str = Field(..., description="Supported, Refuted, or Unrelated")
     content_type: str = Field(
         default="factual_claim",
-        description="satire_or_parody, comedy_entertainment, sponsored_commercial, factual_news_or_claim, or malicious_deception",
+        description=(
+            "Detected format, e.g. animation_entertainment, standup_entertainment, "
+            "satire_or_parody, comedy_entertainment, film_entertainment, music_entertainment, "
+            "gaming_entertainment, sports_entertainment, factual_news_or_claim, "
+            "educational_content, podcast_interview, vlog, tech_review, reaction_video, "
+            "commentary, diy_tutorial, fitness_content, food_content, dance_performance, "
+            "fashion_beauty, trailer, advertisement, malicious_deception, or general_video"
+        ),
     )
     is_satire_or_entertainment: bool = Field(
         default=False,
-        description="True if content is comedic entertainment, parody, satire, or sketch comedy",
+        description=(
+            "True if the content is creative entertainment or performance (animation, "
+            "standup, satire, comedy, film, music, gaming, dance or trailer)"
+        ),
     )
     content_summary: str = Field(
         default="",
@@ -125,7 +135,11 @@ class VisualDetectorResult(BaseModel):
         ..., ge=0.0, le=1.0, description="Probability of synthetic generation"
     )
     forgery_type: str = Field(
-        default="Real", description="Real, FaceSwap, Diffusion_Generated, GAN_Artifact"
+        default="Real",
+        description=(
+            "Real, FaceSwap, Diffusion_Generated, GAN_Artifact, Animated_Medium, or "
+            "Inconclusive when the still-image classifier is not corroborated"
+        ),
     )
     manipulation_mask_paths: list[str] = Field(default_factory=list)
     compression_rate: float = 0.0
@@ -170,6 +184,7 @@ class SpliceDetectorResult(BaseModel):
         default=False, description="True if sharp spatial cuts were detected"
     )
     cut_timestamps_seconds: list[float] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
 
 
 class DetectorResults(BaseModel):

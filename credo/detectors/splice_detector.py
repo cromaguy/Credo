@@ -176,12 +176,22 @@ def estimate_av_sync_offset(
         return 0, None
 
 
+def cap_splice_for_profile(error: float, profile) -> float:
+    """Editorial cuts and staged timing are expected in performance/animation."""
+    if getattr(profile, "is_performance", False) or getattr(profile, "is_animated", False):
+        return min(error, 0.30)
+    return error
+
+
 class SpliceDetector(BaseDetector):
     """Detects temporal cuts, frame splices, and audio-video desynchronization."""
 
     def analyze(
         self, ingestion: IngestionResult, features: PreprocessedFeatures
     ) -> SpliceDetectorResult:
+        from credo.content_profile import profile_for_ingestion
+
+        profile = profile_for_ingestion(ingestion, features.full_transcript_text or "")
         sampling_fps = getattr(features, "sampling_fps", 2.0) or 2.0
         frame_paths = features.enhanced_frame_paths
         wav_path = features.conditioned_audio_path or ""
@@ -199,10 +209,20 @@ class SpliceDetector(BaseDetector):
         else:
             combined_error = 0.6 * sync_error_rate + 0.4 * cut_anomaly
 
+        raw_error = max(0.0, min(1.0, combined_error))
+        combined_error = cap_splice_for_profile(raw_error, profile)
+        notes: list[str] = []
+        if combined_error < raw_error:
+            notes.append(
+                f"{profile.label} content: {len(cut_timestamps)} cut(s) are treated as "
+                "editorial/performance timing, not tampering."
+            )
+
         return SpliceDetectorResult(
-            sync_error_rate=round(max(0.0, min(1.0, combined_error)), 3),
+            sync_error_rate=round(combined_error, 3),
             sync_offset_ms=sync_offset_ms,
             sync_measurable=sync_error_rate is not None,
             ssim_drop_flag=has_cuts,
             cut_timestamps_seconds=cut_timestamps,
+            notes=notes,
         )

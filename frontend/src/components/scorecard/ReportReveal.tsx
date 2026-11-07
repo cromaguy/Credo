@@ -70,17 +70,17 @@ export const ReportReveal: React.FC<ReportRevealProps> = ({ scorecard, stage }) 
           Credo Verdict
         </span>
         <div
-          className="w-16 h-16 rounded-3xl flex items-center justify-center"
+          className="inline-flex items-center gap-3 px-6 py-3.5 rounded-2xl"
           style={{ backgroundColor: meta.bg }}
         >
-          <VerdictIcon className="w-8 h-8" style={{ color: meta.color }} />
+          <VerdictIcon className="w-8 h-8 shrink-0" style={{ color: meta.color }} />
+          <h2
+            className="text-3xl sm:text-4xl font-extrabold font-display tracking-tight leading-none"
+            style={{ color: meta.color }}
+          >
+            {meta.word}
+          </h2>
         </div>
-        <h2
-          className="text-3xl sm:text-4xl font-extrabold font-display tracking-tight"
-          style={{ color: meta.color }}
-        >
-          {meta.word}
-        </h2>
         <p className="text-xs text-[var(--text-muted)] max-w-sm leading-relaxed">{meta.line}</p>
       </div>
     );

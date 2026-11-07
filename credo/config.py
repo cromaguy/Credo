@@ -69,6 +69,8 @@ class Settings(BaseSettings):
     openai_api_key: str | None = None
     anthropic_api_key: str | None = None
     fact_check_api_key: str | None = None
+    wikipedia_lookup_enabled: bool = True
+    wikipedia_timeout_seconds: float = 4.0
     youtube_api_key: str | None = None
 
     # Optional learned frame classifier. When torch/transformers are missing the

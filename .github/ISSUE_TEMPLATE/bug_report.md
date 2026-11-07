@@ -28,7 +28,7 @@ A concise description of what should have occurred.
 - FFmpeg / ffprobe Version: [e.g. 7.1 — see `GET /api/v1/system/tools`]
 - AI engine: [Ollama model, OpenAI, Anthropic, or Offline Heuristics]
 - Credo Version / Git Commit: [e.g. `main` @ commit hash]
-- Relevant runtime log lines: [from Settings → Developer → Logs or `GET /api/v1/system/logs`]
+- Relevant runtime log lines: [from Settings → Developer → Runtime logs or `GET /api/v1/system/logs`]
 
 ## Additional Context
 Add any other relevant context or screenshots here.

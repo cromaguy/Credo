@@ -3,6 +3,7 @@
 import logging
 
 from credo.config import settings
+from credo.content_profile import CONTENT_TYPE_BY_GENRE, FICTION_GENRES, profile_for_ingestion
 from credo.detectors.llm_client import BaseLLMClient
 from credo.detectors.rag.fact_check_client import search_fact_checks
 from credo.errors import PipelineToolError
@@ -13,6 +14,10 @@ from .base import BaseDetector
 logger = logging.getLogger(__name__)
 
 MAX_FACT_CHECK_EVIDENCE = 3
+
+ENTERTAINMENT_CONTENT_TYPES = {
+    genre: CONTENT_TYPE_BY_GENRE[genre] for genre in FICTION_GENRES
+}
 
 
 class ClaimVerifier(BaseDetector):
@@ -53,48 +58,122 @@ class ClaimVerifier(BaseDetector):
         forensic_context: str = "",
     ) -> ClaimVerifierResult:
         active_client = llm_client or self.llm_client
+        profile = profile_for_ingestion(ingestion, features.full_transcript_text or "")
         claim_text = features.full_transcript_text or ingestion.title or ""
-        context_str = f"Title: {ingestion.title or ''}. Description: {ingestion.description or ''}"
+        context_str = (
+            f"Title: {ingestion.title or ''}. Channel/uploader: {ingestion.uploader or ''}. "
+            f"Platform: {ingestion.platform.value}. Duration: {ingestion.duration_seconds:.0f}s. "
+            f"Description: {ingestion.description or ''}"
+        )
         upload_meta = {
+            "title": ingestion.title or "",
             "platform": ingestion.platform.value,
             "upload_timestamp": ingestion.upload_timestamp,
             "duration_seconds": ingestion.duration_seconds,
             "uploader": ingestion.uploader or "",
         }
 
+        reference_snippets: list[str] = []
+        if getattr(settings, "wikipedia_lookup_enabled", True):
+            from credo.knowledge import lookup_wikipedia
+
+            reference_snippets = lookup_wikipedia(
+                ingestion.title,
+                ingestion.uploader,
+                timeout=float(getattr(settings, "wikipedia_timeout_seconds", 4.0) or 4.0),
+            )
+        reference_block = ""
+        if reference_snippets:
+            reference_block = (
+                "\nReference context (Wikipedia, attributed; use it for the series/channel "
+                "identity and do not contradict it without evidence):\n"
+                + "\n".join(f"- {snippet}" for snippet in reference_snippets)
+            )
+
         eval_result = active_client.verify_claim(
             claim_text=claim_text,
-            context=context_str,
+            context=context_str + reference_block,
             upload_metadata=upload_meta,
             forensic_context=forensic_context,
         )
 
         content_type = str(eval_result.get("content_type") or "factual_claim")
         is_satire = bool(eval_result.get("is_satire_or_entertainment", False))
-        if is_satire and content_type == "factual_claim":
-            content_type = "satire_or_parody"
-        content_summary = str(eval_result.get("content_summary") or "").strip()
-
-        if is_satire:
-            fact_check_evidence = [
-                "Fact-check registry: Satirical entertainment / parody; exempt from factual claim dispute records."
-            ]
-            trace_note = ""
-        else:
-            fact_check_evidence, trace_note = self._fact_check_lookup(
-                (claim_text or context_str).strip()
-            )
-
+        veracity = str(eval_result.get("veracity_label") or "Supported")
+        confidence = float(eval_result.get("claim_confidence", 0.5))
         reasoning_trace = str(eval_result.get("reasoning_trace") or "")
 
+        if (
+            not is_satire
+            and profile.genre not in ("other", "deception")
+            and content_type in ("factual_claim", "factual_news_or_claim", "")
+        ):
+            content_type = CONTENT_TYPE_BY_GENRE.get(profile.genre, content_type)
+
+        creative_genre = profile.genre in ENTERTAINMENT_CONTENT_TYPES
+        if profile.genre not in ("other",) and profile.confidence >= 0.60:
+            if creative_genre:
+                was_entertainment = is_satire
+                is_satire = True
+                content_type = ENTERTAINMENT_CONTENT_TYPES[profile.genre]
+                if veracity.lower() == "refuted" or confidence < 0.60:
+                    veracity = "Supported"
+                    confidence = max(confidence, 0.85)
+                if not was_entertainment:
+                    reasoning_trace = (
+                        reasoning_trace
+                        + f" Format calibration: {profile.label} identified from the source metadata; "
+                        "fictional or staged content in this format is authentic entertainment, not a "
+                        "factual claim. Visual cuts and stylised frames are expected for the medium."
+                    ).strip()
+            elif profile.genre == "deception":
+                content_type = "malicious_deception"
+                is_satire = False
+            else:
+                content_type = CONTENT_TYPE_BY_GENRE.get(profile.genre, content_type)
+                is_satire = False
+
+        if veracity.strip().lower() == "refuted" and confidence > 0.35:
+            confidence = 0.35
+            reasoning_trace = (
+                reasoning_trace
+                + " Claim confidence is capped at 0.35 because the verdict is Refuted and "
+                "this field measures confidence in credibility."
+            ).strip()
+
+        content_summary = str(eval_result.get("content_summary") or "").strip()
+
+        lookup_query = " ".join(
+            part for part in (ingestion.title, ingestion.uploader) if part
+        ) or (claim_text or context_str).strip()
+        fact_check_evidence, trace_note = self._fact_check_lookup(lookup_query)
+        if is_satire:
+            if content_type == "satire_or_parody":
+                registry_note = "Satirical entertainment / parody"
+            elif content_type == "film_entertainment":
+                registry_note = "Film/movie entertainment; scripted narrative"
+            else:
+                registry_note = f"Creative entertainment ({profile.label})"
+            fact_check_evidence = [
+                f"Fact-check registry: {registry_note}; exempt from factual claim dispute records.",
+                *fact_check_evidence,
+            ]
+
+        if reference_snippets:
+            trace_note = (
+                f"\nReference lookup: {len(reference_snippets)} Wikipedia article(s) supplied "
+                "as attributed context."
+            )
+
         return ClaimVerifierResult(
-            claim_confidence=float(eval_result.get("claim_confidence", 0.5)),
-            veracity_label=eval_result.get("veracity_label", "Supported"),
+            claim_confidence=confidence,
+            veracity_label=veracity,
             content_type=content_type,
             is_satire_or_entertainment=is_satire,
             content_summary=content_summary,
             retrieved_evidence=[
                 *fact_check_evidence,
+                *reference_snippets,
                 *list(eval_result.get("retrieved_evidence") or []),
             ],
             reasoning_trace=(reasoning_trace + trace_note).strip(),

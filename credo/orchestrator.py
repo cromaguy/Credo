@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
 from credo.config import TranscriptionRuntimeConfig
+from credo.content_profile import profile_for_ingestion
 from credo.detectors.audio_detector import AudioDetector
 from credo.detectors.claim_verifier import ClaimVerifier
 from credo.detectors.llm_client import BaseLLMClient
@@ -26,7 +27,7 @@ def _pct(value: float | None) -> str:
     return f"{(value or 0.0) * 100:.1f}%"
 
 
-def _build_forensic_context(features, visual, audio, splice) -> str:
+def _build_forensic_context(features, visual, audio, splice, profile=None) -> str:
     """Summarises measured detector output for the claim/reasoning model."""
     summary = visual.signal_summary or {}
     top_frames = sorted(
@@ -63,6 +64,13 @@ def _build_forensic_context(features, visual, audio, splice) -> str:
                 f"{_pct(splice.sync_error_rate)}."
             ),
             f"Transcript excerpt: {transcript[:500]!r}.",
+            (
+                f"Format: {profile.label} (confidence {profile.confidence:.2f}; signals: "
+                f"{', '.join(profile.reasons) or 'none'}). Do not treat an expected artefact of "
+                "this format as tampering."
+                if profile is not None
+                else "Format: not classified."
+            ),
         ]
     )
 
@@ -129,6 +137,9 @@ class CredoPipeline:
             features = self.preprocessor.process(
                 ingestion, notify_fn=notify, is_cancelled=is_cancelled, asr_config=asr_config
             )
+            content_profile = profile_for_ingestion(
+                ingestion, features.full_transcript_text or ""
+            )
         except ScanCancelledException:
             # A deliberate stop is not a preprocessing failure; reporting it as one
             # hid the real error that preceded it.
@@ -172,7 +183,7 @@ class CredoPipeline:
         notify(2, "detectors", "Correlating transcript claims with measured forensic signals...", 70)
         try:
             forensic_context = _build_forensic_context(
-                features, visual_result, audio_result, splice_result
+                features, visual_result, audio_result, splice_result, profile=content_profile
             )
             claim_result = self.claim_verifier.analyze(
                 ingestion, features, llm_client=llm_client, forensic_context=forensic_context

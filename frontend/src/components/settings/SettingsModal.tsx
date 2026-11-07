@@ -119,7 +119,7 @@ const ChoiceCard: React.FC<{
   <button
     onClick={onClick}
     aria-pressed={selected}
-    className={`p-3.5 rounded-2xl text-left transition-all cursor-pointer flex flex-col ${
+    className={`p-4 rounded-2xl text-left transition-all cursor-pointer flex flex-col ${
       selected
         ? 'bg-accent-active font-bold'
         : 'bg-[var(--bg-app)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill)]'
@@ -129,9 +129,9 @@ const ChoiceCard: React.FC<{
       {icon}
       {selected && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
     </span>
-    <span className="text-sm font-bold font-display block mt-2.5">{title}</span>
+    <span className="text-[15px] font-bold font-display block mt-3">{title}</span>
     {hint && (
-      <span className="text-[10px] block mt-1 opacity-70 leading-snug">{hint}</span>
+      <span className="text-[11px] block mt-1 opacity-70 leading-snug">{hint}</span>
     )}
     {status && (
       <span className="block mt-1.5">
@@ -148,15 +148,15 @@ const SettingCard: React.FC<{
   right?: React.ReactNode;
   children?: React.ReactNode;
 }> = ({ icon, title, description, right, children }) => (
-  <div className="p-4 rounded-2xl bg-[var(--bg-app)]">
+  <div className="p-5 rounded-2xl bg-[var(--bg-app)]">
     <div className="flex items-start justify-between gap-3">
       <div className="min-w-0">
-        <span className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)]">
+        <span className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
           {icon}
           {title}
         </span>
         {description && (
-          <p className="text-[11px] text-[var(--text-muted)] mt-1 leading-snug">{description}</p>
+          <p className="text-xs text-[var(--text-muted)] mt-1 leading-snug">{description}</p>
         )}
       </div>
       {right && <div className="shrink-0">{right}</div>}
@@ -1114,7 +1114,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             <section className="space-y-2">
               {isEngineRoot && (
-                <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono pb-1">
+                <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono pb-1">
                   AI models
                 </h4>
               )}
@@ -1129,7 +1129,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="space-y-7">
           {leavesOf(currentNode).map((leaf) => (
             <section key={leaf.id} className="space-y-3">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
+              <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
                 {leaf.label}
               </h4>
               <div key={leaf.id} className={direction === 'forward' ? 'animate-settings-forward' : 'animate-settings-back'}>
@@ -1313,7 +1313,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="flex flex-col items-center justify-center text-center gap-3 py-8">
               <CredoLogo size="xl" />
               <span className="px-2.5 py-1 rounded-full bg-[var(--bg-pill)] text-[11px] font-mono font-semibold text-[var(--text-secondary)]">
-                v{appInfo?.version ? appInfo.version.replace(/^v/i, '') : '0.2.6 Alpha'}
+                v{appInfo?.version ? appInfo.version.replace(/^v/i, '') : '0.2.8 Alpha'}
               </span>
             </div>
 
@@ -1453,7 +1453,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         return (
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
+              <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
                 Provider & testing
               </h4>
               <button
@@ -2122,7 +2122,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
 
             <div className="flex items-center justify-between gap-2 pb-1">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
+              <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
                 Transcription Engine
               </h4>
               <div className="flex items-center gap-2">
@@ -2138,7 +2138,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             <div className={transcription.enabled ? 'space-y-4' : 'space-y-4 opacity-40 pointer-events-none'}>
               <div>
-                <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono mb-2">
+                <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono mb-2">
                   Primary Engine
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -2161,7 +2161,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               {transcription.provider === 'faster-whisper' && (
                 <div>
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono mb-2">
+                  <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono mb-2">
                     Model Size
                   </h4>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
@@ -2180,7 +2180,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               )}
 
               <div>
-                <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono mb-2">
+                <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono mb-2">
                   Coverage & Duration Mode
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -2207,22 +2207,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   />
                 </div>
                 {(transcription.duration_mode ?? 'capped') === 'capped' && (
-                  <div className="flex items-center gap-2 mt-2 px-1">
-                    <span className="text-[11px] font-mono text-[var(--text-muted)]">Capped limit:</span>
-                    {[60, 120, 180, 300].map((sec) => (
-                      <button
-                        key={sec}
-                        type="button"
-                        onClick={() => void saveTranscription({ ...transcription, max_duration_seconds: sec })}
-                        className={`px-2 py-0.5 rounded text-[11px] font-mono transition-all ${
-                          (transcription.max_duration_seconds ?? 120) === sec
-                            ? 'bg-[var(--accent-lime)] text-black font-bold shadow-sm'
-                            : 'bg-[var(--bg-app)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                        }`}
-                      >
-                        {sec}s
-                      </button>
-                    ))}
+                  <div className="mt-3">
+                    <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono mb-2">
+                      Capped limit
+                    </h4>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      {[60, 120, 180, 300].map((sec) => (
+                        <ChoiceCard
+                          key={sec}
+                          icon={<Zap className="w-5 h-5 stroke-[2]" />}
+                          title={`${sec}s`}
+                          selected={(transcription.max_duration_seconds ?? 120) === sec}
+                          onClick={() =>
+                            void saveTranscription({ ...transcription, max_duration_seconds: sec })
+                          }
+                        />
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>
@@ -2251,7 +2252,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               <div>
                 <div className="flex items-center justify-between pb-1 mb-2">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
+                  <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
                     Fallback Chain
                   </h4>
                   <div className="flex items-center gap-2">
@@ -2292,7 +2293,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         const durationOptions = [
           { label: '10 min', seconds: 600 },
           { label: '20 min', seconds: 1200 },
-          { label: '40 min (Default)', seconds: 2400 },
+          { label: '40 min', seconds: 2400, hint: 'Default' },
           { label: '60 min', seconds: 3600 },
           { label: 'Unlimited', seconds: 0 },
         ];
@@ -2300,7 +2301,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         const sizeOptions = [
           { label: '250 MB', mb: 250 },
           { label: '500 MB', mb: 500 },
-          { label: '1 GB (Default)', mb: 1000 },
+          { label: '1 GB', mb: 1000, hint: 'Default' },
           { label: '2 GB', mb: 2000 },
           { label: 'Unlimited', mb: 0 },
         ];
@@ -2324,65 +2325,55 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             </SettingCard>
 
-            <div className="p-4 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-subtle)] space-y-4">
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
-                    Max Video Ingestion Duration
-                  </h4>
-                  <span className="text-xs font-mono font-bold text-[var(--accent-cyan)]">
-                    {currentDuration === 0 ? 'Unlimited (No limit)' : `${Math.round(currentDuration / 60)} min (${currentDuration}s)`}
-                  </span>
-                </div>
-                <p className="text-xs text-[var(--text-secondary)] mb-3">
-                  Videos longer than this limit will be rejected at ingestion. Set higher for podcasts, TV shows, and long-form YouTube sketches.
-                </p>
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                  {durationOptions.map((opt) => (
-                    <button
-                      key={opt.seconds}
-                      type="button"
-                      onClick={() => void handleSaveIngestion(opt.seconds, currentSize)}
-                      className={`px-3 py-2 rounded-xl text-xs font-mono font-semibold transition-all cursor-pointer border ${
-                        currentDuration === opt.seconds
-                          ? 'bg-[var(--accent-lime)] text-black border-[var(--accent-lime)] font-bold shadow-sm'
-                          : 'bg-[var(--bg-app)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)]'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
+                  Max video duration
+                </h4>
+                <span className="text-xs font-mono font-bold text-[var(--accent-cyan)]">
+                  {currentDuration === 0 ? 'Unlimited' : `${Math.round(currentDuration / 60)} min`}
+                </span>
               </div>
+              <p className="text-xs text-[var(--text-secondary)]">Rejects longer videos at ingestion.</p>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                {durationOptions.map((opt) => (
+                  <ChoiceCard
+                    key={opt.seconds}
+                    icon={<Film className="w-5 h-5 stroke-[2]" />}
+                    title={opt.label}
+                    hint={opt.hint}
+                    selected={currentDuration === opt.seconds}
+                    onClick={() => void handleSaveIngestion(opt.seconds, currentSize)}
+                  />
+                ))}
+              </div>
+            </div>
 
-              <div className="border-t border-[var(--border-subtle)] pt-4">
-                <div className="flex items-center justify-between mb-2">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
-                    Max Download Size Limit
-                  </h4>
-                  <span className="text-xs font-mono font-bold text-[var(--accent-cyan)]">
-                    {currentSize === 0 ? 'Unlimited (No limit)' : `${currentSize >= 1000 ? `${(currentSize / 1000).toFixed(1)} GB` : `${currentSize} MB`}`}
-                  </span>
-                </div>
-                <p className="text-xs text-[var(--text-secondary)] mb-3">
-                  Rejects file downloads that exceed estimated size to conserve local bandwidth and disk space.
-                </p>
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                  {sizeOptions.map((opt) => (
-                    <button
-                      key={opt.mb}
-                      type="button"
-                      onClick={() => void handleSaveIngestion(currentDuration, opt.mb)}
-                      className={`px-3 py-2 rounded-xl text-xs font-mono font-semibold transition-all cursor-pointer border ${
-                        currentSize === opt.mb
-                          ? 'bg-[var(--accent-lime)] text-black border-[var(--accent-lime)] font-bold shadow-sm'
-                          : 'bg-[var(--bg-app)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)]'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
+                  Max download size
+                </h4>
+                <span className="text-xs font-mono font-bold text-[var(--accent-cyan)]">
+                  {currentSize === 0
+                    ? 'Unlimited'
+                    : currentSize >= 1000
+                      ? `${(currentSize / 1000).toFixed(1)} GB`
+                      : `${currentSize} MB`}
+                </span>
+              </div>
+              <p className="text-xs text-[var(--text-secondary)]">Rejects downloads above this size.</p>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                {sizeOptions.map((opt) => (
+                  <ChoiceCard
+                    key={opt.mb}
+                    icon={<Download className="w-5 h-5 stroke-[2]" />}
+                    title={opt.label}
+                    hint={opt.hint}
+                    selected={currentSize === opt.mb}
+                    onClick={() => void handleSaveIngestion(currentDuration, opt.mb)}
+                  />
+                ))}
               </div>
             </div>
           </div>
@@ -2398,7 +2389,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               Calibrated frame sampling depth and computer vision forensics.
             </p>
             <div>
-              <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono mb-2">
+              <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono mb-2">
                 Frame Sampling
               </h4>
               <div className="grid grid-cols-3 gap-2.5">
@@ -2513,13 +2504,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/50 backdrop-blur-xl select-none ${
+      className={`fixed inset-0 z-50 bg-black/20 select-none ${
         entering ? 'animate-modal-overlay-in' : 'animate-modal-overlay-out'
       }`}
     >
       <div
-        className={`w-full max-w-4xl rounded-3xl bg-[var(--bg-surface)] shadow-2xl overflow-hidden flex flex-col h-[min(88vh,44rem)] origin-center will-change-transform ${
-          entering ? 'animate-modal-panel-in' : 'animate-modal-panel-out'
+        className={`w-full h-full bg-[var(--bg-app-acrylic)] backdrop-blur-xl shadow-2xl overflow-hidden flex flex-col origin-center will-change-transform ${
+          entering ? 'animate-settings-panel-in' : 'animate-modal-panel-out'
         }`}
         onClick={(e) => e.stopPropagation()}
       >
@@ -2530,50 +2521,54 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         />
 
         <div
-          className={`px-6 py-4 bg-[var(--bg-app-acrylic)] backdrop-blur-xl ${
+          className={`relative px-7 sm:px-9 py-5 overflow-hidden ${
             entering ? 'animate-modal-content-in' : ''
           }`}
         >
-          <div className="flex items-center gap-3">
-            <Settings className="w-5 h-5 text-[var(--accent-lime)] stroke-[2.2]" />
-            <h3 className="text-base font-bold text-[var(--text-primary)] font-display tracking-tight">
+          <Settings
+            aria-hidden="true"
+            className="absolute -right-4 -top-10 w-44 h-44 sm:w-56 sm:h-56 text-[var(--accent-lime)] opacity-[0.07] animate-gear-spin pointer-events-none"
+          />
+
+          <div className="relative flex items-center gap-3">
+            <h3 className="text-2xl sm:text-3xl font-bold text-[var(--text-primary)] font-display tracking-tight">
               Settings
             </h3>
             <button
               onClick={onClose}
               aria-label="Close"
-              className="ml-auto w-8 h-8 rounded-full flex items-center justify-center bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer shrink-0"
+              className="ml-auto w-9 h-9 rounded-full flex items-center justify-center bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer shrink-0"
             >
-              <X className="w-4 h-4 stroke-[2]" />
+              <X className="w-5 h-5 stroke-[2]" />
             </button>
           </div>
 
-          <div className="mt-3 flex items-center gap-3 min-w-0">
+          <div className="relative mt-6 flex items-center gap-3 min-w-0">
             <div className="flex items-center gap-1 flex-wrap min-w-0 flex-1">
               {breadcrumb.map((crumb, index) => {
                 const isLast = index === breadcrumb.length - 1;
                 return (
                   <React.Fragment key={crumb.id}>
                     {isLast ? (
-                      <span className="text-[11px] font-bold text-[var(--text-primary)]">
+                      <span className="text-sm font-bold text-[var(--text-primary)]">
                         {crumb.label}
                       </span>
                     ) : (
                       <button
                         onClick={() => goToNode(crumb.id)}
-                        className="text-[11px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                        className="text-sm font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
                       >
                         {crumb.label}
                       </button>
                     )}
-                    {!isLast && <ChevronRight className="w-3 h-3 text-[var(--text-muted)]" />}
+                    {!isLast && <ChevronRight className="w-3.5 h-3.5 text-[var(--text-muted)]" />}
                   </React.Fragment>
                 );
               })}
             </div>
 
-            <div className="relative w-48 sm:w-64 shrink-0">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] stroke-[2.2]" />
+            <div className="relative w-52 sm:w-80 shrink-0">
+              <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] stroke-[2.2]" />
               <input
                 type="text"
                 value={query}
@@ -2586,24 +2581,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   }
                 }}
                 placeholder="Search settings"
-                className="w-full pl-9 pr-8 py-2 rounded-full bg-[var(--bg-pill)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                className="w-full pl-10 pr-9 py-2.5 rounded-full bg-[var(--bg-pill)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
               />
               {query && (
                 <button
                   onClick={() => setQuery('')}
                   aria-label="Clear search"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
                 >
-                  <X className="w-3 h-3" />
+                  <X className="w-3.5 h-3.5" />
                 </button>
               )}
             </div>
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row flex-1 overflow-hidden bg-[var(--bg-app-acrylic)]">
+        <div className="flex flex-col sm:flex-row flex-1 overflow-hidden">
           <div
-            className={`w-full sm:w-60 p-3 bg-[var(--bg-app-acrylic)] backdrop-blur-xl flex sm:flex-col gap-1 overflow-x-auto sm:overflow-y-auto shrink-0 ${
+            className={`w-full sm:w-64 p-4 flex sm:flex-col gap-1.5 overflow-x-auto sm:overflow-y-auto shrink-0 ${
               entering ? 'animate-modal-content-in modal-stagger-1' : ''
             }`}
           >
@@ -2615,13 +2610,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   key={node.id}
                   onClick={() => goToNode(node.id, true)}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl text-xs font-semibold transition-colors duration-150 cursor-pointer ${
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-semibold transition-colors duration-150 cursor-pointer whitespace-nowrap sm:whitespace-normal ${
                     isActive
                       ? 'bg-accent-active font-bold animate-nav-select'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill)]'
                   }`}
                 >
-                  {Icon && <Icon className="w-4 h-4 stroke-[2] shrink-0" />}
+                  {Icon && <Icon className="w-[18px] h-[18px] stroke-[2] shrink-0" />}
                   <span className="truncate">{node.label}</span>
                 </button>
               );
@@ -2629,14 +2624,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           <div
-            className={`flex-1 flex flex-col overflow-hidden bg-[var(--bg-surface)] rounded-tl-[2rem] ${
+            className={`flex-1 flex flex-col overflow-hidden bg-[var(--bg-surface)] rounded-tl-[2rem] sm:rounded-tl-[2.5rem] ${
               entering ? 'animate-modal-content-in modal-stagger-2' : ''
             }`}
           >
-            <div className="flex-1 overflow-y-auto px-6 sm:px-7 pt-5 pb-6">
+            <div className="flex-1 overflow-y-auto px-7 sm:px-10 pt-6 pb-8">
               <div
                 key={`${currentNode.id}:${trimmedQuery ? 'search' : 'view'}`}
-                className={`space-y-4 ${
+                className={`space-y-5 ${
                   direction === 'up'
                     ? 'animate-settings-up'
                     : direction === 'down'

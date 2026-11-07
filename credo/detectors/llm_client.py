@@ -9,6 +9,7 @@ from typing import Any, Dict
 import requests
 
 from credo.config import settings
+from credo.content_profile import CONTENT_TYPE_BY_GENRE, FICTION_GENRES
 from credo.errors import PipelineToolError
 from credo.utils.tool_health import record_tool_run
 
@@ -154,27 +155,98 @@ SPONSOR_MARKERS = [
 ]
 
 
+ENTERTAINMENT_CONTENT_TYPES = {
+    genre: CONTENT_TYPE_BY_GENRE[genre] for genre in FICTION_GENRES
+}
+
+CONTENT_TYPE_CHOICES = " | ".join(
+    f'"{value}"'
+    for value in dict.fromkeys(
+        [
+            *CONTENT_TYPE_BY_GENRE.values(),
+            "sponsored_commercial",
+            "factual_claim",
+            "general_video",
+        ]
+    )
+)
+
+
+def _source_context(context: str) -> str:
+    """Drops the attributed Wikipedia block before inferring the video format.
+
+    A biography can mention "films" or "series"; that identifies the person, not
+    the format of this upload. Wikipedia stays in the LLM prompt as identity
+    context, but format detection only sees the title, channel and description.
+    """
+    return re.split(
+        r"\s*Reference context\s*\(", context or "", maxsplit=1
+    )[0].strip()
+
+
+def _has_explicit_satire_cue(text: str) -> bool:
+    return bool(
+        re.search(
+            r"\b(?:parody|spoof|satire|satirical|mockumentary|comedy|comedic|sketch|skit|roast|prank|funny|humor|humour)\b",
+            text or "",
+            re.IGNORECASE,
+        )
+    )
+
+
+def _default_entertainment_summary(profile: Any, source_title: str, uploader: str) -> str:
+    """Builds a format-specific summary when the model invents a different show."""
+    creator = uploader or "the credited channel"
+    title = source_title or "This video"
+    if profile.is_animated:
+        return (
+            f"{title} is an animated episode published by {creator}. The clip shows "
+            "scripted animated characters and dialogue rather than live-action footage "
+            "of a real event."
+        )
+    if profile.genre == "movie":
+        return (
+            f"{title} is a film/movie clip published by {creator}. The title and "
+            "description identify the film, cast and synopsis; scripted performances "
+            "and editorial cuts are expected rather than factual news claims."
+        )
+    if profile.genre == "standup":
+        return (
+            f"{title} is a standup/live-comedy performance published by {creator}. "
+            "Staged timing, audience reactions and editorial cuts are performance "
+            "conventions rather than factual claims."
+        )
+    return (
+        f"{title} is authentic {profile.label.lower()} published by {creator}. "
+        "Its scripted or performative conventions are the format itself, not evidence "
+        "of fabrication or disinformation."
+    )
+
+
 def detect_content_genre(
     claim_text: str = "", context: str = "", uploader: str = ""
 ) -> tuple[str, bool]:
-    """Classifies content into genre categories and identifies satire/entertainment."""
-    combined = f"{claim_text} {context} {uploader}".lower()
+    """Classifies content into genre categories and identifies creative entertainment."""
+    from credo.content_profile import detect_content_profile
 
-    for scam in SCAM_TRIGGERS:
-        if scam in combined:
-            return "malicious_deception", False
-
-    up_lower = (uploader or "").lower().strip()
-    if any(creator in up_lower or creator in combined for creator in COMEDY_CHANNELS_AND_CREATORS):
-        return "satire_or_parody", True
-
-    if any(kw in combined for kw in COMEDY_GENRE_KEYWORDS):
-        return "satire_or_parody", True
-
+    source_context = _source_context(context)
+    combined = f"{claim_text} {source_context} {uploader}".lower()
+    profile = detect_content_profile(
+        title=source_context,
+        uploader=uploader,
+        transcript=claim_text,
+    )
+    if profile.genre == "deception":
+        return "malicious_deception", False
+    if profile.genre in CONTENT_TYPE_BY_GENRE:
+        content_type = CONTENT_TYPE_BY_GENRE[profile.genre]
+        if profile.is_entertainment or profile.genre in FICTION_GENRES:
+            return content_type, True
+        if profile.genre != "other":
+            return content_type, False
     if any(news in combined for news in FACTUAL_NEWS_KEYWORDS):
         return "factual_news_or_claim", False
-
-    return "factual_news_or_claim", False
+    return "general_video", False
 
 
 def clean_metadata_context(text: str) -> str:
@@ -207,12 +279,29 @@ def post_process_verification(
     provider_name: str = "LLM",
 ) -> dict[str, Any]:
     """Validates LLM output, applies satire/entertainment safety nets, and normalizes schema."""
+    from credo.content_profile import detect_content_profile
+
     uploader = str(upload_metadata.get("uploader", ""))
-    genre_hint, pre_is_satire = detect_content_genre(claim_text, context, uploader)
+    source_context = _source_context(context)
+    profile = detect_content_profile(
+        title=source_context,
+        uploader=uploader,
+        transcript=claim_text,
+    )
+    genre_hint, pre_is_entertainment = detect_content_genre(
+        claim_text, source_context, uploader
+    )
+    profile_specific = profile.genre not in ("other", "deception") and profile.confidence >= 0.60
 
     raw_content_type = str(parsed.get("content_type") or "").strip().lower()
     raw_is_satire = bool(parsed.get("is_satire_or_entertainment", False))
-    if raw_content_type in ("satire_or_parody", "comedy_entertainment", "parody", "satire", "comedy"):
+    if raw_content_type in (
+        "satire_or_parody",
+        "comedy_entertainment",
+        "parody",
+        "satire",
+        "comedy",
+    ):
         raw_is_satire = True
 
     veracity = parsed.get("veracity_label", "Supported")
@@ -224,11 +313,35 @@ def post_process_verification(
         reasoning = " ".join(str(item) for item in raw_reasoning)
     else:
         reasoning = str(raw_reasoning or f"{provider_name} claim evaluation completed.")
-    content_type = raw_content_type or genre_hint or "factual_news_or_claim"
-    is_satire = raw_is_satire or pre_is_satire
+
+    content_type = raw_content_type or genre_hint or CONTENT_TYPE_BY_GENRE["other"]
+    is_satire = raw_is_satire or pre_is_entertainment or (
+        profile.is_entertainment and profile.confidence >= 0.60
+    )
+
+    if profile_specific:
+        content_type = CONTENT_TYPE_BY_GENRE[profile.genre]
+        is_satire = bool(profile.is_entertainment or profile.genre in FICTION_GENRES)
+    elif profile.genre == "deception":
+        content_type = "malicious_deception"
+        is_satire = False
+    elif profile.genre == "other":
+        if not _has_explicit_satire_cue(f"{source_context} {claim_text}"):
+            if content_type in (
+                "satire_or_parody",
+                "comedy_entertainment",
+                "parody",
+                "satire",
+                "comedy",
+            ):
+                content_type = "general_video"
+                is_satire = False
 
     if is_satire:
-        content_type = "satire_or_parody"
+        if profile.genre in ENTERTAINMENT_CONTENT_TYPES:
+            content_type = ENTERTAINMENT_CONTENT_TYPES[profile.genre]
+        elif content_type in ("", "factual_claim", "factual_news_or_claim", "general_video"):
+            content_type = "satire_or_parody"
         if (
             veracity == "Refuted"
             or confidence < 0.60
@@ -239,35 +352,114 @@ def post_process_verification(
         ):
             veracity = "Supported"
             confidence = max(confidence, 0.92)
-            reasoning = (
-                "Video verified as authentic comedic entertainment and satirical parody. "
-                "Audiovisual presentation, character dialogue, and mock pitches conform to standard creative parody "
-                "conventions rather than factual claims or deceptive disinformation."
-                + _reasoning_suffix(forensic_context)
-            )
+            if profile.is_animated:
+                reasoning = (
+                    "Video verified as authentic animated/illustrated entertainment. "
+                    "Drawings, CGI and stylised motion are expected for this medium rather than "
+                    "evidence of synthetic manipulation."
+                    + _reasoning_suffix(forensic_context)
+                )
+            elif profile.genre == "standup":
+                reasoning = (
+                    "Video verified as authentic standup/live-comedy performance. Staged timing, "
+                    "audience reactions and editorial cuts are performance conventions rather than "
+                    "factual claims or deceptive disinformation."
+                    + _reasoning_suffix(forensic_context)
+                )
+            elif profile.genre == "movie":
+                reasoning = (
+                    "Video verified as authentic film/movie entertainment. The title and "
+                    "description identify the film, cast and synopsis, so scripted performances "
+                    "and editorial cuts are expected rather than evidence of fabrication."
+                    + _reasoning_suffix(forensic_context)
+                )
+            elif profile.genre in ("satire", "comedy"):
+                reasoning = (
+                    "Video verified as authentic comedic performance. A staged sketch, parody "
+                    "or comedic narrative is creative expression rather than a factual news "
+                    "claim or deceptive disinformation."
+                    + _reasoning_suffix(forensic_context)
+                )
+            else:
+                reasoning = (
+                    f"Video verified as authentic {profile.label.lower()}. Its scripted or "
+                    "performative conventions are the format itself, not evidence of "
+                    "fabrication or disinformation."
+                    + _reasoning_suffix(forensic_context)
+                )
+
+    if str(veracity).strip().lower() == "refuted" and confidence > 0.35:
+        confidence = 0.35
+        reasoning = (
+            reasoning
+            + " Claim confidence is capped at 0.35 because the verdict is Refuted and this "
+            "field measures confidence in credibility."
+        ).strip()
+
+    source_title = str(upload_metadata.get("title") or "").strip()
+    if not source_title:
+        title_match = re.search(r"Title:\s*([^.;]+)", context, re.IGNORECASE)
+        source_title = title_match.group(1).strip() if title_match else ""
+    source_identity = f"{source_title} {uploader}".strip()
 
     evidence = sanitize_retrieved_evidence(
         parsed.get("retrieved_evidence"), claim_text, context, veracity
     )
-    if is_satire and not any("satire" in ev.lower() or "parody" in ev.lower() for ev in evidence):
-        evidence.insert(0, "Genre Registry: Corroborated authentic satirical parody / comedic entertainment.")
+    format_label = (
+        profile.label if profile.genre != "other" else content_type.replace("_", " ").title()
+    )
+    if is_satire and not any("genre registry" in ev.lower() for ev in evidence):
+        evidence.insert(
+            0,
+            f"Genre Registry: Corroborated authentic {format_label.lower()}.",
+        )
+    if profile.is_entertainment and source_identity:
+        evidence.insert(
+            0,
+            f"Source identity: {source_title or 'untitled video'} — channel "
+            f"{uploader or 'unknown'} (format: {profile.label}).",
+        )
 
     events = sanitize_matched_events(parsed.get("matched_historical_events"))
 
     raw_summary = str(parsed.get("content_summary") or "").strip()
+    source_text = f"{source_identity} {source_context}".lower()
+    conflicting_format_terms = ("parod", "satir", "spoof", "reality show", "talk show")
+    claims_other_format = any(term in raw_summary.lower() for term in conflicting_format_terms)
+    source_says_other_format = any(term in source_text for term in conflicting_format_terms)
+    if (
+        raw_summary
+        and profile.is_entertainment
+        and profile.genre not in ("satire", "comedy")
+        and claims_other_format
+        and not source_says_other_format
+    ):
+        raw_summary = _default_entertainment_summary(profile, source_title, uploader)
+
+    if (
+        reasoning
+        and profile.is_entertainment
+        and profile.genre not in ("satire", "comedy")
+        and not source_says_other_format
+        and any(term in reasoning.lower() for term in conflicting_format_terms)
+    ):
+        reasoning = (
+            f"Video verified as authentic {profile.label.lower()}. The source metadata "
+            "identifies this format, so scripted performances, editorial cuts and stylised "
+            "presentation are expected rather than evidence of fabrication or disinformation."
+            + _reasoning_suffix(forensic_context)
+        )
+
     if not raw_summary:
         if is_satire:
-            creator_name = uploader or "the creator"
-            if "shark tank" in (context + " " + claim_text).lower() or "sasta" in (context + " " + claim_text).lower():
-                raw_summary = (
-                    f"Authentic comedic sketch and satirical parody by {creator_name} spoofing the reality TV series 'Shark Tank India' (titled 'Sasta Shaark Tank'). "
-                    "The video features exaggerated caricatures of celebrity judges and absurd, humorous startup pitches created for entertainment."
-                )
-            else:
-                raw_summary = (
-                    f"Authentic comedic entertainment and satirical performance by {creator_name}. "
-                    "The narrative presents humorous dramatizations, comedic dialogue, and creative sketches rather than factual news assertions."
-                )
+            raw_summary = _default_entertainment_summary(profile, source_title, uploader)
+        elif profile.genre not in ("other", "deception"):
+            raw_summary = (
+                f"{source_title or 'This video'} is a {profile.label.lower()} published by "
+                f"{uploader or 'the credited channel'}. The assessment is based on the title, "
+                "transcript and measured signals; the format is stated so its conventions are "
+                "not mistaken for tampering."
+            )
         else:
             raw_summary = (
                 "Editorial media content presenting factual assertions, topical commentary, or public reportage."
@@ -318,21 +510,33 @@ class RuleBasedClaimVerifier(BaseLLMClient):
 
         genre, is_satire = detect_content_genre(claim_text, context, uploader)
         if is_satire:
+            from credo.content_profile import detect_content_profile
+
+            profile = detect_content_profile(
+                title=_source_context(context),
+                uploader=uploader,
+                transcript=claim_text,
+            )
+            format_label = (
+                profile.label
+                if profile.genre != "other"
+                else genre.replace("_", " ").title()
+            )
             return {
                 "veracity_label": "Supported",
                 "claim_confidence": 0.95,
                 "content_type": genre,
                 "is_satire_or_entertainment": True,
                 "reasoning_trace": (
-                    "Content categorized as authentic satirical parody / comedic entertainment. "
-                    "The video depicts humorous sketches, parody characterizations, and comedic dramatizations "
-                    "rather than factual assertions or malicious deception. Editorial cuts and dramatized claims "
-                    "represent standard comedic artistic expression."
+                    f"Content categorized as authentic {format_label.lower()}. "
+                    "The video's scripted, staged or performative conventions are the "
+                    "format itself, not factual assertions or malicious deception. Editorial "
+                    "cuts and dramatized claims represent standard creative expression."
                     + _reasoning_suffix(forensic_context, _OFFLINE_CAVEAT)
                 ),
                 "retrieved_evidence": [
-                    "Genre Registry: Corroborated authentic satirical parody / comedic entertainment.",
-                    "Narrative Analysis: Fictional pitches and comedic dialogue conform to standard satire conventions rather than deceptive claims.",
+                    f"Genre Registry: Corroborated authentic {format_label.lower()}.",
+                    "Narrative Analysis: Scripted or performative dialogue conforms to the format's conventions rather than deceptive claims.",
                 ],
                 "matched_historical_events": [],
             }
@@ -453,7 +657,7 @@ class OllamaClient(BaseLLMClient):
                 "repeat_penalty": repeat_penalty,
                 "repeat_last_n": 128,
                 "num_predict": num_predict,
-                "num_ctx": 4096,
+                "num_ctx": 8192,
             },
         }
         return requests.post(f"{self.base_url}/api/generate", json=payload, timeout=self.timeout)
@@ -591,17 +795,43 @@ class OllamaClient(BaseLLMClient):
         forensic_excerpt = (forensic_context or "not provided")[:700]
         uploader = str(upload_metadata.get("uploader", ""))
 
-        genre_hint, pre_is_satire = detect_content_genre(claim_text, clean_ctx, uploader)
+        from credo.content_profile import detect_content_profile
+
+        source_ctx = _source_context(clean_ctx)
+        genre_hint, pre_is_entertainment = detect_content_genre(
+            claim_text, source_ctx, uploader
+        )
+        profile = detect_content_profile(
+            title=source_ctx,
+            uploader=uploader,
+            transcript=claim_text,
+        )
         genre_guidance = ""
-        if pre_is_satire:
-            genre_guidance = (
-                "\n\nGENRE DETECTED: This video is identified as COMEDY / PARODY / SKETCH ENTERTAINMENT. "
-                "Classify 'content_type' as 'satire_or_parody' or 'comedy_entertainment', set 'is_satire_or_entertainment' to true, "
-                "and set 'veracity_label' to 'Supported' (authentic entertainment). Do NOT treat comedic sketches, parodies of TV shows "
-                "(such as Shark Tank), or absurd jokes as factual disinformation."
+        if profile.genre != "other":
+            detected_type = CONTENT_TYPE_BY_GENRE.get(profile.genre, "general_video")
+            is_creative = bool(
+                profile.is_entertainment or profile.genre in FICTION_GENRES
             )
-        schema = """{
-  "content_type": "satire_or_parody" | "comedy_entertainment" | "factual_news_or_claim" | "sponsored_commercial" | "malicious_deception",
+            guidance = (
+                f"\n\nDETECTED FORMAT: This upload is identified as {profile.label.upper()}. "
+                f"Use content_type '{detected_type}'. "
+            )
+            if is_creative:
+                guidance += (
+                    "This is creative/performance content: set 'is_satire_or_entertainment' "
+                    "to true and veracity_label to 'Supported' when the claims are fictional "
+                    "or staged. Do not treat scripting, jokes, songs, gameplay or drawn/CGI "
+                    "frames as fabrication."
+                )
+            else:
+                guidance += (
+                    "This is NOT satire or parody: set 'is_satire_or_entertainment' to false. "
+                    "Evaluate its factual claims normally; do not excuse false assertions as "
+                    "entertainment."
+                )
+            genre_guidance = guidance
+        schema = f"""{{
+  "content_type": {CONTENT_TYPE_CHOICES},
   "is_satire_or_entertainment": true | false,
   "content_summary": "2-3 sentences explaining what this video is actually about: the creator, characters, storyline, core theme, and context",
   "veracity_label": "Supported" | "Refuted" | "Unrelated",
@@ -612,8 +842,10 @@ class OllamaClient(BaseLLMClient):
     "Specific inconsistency or context verification note"
   ],
   "matched_historical_events": []
-}"""
+}}"""
         prompt = f"""You are a specialized digital media forensics fact-checker analyzing a viral social media video reel.
+
+SOURCE IDENTITY (authoritative): title "{upload_metadata.get('title', '')}" by channel "{uploader}". If the title or channel names a known series, film, creator or programme, use that identity. Never describe the video as a parody, spin-off or episode of a different show unless the source text says so. Do not invent plot details, characters or crossovers.
 
 Evaluate the video's claim against the provided multimodal context to identify contextual mismatches or historical recycling:
 - Extracted Video Claim/Transcript: "{claim_excerpt}"
@@ -622,9 +854,12 @@ Evaluate the video's claim against the provided multimodal context to identify c
 - Measured forensic signals from the independent detectors: "{forensic_excerpt}"{genre_guidance}
 
 GUIDELINES:
-1. Distinguish between channel sponsor deals/affiliate links, comedy/parody sketches, and factual assertions. Never treat a sponsor ad or affiliate promo as the video's core claim.
-2. COMEDY / PARODY / ENTERTAINMENT: If the video is comedic entertainment, parody, or satire (e.g. parodying a reality show like Shark Tank, a fictional skit, or comedy performance), classify veracity_label as "Supported" (authentic entertainment) with high confidence. Do NOT refute a comedy video for containing fictional, joke, or absurd inventions; it is authentic satire, not fabricated disinformation.
-3. If the video claims to present serious real-world news or investigative assertions that are false or fabricated, classify veracity_label as "Refuted".
+1. Distinguish between channel sponsor deals/affiliate links, creative entertainment, and factual assertions. Never treat a sponsor ad or affiliate promo as the video's core claim.
+2. FORMAT FIRST: Identify the actual format from the title, channel, description, transcript and the detected format above. Choose exactly one content_type that names it. Use 'satire_or_parody' only when the upload explicitly parodies or satirises something; ordinary comedy sketches, standup, films, animation, music, gaming, trailers and dance are not automatically satire.
+3. For creative/performance formats (animation, standup, satire/parody, comedy, film/movie, music, gaming, dance, trailer), set is_satire_or_entertainment to true and veracity_label to 'Supported' when the content is scripted or staged. Do NOT refute fiction for containing invented events.
+4. If the video claims to present serious real-world news or investigative assertions that are false or fabricated, classify veracity_label as "Refuted".
+5. Cite only what the measured numbers show. Do not call audio synthetic when the audio score is below 0.50, and do not call frames synthetic when the visual mode is heuristic or the content is animation/CGI.
+6. The Wikipedia reference is for source identity only (film, series, creator or channel). Do not infer this upload's format from a person's biography, and do not invent a crossover.
 Respond ONLY with a valid JSON object matching this exact schema:
 {schema}
 IMPORTANT: Never output placeholder strings like '<evidence snippet>' or '<event name>'. Provide actual factual observations or verification records specific to this claim."""
@@ -638,7 +873,7 @@ Respond ONLY with JSON matching this schema and cite the measured signals in rea
 
         used_model = self._resolve_configured_model()
         try:
-            resp = self._generate(prompt, repeat_penalty=1.1, num_predict=450, model=used_model)
+            resp = self._generate(prompt, repeat_penalty=1.1, num_predict=700, model=used_model)
             if resp.status_code == 404 and "model" in resp.text.lower():
                 replacement = self._resolve_model(used_model)
                 if replacement and replacement != used_model:
@@ -648,13 +883,13 @@ Respond ONLY with JSON matching this schema and cite the measured signals in rea
                     )
                     used_model = replacement
                     resp = self._generate(
-                        prompt, repeat_penalty=1.1, num_predict=450, model=used_model
+                        prompt, repeat_penalty=1.1, num_predict=700, model=used_model
                     )
             if resp.status_code >= 500 and "token repeat" in resp.text.lower():
                 logger.warning(
                     f"Ollama ({used_model}) aborted on a repeated-token loop; retrying with a compact prompt."
                 )
-                resp = self._generate(compact_prompt, repeat_penalty=1.2, num_predict=320)
+                resp = self._generate(compact_prompt, repeat_penalty=1.2, num_predict=700)
             if resp.status_code >= 500 and "token repeat" in resp.text.lower():
                 escalation = self._larger_installed_model(used_model)
                 if escalation:
@@ -664,12 +899,60 @@ Respond ONLY with JSON matching this schema and cite the measured signals in rea
                     )
                     used_model = escalation
                     resp = self._generate(
-                        prompt, repeat_penalty=1.1, num_predict=450, model=escalation
+                        prompt, repeat_penalty=1.1, num_predict=700, model=escalation
                     )
             if resp.status_code == 200:
                 data = resp.json()
                 raw_response = data.get("response", "{}")
-                parsed = json.loads(raw_response)
+                try:
+                    parsed = json.loads(raw_response)
+                except json.JSONDecodeError as parse_error:
+                    logger.warning(
+                        "Ollama (%s) returned malformed/truncated JSON (%s); retrying with "
+                        "a compact prompt and a larger output budget.",
+                        used_model,
+                        parse_error,
+                    )
+                    retry = self._generate(
+                        compact_prompt,
+                        repeat_penalty=1.2,
+                        num_predict=700,
+                        model=used_model,
+                    )
+                    retry_raw = ""
+                    if retry.status_code == 200:
+                        retry_raw = retry.json().get("response", "{}")
+                        try:
+                            parsed = json.loads(retry_raw)
+                        except json.JSONDecodeError as retry_error:
+                            logger.warning(
+                                "Ollama compact retry also returned malformed JSON (%s): %s",
+                                retry_error,
+                                retry_raw[:500],
+                            )
+                            record_tool_run(
+                                "llm",
+                                False,
+                                f"Ollama {used_model} returned malformed JSON; used offline rules",
+                            )
+                            return RuleBasedClaimVerifier().verify_claim(
+                                claim_text=claim_text,
+                                context=context,
+                                upload_metadata=upload_metadata,
+                                forensic_context=forensic_context,
+                            )
+                    else:
+                        record_tool_run(
+                            "llm",
+                            False,
+                            f"Ollama {used_model} compact retry failed; used offline rules",
+                        )
+                        return RuleBasedClaimVerifier().verify_claim(
+                            claim_text=claim_text,
+                            context=context,
+                            upload_metadata=upload_metadata,
+                            forensic_context=forensic_context,
+                        )
                 record_tool_run("llm", True, f"Ollama {used_model} verified the claim")
                 return post_process_verification(
                     parsed=parsed,
@@ -757,10 +1040,15 @@ class OpenAIClient(BaseLLMClient):
         cleaned_ctx = clean_metadata_context(context)
         system_instruction = (
             "You are a digital media forensics fact-checker analyzing a viral video reel. "
-            "Distinguish between channel sponsor deals, parody/skits, and factual news claims. "
-            "Never evaluate a sponsor promo as the video's core claim. "
+            "Distinguish between channel sponsor deals, parody/skits, animation, standup and "
+            "factual news claims. Never evaluate a sponsor promo as the video's core claim. "
+            "Fictional or staged content in entertainment formats is authentic, not fabricated. "
+            "The title and channel are authoritative: never attribute the video to a different "
+            "show, film or creator, and do not invent crossovers or plot details. "
+            "Never claim an artefact the measured numbers do not show. "
             "Assess whether the video claim is authentic, recycled, or fabricated. "
             "Respond ONLY with a valid JSON object matching keys: "
+            "content_type, is_satire_or_entertainment, "
             "veracity_label (Supported/Refuted), claim_confidence (float 0.0-1.0), "
             "reasoning_trace (5-7 sentences citing the measured visual/audio/splice numbers), "
             "retrieved_evidence (list of strings), "
@@ -846,10 +1134,15 @@ class AnthropicClient(BaseLLMClient):
         cleaned_ctx = clean_metadata_context(context)
         system_instruction = (
             "You are a digital media forensics fact-checker analyzing a viral video reel. "
-            "Distinguish between channel sponsor deals, parody/skits, and factual news claims. "
-            "Never evaluate a sponsor promo as the video's core claim. "
+            "Distinguish between channel sponsor deals, parody/skits, animation, standup and "
+            "factual news claims. Never evaluate a sponsor promo as the video's core claim. "
+            "Fictional or staged content in entertainment formats is authentic, not fabricated. "
+            "The title and channel are authoritative: never attribute the video to a different "
+            "show, film or creator, and do not invent crossovers or plot details. "
+            "Never claim an artefact the measured numbers do not show. "
             "Assess whether the video claim is authentic, recycled, or fabricated. "
             "Respond ONLY with a valid JSON object matching keys: "
+            "content_type, is_satire_or_entertainment, "
             "veracity_label (Supported/Refuted), claim_confidence (float 0.0-1.0), "
             "reasoning_trace (5-7 sentences citing the measured visual/audio/splice numbers), "
             "retrieved_evidence (list of strings), "

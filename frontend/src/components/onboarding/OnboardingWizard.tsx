@@ -1,5 +1,16 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, ArrowLeft, ArrowRight, Check, Cpu, Loader2, RefreshCw, Zap } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Cloud,
+  HardDrive,
+  Loader2,
+  RefreshCw,
+  ShieldCheck,
+  Zap,
+} from 'lucide-react';
 import type { LLMConfig, OllamaStatus } from '../../types/credo';
 import { OllamaModelManager } from '../settings/OllamaModelManager';
 import { EngineRecoveryPanel } from '../system/EngineRecoveryPanel';
@@ -30,7 +41,7 @@ const STEP_META = [
   },
   {
     title: 'Choose your engine',
-    subtitle: 'Ollama runs a real model locally. The offline engine needs nothing at all.',
+    subtitle: 'A local model, a hosted provider, or built-in heuristics — all three read claims.',
   },
   {
     title: 'Optional API keys',
@@ -43,6 +54,11 @@ const STEP_META = [
 ];
 
 const LAST_STEP = 4;
+
+const CLOUD_DEFAULT_MODEL = {
+  openai: 'gpt-4o-mini',
+  anthropic: 'claude-3-5-sonnet-20241022',
+} as const;
 
 export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   isOpen,
@@ -59,6 +75,10 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   const [backendUp, setBackendUp] = useState(apiOnline === true);
   const [setupState, setSetupState] = useState<'idle' | 'running' | 'done' | 'error'>('idle');
   const [setupMessage, setSetupMessage] = useState<string | null>(null);
+  const [engineInfo, setEngineInfo] = useState<{
+    has_openai_key?: boolean;
+    has_anthropic_key?: boolean;
+  } | null>(null);
 
   useEffect(() => {
     if (apiOnline === true) setBackendUp(true);
@@ -122,6 +142,16 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     }
   }, [isOpen, step, probeOllama]);
 
+  useEffect(() => {
+    if (!isOpen || (step !== 2 && step !== 4)) return;
+    fetch('/api/v1/settings/llm', { cache: 'no-store' })
+      .then((resp) => (resp.ok ? resp.json() : null))
+      .then((data) => {
+        if (data) setEngineInfo(data);
+      })
+      .catch(() => {});
+  }, [isOpen, step]);
+
   if (!isOpen) return null;
 
   const backendReady = backendUp || apiOnline === true;
@@ -133,11 +163,26 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         : isModelInstalled(localConfig.model || '', ollamaStatus.models))
   );
   const isOllamaSelected = localConfig.provider === 'ollama';
-  const canLeaveEngineStep = localConfig.provider === 'offline' ? backendReady : ollamaReady;
+  const isCloudSelected =
+    localConfig.provider === 'openai' || localConfig.provider === 'anthropic';
+  const cloudProvider: 'openai' | 'anthropic' =
+    localConfig.provider === 'anthropic' ? 'anthropic' : 'openai';
+  const cloudKeyConfigured =
+    cloudProvider === 'anthropic'
+      ? Boolean(engineInfo?.has_anthropic_key)
+      : Boolean(engineInfo?.has_openai_key);
+  const cloudModelValue =
+    localConfig.cloud_models?.[cloudProvider] ??
+    (localConfig.provider === cloudProvider ? localConfig.model ?? '' : '');
+  const canLeaveEngineStep = isOllamaSelected ? ollamaReady : backendReady;
   const activeEngineLabel =
     localConfig.provider === 'offline'
       ? 'Offline heuristics'
-      : `Ollama · ${isAutoModel(localConfig.model) ? 'Auto (installed models)' : localConfig.model}`;
+      : isOllamaSelected
+        ? `Ollama · ${isAutoModel(localConfig.model) ? 'Auto (installed models)' : localConfig.model}`
+        : `${cloudProvider === 'anthropic' ? 'Anthropic' : 'OpenAI'} · ${
+            localConfig.model || CLOUD_DEFAULT_MODEL[cloudProvider]
+          }`;
 
   const goTo = (next: number) => {
     setDirection(next >= step ? 'forward' : 'back');
@@ -154,6 +199,35 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     setLocalConfig(offlineConfig);
     onSaveConfig(offlineConfig);
     onComplete();
+  };
+
+  const activateProvider = (provider: 'offline' | 'ollama') => {
+    setLocalConfig((prev) => {
+      if (provider === 'offline') return { ...prev, provider };
+      const installed = ollamaStatus?.models ?? [];
+      const keepModel =
+        isAutoModel(prev.model) || isModelInstalled(prev.model || '', installed);
+      return { ...prev, provider, model: keepModel ? prev.model : AUTO_OLLAMA_MODEL };
+    });
+  };
+
+  const activateCloud = (provider: 'openai' | 'anthropic') => {
+    setLocalConfig((prev) => ({
+      ...prev,
+      provider,
+      model: prev.cloud_models?.[provider] ?? CLOUD_DEFAULT_MODEL[provider],
+    }));
+  };
+
+  const setCloudModel = (provider: 'openai' | 'anthropic', value: string) => {
+    setLocalConfig((prev) => {
+      const next: LLMConfig = {
+        ...prev,
+        cloud_models: { ...(prev.cloud_models ?? {}), [provider]: value },
+      };
+      if (prev.provider === provider) next.model = value;
+      return next;
+    });
   };
 
   if (step === 0) {
@@ -316,53 +390,59 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                 <div className="lg:col-span-5 space-y-2.5">
                   {[
                     {
-                      id: 'offline',
+                      id: 'offline' as const,
                       label: 'Offline Heuristics',
-                      desc: 'Built-in. Zero setup, instant, deterministic.',
-                      icon: Zap,
+                      detail: 'Built-in · no setup',
+                      icon: ShieldCheck,
+                      ready: true,
                     },
                     {
-                      id: 'ollama',
-                      label: 'Ollama (Local)',
-                      desc: 'A real LLM running on your own hardware.',
-                      icon: Cpu,
+                      id: 'ollama' as const,
+                      label: 'Local LLMs',
+                      detail: ollamaReady
+                        ? `Ollama running${ollamaStatus?.version ? ` · ${ollamaStatus.version}` : ''}`
+                        : 'Ollama daemon stopped',
+                      icon: HardDrive,
+                      ready: ollamaReady,
+                    },
+                    {
+                      id: 'cloud' as const,
+                      label: 'Cloud LLMs',
+                      detail: cloudKeyConfigured
+                        ? `${cloudProvider === 'anthropic' ? 'Anthropic' : 'OpenAI'} key configured`
+                        : 'Add a key on the next step',
+                      icon: Cloud,
+                      ready: cloudKeyConfigured,
                     },
                   ].map((option) => {
                     const Icon = option.icon;
-                    const isSelected = localConfig.provider === option.id;
+                    const isSelected =
+                      option.id === 'cloud' ? isCloudSelected : localConfig.provider === option.id;
                     return (
                       <button
                         key={option.id}
-                        onClick={() => {
-                          const nextModel =
-                            option.id === 'ollama' &&
-                            !isAutoModel(localConfig.model) &&
-                            !isModelInstalled(
-                              localConfig.model || '',
-                              ollamaStatus?.models ?? []
-                            )
-                              ? AUTO_OLLAMA_MODEL
-                              : localConfig.model;
-                          setLocalConfig({
-                            ...localConfig,
-                            provider: option.id as LLMConfig['provider'],
-                            model: nextModel,
-                          });
-                        }}
+                        onClick={() =>
+                          option.id === 'cloud'
+                            ? activateCloud(cloudProvider)
+                            : activateProvider(option.id)
+                        }
                         className={`w-full p-5 rounded-3xl text-left transition-all cursor-pointer ${
                           isSelected
                             ? 'bg-accent-active font-bold'
                             : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill)]'
                         }`}
                       >
-                        <Icon className="w-5 h-5 mb-2 stroke-[2]" />
-                        <span className="text-sm font-bold block mb-1">{option.label}</span>
+                        <span className="flex items-start justify-between">
+                          <Icon className="w-5 h-5 stroke-[2]" />
+                          {isSelected && <Check className="w-4 h-4 stroke-[2.5]" />}
+                        </span>
+                        <span className="text-sm font-bold block mt-2">{option.label}</span>
                         <span
-                          className={`text-[11px] leading-snug ${
+                          className={`text-[11px] block mt-1 leading-snug ${
                             isSelected ? 'opacity-85' : 'text-[var(--text-muted)]'
                           }`}
                         >
-                          {option.desc}
+                          {option.detail}
                         </span>
                       </button>
                     );
@@ -370,18 +450,77 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                 </div>
 
                 <div className="lg:col-span-7 p-5 sm:p-6 rounded-3xl bg-[var(--bg-surface)] self-start">
-                  {isOllamaSelected ? (
+                  {isOllamaSelected && (
                     <OllamaModelManager
                       baseUrl={baseUrl}
                       selectedModel={localConfig.model || AUTO_OLLAMA_MODEL}
                       onSelectModel={(model) => setLocalConfig({ ...localConfig, model })}
                       onStatusChange={setOllamaStatus}
                     />
-                  ) : (
+                  )}
+
+                  {isCloudSelected && (
+                    <div className="space-y-4">
+                      <div className="grid grid-cols-2 gap-2.5">
+                        {(['openai', 'anthropic'] as const).map((provider) => {
+                          const active = localConfig.provider === provider;
+                          const configured =
+                            provider === 'anthropic'
+                              ? Boolean(engineInfo?.has_anthropic_key)
+                              : Boolean(engineInfo?.has_openai_key);
+                          return (
+                            <button
+                              key={provider}
+                              onClick={() => activateCloud(provider)}
+                              className={`p-4 rounded-2xl text-left transition-all cursor-pointer ${
+                                active
+                                  ? 'bg-accent-active font-bold'
+                                  : 'bg-[var(--bg-app)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill)]'
+                              }`}
+                            >
+                              <span className="text-sm font-bold block">
+                                {provider === 'anthropic' ? 'Anthropic' : 'OpenAI'}
+                              </span>
+                              <span
+                                className={`text-[11px] block mt-1 leading-snug ${
+                                  active ? 'opacity-85' : 'text-[var(--text-muted)]'
+                                }`}
+                              >
+                                {configured ? 'Key configured' : 'Key missing'}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div>
+                        <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-2">
+                          Model
+                        </label>
+                        <input
+                          type="text"
+                          value={cloudModelValue}
+                          onChange={(e) => setCloudModel(cloudProvider, e.target.value)}
+                          placeholder={CLOUD_DEFAULT_MODEL[cloudProvider]}
+                          className="w-full px-4 py-3 rounded-2xl bg-[var(--bg-app)] text-xs font-mono text-[var(--text-primary)] focus:outline-none"
+                        />
+                      </div>
+
+                      <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                        {cloudKeyConfigured
+                          ? 'The saved key is used for every claim check; requests are billed by the provider.'
+                          : `No ${
+                              cloudProvider === 'anthropic' ? 'Anthropic' : 'OpenAI'
+                            } key yet — paste one on the next step, or switch to Offline Heuristics.`}
+                      </p>
+                    </div>
+                  )}
+
+                  {!isOllamaSelected && !isCloudSelected && (
                     <p className="text-xs text-[var(--text-muted)] leading-relaxed max-w-xl">
                       The offline heuristic engine ships with Credo and is always available. It
                       applies deterministic rules to the extracted transcript and metadata, so it
-                      needs no downloads and cannot fail to start. Pick Ollama if you want a real
+                      needs no downloads and cannot fail to start. Pick a model engine if you want a
                       language model reading the claims.
                     </p>
                   )}
@@ -390,16 +529,8 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             )}
 
             {step === 3 && (
-              <div className="space-y-4 max-w-2xl mx-auto">
-                <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-                  These keys unlock the optional cloud features: OpenAI and Anthropic for claim
-                  verification, the YouTube Data API for authoritative upload provenance, and Google
-                  Fact Check Tools for ClaimReview evidence. Keys are stored server-side in
-                  data/settings/secrets.json, never sent back to this browser, and can be changed
-                  later under Settings → AI Engine → API Keys. Local Ollama and the offline engine
-                  need none of them.
-                </p>
-                <ApiKeysPanel />
+              <div className="w-full max-w-5xl mx-auto">
+                <ApiKeysPanel compact />
               </div>
             )}
 
@@ -425,6 +556,17 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                       <span className="font-mono">{localConfig.model || 'llama3:latest'}</span>, so
                       claim verification will quietly fall back to the built-in heuristics. Go back
                       and download a model to use a real LLM.
+                    </span>
+                  </div>
+                )}
+
+                {isCloudSelected && !cloudKeyConfigured && (
+                  <div className="p-5 rounded-3xl bg-[var(--accent-orange)]/10 text-[11px] text-[var(--accent-orange)] flex items-start gap-2.5">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[var(--accent-orange)]" />
+                    <span className="leading-relaxed">
+                      No {cloudProvider === 'anthropic' ? 'Anthropic' : 'OpenAI'} key is configured,
+                      so claim verification will quietly fall back to the built-in heuristics. Go
+                      back and paste a key to use a hosted model.
                     </span>
                   </div>
                 )}

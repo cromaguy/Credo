@@ -7,6 +7,7 @@ import numpy as np
 import scipy.io.wavfile as wavfile
 import scipy.signal as signal
 
+from credo.content_profile import profile_for_ingestion
 from credo.schemas import AudioDetectorResult, IngestionResult, PreprocessedFeatures
 
 from .base import BaseDetector
@@ -144,6 +145,11 @@ def _select_audio_track(features: PreprocessedFeatures) -> dict[str, float]:
     return analyze_audio_metrics(features.conditioned_audio_path or "")
 
 
+def cutoff_is_probeable(sample_rate_hz: float) -> bool:
+    """A band limit below 32 kHz is a codec/resample artefact, not vocoder evidence."""
+    return float(sample_rate_hz or 0.0) >= 32000.0
+
+
 def analyze_spectral_cutoff_and_flux(wav_path: str) -> tuple[float, float, float]:
     """
     Analyzes STFT frequency rolloff, high-band attenuation, and normalized spectral flux dynamics
@@ -164,13 +170,31 @@ class AudioDetector(BaseDetector):
     def analyze(
         self, ingestion: IngestionResult, features: PreprocessedFeatures
     ) -> AudioDetectorResult:
+        profile = profile_for_ingestion(ingestion, features.full_transcript_text or "")
         metrics = _select_audio_track(features)
         cutoff_score = metrics["cutoff_score"]
         flux_score = metrics["flux_score"]
         cutoff_khz = metrics["cutoff_khz"]
-        base_score = max(0.0, min(1.0, 0.6 * cutoff_score + 0.4 * flux_score))
+        probeable = cutoff_is_probeable(metrics["sample_rate_hz"])
+        cutoff_usable = probeable and profile.genre != "music"
+        if cutoff_usable:
+            base_score = max(0.0, min(1.0, 0.6 * cutoff_score + 0.4 * flux_score))
+        else:
+            base_score = max(0.0, min(1.0, 0.4 * flux_score))
+        if profile.genre == "music":
+            base_score = min(base_score, 0.45)
 
         reasons: list[str] = []
+        if not probeable:
+            reasons.append(
+                f"Native track is band-limited at {metrics['sample_rate_hz'] / 1000:.1f} kHz "
+                "(codec/resample), so spectral cutoff is not treated as vocoder evidence."
+            )
+        elif profile.genre == "music":
+            reasons.append(
+                "Music/performance audio has no speech-band vocoder baseline; only spectral "
+                "flux is scored."
+            )
         if metrics["available"] < 0.5:
             audio_fake_score = 0.0
             reasons.append("No readable speech track was extracted; audio verdict is inconclusive.")
@@ -187,11 +211,12 @@ class AudioDetector(BaseDetector):
             )
         else:
             audio_fake_score = base_score
-            reasons.append(
-                f"High-band energy ratio {metrics['upper_ratio']:.5f} and "
-                f"6-7.8kHz decay ratio {metrics['decay_ratio']:.4f} give a cutoff score of "
-                f"{cutoff_score:.2f} (detected rolloff near {cutoff_khz:.1f} kHz)."
-            )
+            if cutoff_usable:
+                reasons.append(
+                    f"High-band energy ratio {metrics['upper_ratio']:.5f} and "
+                    f"6-7.8kHz decay ratio {metrics['decay_ratio']:.4f} give a cutoff score of "
+                    f"{cutoff_score:.2f} (detected rolloff near {cutoff_khz:.1f} kHz)."
+                )
             reasons.append(
                 f"Normalized spectral-flux variance {metrics['flux_variance']:.3f} gives a "
                 f"synthesis score of {flux_score:.2f}."
@@ -202,11 +227,15 @@ class AudioDetector(BaseDetector):
             )
 
         audio_fake_score = round(max(0.0, min(1.0, audio_fake_score)), 3)
-        voice_cloned = int(audio_fake_score > 0.50)
+        voice_cloned = int(audio_fake_score > 0.50 and cutoff_usable)
 
         if voice_cloned:
             vocoder_type = "NeuralVocoder_HiFiGAN" if cutoff_khz <= 8.5 else "ElevenLabs_Synthetic"
             reasons.append(f"Combined vocoder evidence {audio_fake_score:.2f} exceeds the 0.50 flag.")
+        elif not probeable:
+            vocoder_type = "Inconclusive_Bandlimited"
+        elif profile.genre == "music":
+            vocoder_type = "Inconclusive_NonSpeech"
         else:
             vocoder_type = "Human_NaturalVocalTract"
 

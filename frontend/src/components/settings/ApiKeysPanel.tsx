@@ -41,8 +41,11 @@ const STATUS_CLASS: Record<SecretEntry['source'], string> = {
  * Provider credentials for the optional cloud APIs. Values are write-only: the
  * backend reports whether a key is configured and where it came from, never the key
  * itself, so nothing here can display or copy a stored secret.
+ *
+ * `compact` drops the heading and per-key copy so onboarding can lay the fields out
+ * as a two-column grid of bare inputs.
  */
-export const ApiKeysPanel: React.FC = () => {
+export const ApiKeysPanel: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
   const [keys, setKeys] = useState<SecretEntry[]>([]);
   const [storage, setStorage] = useState('');
   const [loading, setLoading] = useState(true);
@@ -121,6 +124,96 @@ export const ApiKeysPanel: React.FC = () => {
       setBusy((prev) => ({ ...prev, [name]: false }));
     }
   };
+
+  if (compact) {
+    return (
+      <div className="space-y-2.5">
+        {feedback && (
+          <span
+            className={`flex items-center gap-1.5 text-[11px] font-semibold ${
+              feedback.ok ? 'text-[var(--accent-lime)]' : 'text-[var(--accent-danger)]'
+            }`}
+          >
+            {feedback.ok ? (
+              <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+            ) : (
+              <AlertTriangle className="w-3.5 h-3.5 stroke-[2.5]" />
+            )}
+            {feedback.text}
+          </span>
+        )}
+
+        {loading && keys.length === 0 ? (
+          <span className="flex items-center gap-2 text-[11px] font-mono text-[var(--text-muted)]">
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            Reading credential status…
+          </span>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {keys.map((entry) => {
+              const shown = visible[entry.name] ?? false;
+              const working = busy[entry.name] ?? false;
+              return (
+                <div key={entry.name} className="p-3.5 rounded-2xl bg-[var(--bg-app)]">
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <label
+                      htmlFor={`onboarding-key-${entry.name}`}
+                      className="text-[11px] font-bold text-[var(--text-primary)] truncate"
+                    >
+                      {entry.label}
+                    </label>
+                    <span
+                      className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold whitespace-nowrap ${STATUS_CLASS[entry.source]}`}
+                    >
+                      {STATUS_TEXT[entry.source]}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="relative flex-1">
+                      <input
+                        id={`onboarding-key-${entry.name}`}
+                        type={shown ? 'text' : 'password'}
+                        value={drafts[entry.name] ?? ''}
+                        onChange={(e) =>
+                          setDrafts((prev) => ({ ...prev, [entry.name]: e.target.value }))
+                        }
+                        placeholder={entry.configured ? 'Replace saved key' : 'Paste key'}
+                        autoComplete="off"
+                        spellCheck={false}
+                        className="w-full px-3.5 py-2.5 pr-9 rounded-xl bg-[var(--bg-surface)] text-xs font-mono text-[var(--text-primary)] focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setVisible((prev) => ({ ...prev, [entry.name]: !shown }))}
+                        aria-label={`Toggle ${entry.label} key visibility`}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      >
+                        {shown ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void save(entry.name)}
+                      disabled={working}
+                      aria-label={`Save ${entry.label}`}
+                      title={`Save ${entry.label}`}
+                      className="w-9 h-9 shrink-0 rounded-xl flex items-center justify-center bg-[var(--accent-lime)] text-on-accent hover:opacity-95 transition-all cursor-pointer disabled:opacity-60"
+                    >
+                      {working ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Check className="w-4 h-4 stroke-[2.5]" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-3">

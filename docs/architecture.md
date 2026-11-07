@@ -66,8 +66,9 @@ preprocessing.
 
 ### Ingestion limits
 
-Remote downloads are bounded by `MAX_VIDEO_DURATION_SECONDS` (default 300) and
-`MAX_DOWNLOAD_SIZE_MB` (default 250). Setting either to `0` disables that check.
+Remote downloads are bounded by `MAX_VIDEO_DURATION_SECONDS` (default 2400) and
+`MAX_DOWNLOAD_SIZE_MB` (default 1000), both editable in Settings → Tools → Stream
+Ingestion. Setting either to `0` disables that check.
 
 1. **Before downloading**, yt-dlp metadata is checked: a reported `duration` over
    the limit, or the summed `requested_downloads` / `filesize(_approx)` over the
@@ -258,6 +259,13 @@ frame, `frame_score = 0.75·model_probability + 0.25·heuristic`. If `torch` or
 `mode="heuristic"` and reports the reason in `model_error`; it never presents a
 heuristic average as a model verdict.
 
+**Format calibration** (`content_profile.py`): the classifier was trained on
+photographs, so drawn/CGI frames are not evidence of synthesis. For animation the
+classifier is excluded (`mode="heuristic"`, `forgery_type="Animated_Medium"`) and
+the frame score is capped at 0.30. For other creative formats (standup, comedy,
+music, gaming, sports), a model-only flag with clean frame heuristics is capped at
+0.45 and labelled `Inconclusive` instead of `Diffusion_Generated`.
+
 Frame verdict bands: `>= 0.65` synthetic, `>= 0.45` suspicious, `< 0.30` natural,
 else inconclusive.
 
@@ -300,9 +308,13 @@ audio_fake_score = 0.6·cutoff_score + 0.4·flux_score
 
 Guardrails: no readable audio → score `0.0` with an "inconclusive" note;
 duration < 0.5 s, RMS < 1e-3, or > 75 % silence → the score is capped at `0.25`.
-`voice_clone_label` is `1` above 0.50, and `vocoder_type` is reported as
-`NeuralVocoder_HiFiGAN` (cutoff ≤ 8.5 kHz), `ElevenLabs_Synthetic` otherwise, or
-`Human_NaturalVocalTract` when not flagged. `mode` is always `heuristic`.
+A native track below 32 kHz is a codec/resample limit, not a vocoder rolloff, so
+the cutoff term is dropped (`Inconclusive_Bandlimited`); music/performance audio
+scores flux only and is capped at 0.45 (`Inconclusive_NonSpeech`).
+`voice_clone_label` is `1` only when the probeable combined score exceeds 0.50,
+and `vocoder_type` is `NeuralVocoder_HiFiGAN` (cutoff ≤ 8.5 kHz),
+`ElevenLabs_Synthetic` otherwise, or `Human_NaturalVocalTract` when not flagged.
+`mode` is always `heuristic`.
 
 ### 4.3 Splice / A-V sync — `detectors/splice_detector.py`
 
@@ -328,7 +340,8 @@ combined        = 0.6·sync_error_rate + 0.4·cut_anomaly  (cut_anomaly alone if
 `sync_measurable` is `false` when sampling FPS < 2.0 or no audio/motion series can
 be built; the report prints "not sampled (frames too sparse)". `ssim_drop_flag`
 marks any cut at all — including legitimate editing — so it is a flag, not a
-verdict.
+verdict. For standup, comedy, music, animation and other performance formats the
+combined error is capped at 0.30 and `notes` records that the cuts are editorial.
 
 ### 4.4 Claim & intent — `detectors/claim_verifier.py` + `llm_client.py`
 
@@ -348,13 +361,24 @@ Providers (`create_llm_client`):
 | `anthropic` | `/v1/messages`, key required |
 | `offline` (default fallback) | `RuleBasedClaimVerifier`: scam triggers (crypto giveaway, etc.), crisis-escalation triggers (military deployment, curfew, …), consumer-tech triggers, otherwise a neutral "supported" baseline. Every trace appends a caveat that offline rules cannot verify against live fact databases |
 
-Retrieval is limited to the optional Fact Check Tools lookup. When
-`FACT_CHECK_API_KEY` is set, `detectors/rag/fact_check_client.py` queries
-`claims:search` and up to three ClaimReview matches are prepended to
-`retrieved_evidence`, with the outcome appended to the reasoning trace. A missing
-key, exhausted quota or unreachable API is logged and skipped, never fatal. There is
-still **no vector index and no CLIP embedding**: the rest of `retrieved_evidence`
-comes from the model's own output or the rule engine's templates.
+Retrieval has two independent, optional sources:
+
+- **Fact Check Tools** (`FACT_CHECK_API_KEY`): `detectors/rag/fact_check_client.py`
+  queries `claims:search` with the title and channel (not just the transcript) and
+  prepends up to three ClaimReview matches. This runs for entertainment too; the old
+  code skipped it as soon as it saw satire, which removed the only external source
+  that could identify the series.
+- **Wikipedia** (`WIKIPEDIA_LOOKUP_ENABLED`, default on): `knowledge.py` resolves the
+  title and channel through the MediaWiki search + summary APIs, keeps at most two
+  relevant pages, and supplies short snippets to the prompt and evidence trail as
+  attributed tertiary context (`Wikipedia reference — <page>: … (<url>)`). It is
+  never presented as a primary fact-check, and offline/rate-limited/ambiguous
+  lookups return nothing without failing the scan.
+
+A missing key, exhausted quota or unreachable API is logged and skipped, never
+fatal. There is still **no vector index and no CLIP embedding**, and the claim model
+never receives frame pixels — only the measured visual/audio/splice summary. Format
+identification, not scene understanding, is what the source metadata supplies.
 
 ---
 
@@ -399,8 +423,24 @@ score = 0.25·claim_confidence
 
 If the strongest anomaly (`max(visual, audio, sync, 1 − claim)`) is `>= 0.85`, the
 score is clamped to `0.39`. Confidence is derived from the population standard
-deviation of the four agreement signals and bounded to `[0.55, 0.95]`. When the
+deviation of the four agreement signals and bounded to `[0.10, 0.98]`. When the
 meta-learner is used, this confidence value is still the one reported.
+
+`claim_confidence` means confidence in **credibility**, not confidence in the
+model's own label. A `Refuted` verdict is therefore treated as a claim signal of at
+most 0.20 and its reported confidence is capped at 0.35; otherwise providers that
+return "Refuted, 0.95" would raise the score. Format-aware weights are used when a
+profile is available:
+
+| Format | claim | visual | audio | splice |
+|---|---|---|---|---|
+| Animation / cartoon | 0.50 | 0.10 | 0.20 | 0.20 |
+| Standup / comedy / satire / film / music / performance | 0.45 | 0.15 | 0.20 | 0.20 |
+| General / news | 0.25 | 0.30 | 0.25 | 0.20 |
+
+For animation and performance, the strong-signal clamp considers only synthetic
+audio and a refuted claim, because stylised frames and editorial cuts are expected
+for the medium.
 
 ### 5.3 Explanation
 
@@ -415,10 +455,15 @@ toward manipulated.
 `reporting/scorecard.py` assembles `TrustScoreCard` and writes
 `reports/report_<video_id>.json` and `.md`. Evidence items are emitted when:
 
-- `claim_confidence < 0.50`
-- `visual_fake_score > 0.50` or any frame scored `>= 0.50`
+- `claim_confidence < 0.50` (or when the claim is entertainment, shown as authentic)
+- `visual_fake_score > 0.50` or any frame scored `>= 0.50`, except animation, which
+  emits a format-calibration note instead of a synthesis claim
 - `audio_fake_score > 0.50`
-- a cut was flagged or `sync_error_rate > 0.40`
+- a cut was flagged or `sync_error_rate > 0.40`, except for creative/performance
+  formats (animation, standup, comedy, satire, film, music, dance, trailer) where
+  cuts are editorial
+- a Wikipedia reference was attached, and the source identity is recorded for
+  creative formats
 
 The Markdown report contains the summary table, SHAP table, evidence trail,
 detector breakdown, **§5 per-frame visual inspection** (all inspected frames with
@@ -448,10 +493,17 @@ At import time the module applies persisted overrides from `data/settings/`:
 | File | Written by | Applies to |
 |---|---|---|
 | `media.json` | `POST /settings/media` | `frame_sample_count` |
-| `transcription.json` | `POST/PUT /settings/transcription` | ASR enabled/provider/model/language/task/fallback |
+| `transcription.json` | `POST/PUT /settings/transcription` | ASR enabled/provider/model/language/task/fallback plus `duration_mode` (`capped`, `smart_sample`, `full`) and `max_duration_seconds` |
+| `ingestion.json` | `POST/PUT /settings/ingestion` | `max_video_duration_seconds`, `max_download_size_mb` for remote URLs |
 | `llm.json` | `POST /settings/llm` | provider, model, base URL |
+| `secrets.json` | `PUT/DELETE /settings/secrets/{name}` | saved provider credentials (mode `0600`; values are never returned by the API) |
 | `tools.json` | FFmpeg settings/installer | `ffmpeg_path` |
 | `tool_health.json` | pipeline stages | run history per tool |
+
+Provider precedence: a key saved from the dashboard overrides `.env` for the running
+process; deleting it restores the value the process started with. `LLM_PROVIDERS`
+accepted by the API are `ollama`, `offline`, `openai`, `anthropic` and
+`custom_openai` (the dashboard exposes the first four).
 
 Writes use a temp file plus `os.replace`, so a crash cannot leave partial JSON.
 Corrupt files are logged and ignored.
@@ -490,7 +542,7 @@ Restarting the backend clears them; reports on disk survive.
 
 | Scenario | Actual behaviour |
 |---|---|
-| FFmpeg missing | `PipelineToolError("ffmpeg")` at the first extraction; message points to Settings → Tools |
+| FFmpeg missing | `PipelineToolError("ffmpeg")` at the first extraction; message points to Settings → Tools → Media Demuxing |
 | Local file missing / unreadable | `PipelineToolError("ingestion")` or `("ffprobe")` before any analysis |
 | Download fails or yields no file | `PipelineToolError("yt-dlp")`; no cached artifacts are reused unless the id was pinned |
 | No audio stream | Audio extraction fails the scan; it does not continue with silence |

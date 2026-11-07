@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 
 from credo.config import settings
+from credo.content_profile import profile_for_ingestion
 from credo.schemas import CredibilityVerdict, DetectorResults, IngestionResult
 
 from .rule_combiner import WeightedRuleCombiner
@@ -135,7 +136,8 @@ class MetaLearner:
         Returns: (credibility_score, verdict, confidence_level, feature_vector)
         """
         features = self.extract_feature_vector(ingestion, results)
-        rule_score, rule_verdict, rule_conf = self.fallback.combine(results)
+        profile = profile_for_ingestion(ingestion)
+        rule_score, rule_verdict, rule_conf = self.fallback.combine(results, profile=profile)
         feature_values = [features[name] for name in self.FEATURE_NAMES]
 
         if self.model is not None:
