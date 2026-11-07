@@ -17,7 +17,7 @@ from .youtube_api import fetch_youtube_metadata
 
 logger = logging.getLogger(__name__)
 
-DOWNLOAD_FORMAT = "bestvideo[height<=480]+bestaudio/best[height<=480]/best"
+DOWNLOAD_FORMAT = "bestvideo[height<=1080]+bestaudio/best[height<=1080]/best"
 
 
 def _get_base_ytdlp_opts(ffmpeg_bin: str | None = None) -> dict[str, Any]:
