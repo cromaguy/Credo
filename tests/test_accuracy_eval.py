@@ -46,9 +46,7 @@ def test_manifest_parses_labels_and_skips_comments(tmp_path):
 
 def test_manifest_keeps_one_row_per_path(tmp_path):
     manifest = tmp_path / "manifest.csv"
-    manifest.write_text(
-        "path,label\n/tmp/clip.mp4,fake\n/tmp/clip.mp4,real\n", encoding="utf-8"
-    )
+    manifest.write_text("path,label\n/tmp/clip.mp4,fake\n/tmp/clip.mp4,real\n", encoding="utf-8")
 
     assert len(evaluate_accuracy.load_manifest(manifest)) == 1
 

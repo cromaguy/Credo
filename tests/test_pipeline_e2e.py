@@ -21,9 +21,7 @@ from credo.utils.ffmpeg import find_ffmpeg
 
 def test_pipeline_fails_loudly_for_missing_local_media(tmp_path):
     reports_dir = tmp_path / "reports"
-    pipeline = CredoPipeline(
-        content_lake_dir=str(tmp_path / "lake"), reports_dir=str(reports_dir)
-    )
+    pipeline = CredoPipeline(content_lake_dir=str(tmp_path / "lake"), reports_dir=str(reports_dir))
 
     with pytest.raises(PipelineToolError) as excinfo:
         pipeline.analyze(str(tmp_path / "does-not-exist.mp4"))
@@ -33,9 +31,7 @@ def test_pipeline_fails_loudly_for_missing_local_media(tmp_path):
     assert not list(reports_dir.glob("report_*"))
 
 
-@pytest.mark.skipif(
-    find_ffmpeg() is None, reason="FFmpeg is required for a real local-media scan"
-)
+@pytest.mark.skipif(find_ffmpeg() is None, reason="FFmpeg is required for a real local-media scan")
 def test_pipeline_analyzes_real_local_media(tmp_path, monkeypatch):
     ffmpeg = find_ffmpeg()
     video_path = tmp_path / "clip.mp4"
@@ -66,12 +62,8 @@ def test_pipeline_analyzes_real_local_media(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "asr_enabled", False)
 
     reports_dir = tmp_path / "reports"
-    pipeline = CredoPipeline(
-        content_lake_dir=str(tmp_path / "lake"), reports_dir=str(reports_dir)
-    )
-    card = pipeline.analyze(
-        str(video_path), llm_client=create_llm_client(provider="offline")
-    )
+    pipeline = CredoPipeline(content_lake_dir=str(tmp_path / "lake"), reports_dir=str(reports_dir))
+    card = pipeline.analyze(str(video_path), llm_client=create_llm_client(provider="offline"))
 
     assert card.video_id.startswith("vid_")
     assert 0.0 <= card.credibility_score <= 1.0

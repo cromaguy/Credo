@@ -193,7 +193,9 @@ def transcribe_with_faster_whisper(
 
     model = _load_faster_whisper(model_size, compute_type, device)
 
-    lang_param = None if (not language or language.lower() in ("auto", "none")) else language.strip().lower()
+    lang_param = (
+        None if (not language or language.lower() in ("auto", "none")) else language.strip().lower()
+    )
     task_param = task if task in ("transcribe", "translate") else "transcribe"
 
     segments: List[TranscriptSegment] = []
@@ -213,7 +215,9 @@ def transcribe_with_faster_whisper(
         )
 
         detected_lang = getattr(info, "language", language)
-        logger.info(f"faster-whisper transcribed audio (offset={offset_ms}ms, language={detected_lang}, task={task_param})")
+        logger.info(
+            f"faster-whisper transcribed audio (offset={offset_ms}ms, language={detected_lang}, task={task_param})"
+        )
 
         for segment in segment_iter:
             text = segment.text.strip()
@@ -297,9 +301,7 @@ def transcribe_with_openai_whisper(
             for w in seg.get("words", [])
             if w.get("word", "").strip()
         ]
-        segments.append(
-            TranscriptSegment(text=text, start_ms=start_ms, end_ms=end_ms, words=words)
-        )
+        segments.append(TranscriptSegment(text=text, start_ms=start_ms, end_ms=end_ms, words=words))
 
     if not segments and payload.get("text"):
         full = payload["text"].strip()
@@ -307,6 +309,76 @@ def transcribe_with_openai_whisper(
         segments.append(TranscriptSegment(text=full, start_ms=0, end_ms=1000, words=words))
 
     return segments
+
+
+def align_transcript_with_whisperx(
+    wav_path: str,
+    segments: List[TranscriptSegment],
+    language_code: str = "en",
+    device: str = "cpu",
+) -> List[TranscriptSegment]:
+    """Applies wav2vec2 forced phoneme alignment via WhisperX if available."""
+    if not segments or not Path(wav_path).exists():
+        return segments
+    try:
+        import whisperx
+
+        audio = whisperx.load_audio(wav_path)
+        lang = language_code if language_code and language_code != "auto" else "en"
+        align_model, align_metadata = whisperx.load_align_model(language_code=lang, device=device)
+        whisper_segments = [
+            {
+                "start": s.start_ms / 1000.0,
+                "end": s.end_ms / 1000.0,
+                "text": s.text,
+            }
+            for s in segments
+        ]
+        aligned_result = whisperx.align(
+            whisper_segments,
+            align_model,
+            align_metadata,
+            audio,
+            device,
+            return_char_alignments=False,
+        )
+        new_segments: List[TranscriptSegment] = []
+        for seg in aligned_result.get("segments", []):
+            words = []
+            for w in seg.get("words", []):
+                w_start = int(w.get("start", 0) * 1000)
+                w_end = int(w.get("end", 0) * 1000)
+                w_score = float(w.get("score", 1.0))
+                phonemes = [
+                    {
+                        "phoneme": ph.get("phoneme", ""),
+                        "start_ms": int(ph.get("start", 0) * 1000),
+                        "end_ms": int(ph.get("end", 0) * 1000),
+                        "score": float(ph.get("score", 1.0)),
+                    }
+                    for ph in w.get("phonemes", [])
+                ]
+                words.append(
+                    TranscriptWord(
+                        word=w.get("word", ""),
+                        start_ms=w_start,
+                        end_ms=w_end,
+                        score=w_score,
+                        phonemes=phonemes,
+                    )
+                )
+            new_segments.append(
+                TranscriptSegment(
+                    text=seg.get("text", "").strip(),
+                    start_ms=int(seg.get("start", 0) * 1000),
+                    end_ms=int(seg.get("end", 0) * 1000),
+                    words=words,
+                )
+            )
+        return new_segments if new_segments else segments
+    except Exception as e:
+        logger.debug("WhisperX forced alignment unavailable: %s", e)
+        return segments
 
 
 def extract_transcript(
@@ -333,15 +405,21 @@ def extract_transcript(
         chosen_vtt = vtt_files[0]
         if config and config.language and config.language not in ("auto", "none"):
             lang_match = [
-                f for f in vtt_files
-                if f".{config.language.lower()}." in f.name.lower() or f.name.lower().endswith(f".{config.language.lower()}.vtt")
+                f
+                for f in vtt_files
+                if f".{config.language.lower()}." in f.name.lower()
+                or f.name.lower().endswith(f".{config.language.lower()}.vtt")
             ]
             if lang_match:
                 chosen_vtt = lang_match[0]
         segments: List[TranscriptSegment] = parse_vtt_subtitles(chosen_vtt)
         if segments:
             full_text = " ".join(s.text for s in segments)
-            record_tool_run("whisper", True, f"Parsed {len(segments)} segments from VTT subtitles ({chosen_vtt.name})")
+            record_tool_run(
+                "whisper",
+                True,
+                f"Parsed {len(segments)} segments from VTT subtitles ({chosen_vtt.name})",
+            )
             return segments, full_text, "vtt"
 
     if not config.enabled:
@@ -362,9 +440,7 @@ def extract_transcript(
     try:
         if provider == "openai":
             logger.info(f"Running OpenAI Cloud Whisper on {wav_path} (language={language})...")
-            segments = transcribe_with_openai_whisper(
-                wav_path, language=language, task=task
-            )
+            segments = transcribe_with_openai_whisper(wav_path, language=language, task=task)
             source_tag = "openai_whisper"
         elif provider == "subtitles":
             # Subtitles only mode: if VTT was missing, synthesize or trigger fallback
@@ -439,7 +515,9 @@ def extract_transcript(
                 stage="level_1_preprocessing",
             ) from primary_error
 
-        logger.info(f"Auto-fallback active. Attempting fallback transcription: '{fallback_provider}'...")
+        logger.info(
+            f"Auto-fallback active. Attempting fallback transcription: '{fallback_provider}'..."
+        )
 
         # Attempt Cloud OpenAI if primary was local
         if fallback_provider == "openai" and provider != "openai":
@@ -448,7 +526,9 @@ def extract_transcript(
                 if segments:
                     full_text = " ".join(s.text for s in segments)
                     record_tool_run(
-                        "whisper", True, f"Fallback OpenAI Whisper transcribed {len(segments)} segments"
+                        "whisper",
+                        True,
+                        f"Fallback OpenAI Whisper transcribed {len(segments)} segments",
                     )
                     return segments, full_text, "asr_fallback_openai"
             except Exception as fb_err:

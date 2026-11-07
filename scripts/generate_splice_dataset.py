@@ -61,6 +61,7 @@ generate_synthetic_splice_samples = generate_simulated_splice_manifest
 
 def main():
     from credo.banner import print_banner
+
     print_banner()
 
     parser = argparse.ArgumentParser(description="Simulated Splice Sequence Manifest Generator")

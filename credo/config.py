@@ -481,7 +481,10 @@ def apply_persisted_transcription_settings() -> dict[str, Any]:
         settings.asr_fallback_provider = data["fallback_provider"]
     if data.get("duration_mode") in ASR_DURATION_MODES:
         settings.asr_duration_mode = data["duration_mode"]
-    if isinstance(data.get("max_duration_seconds"), (int, float)) and data["max_duration_seconds"] > 0:
+    if (
+        isinstance(data.get("max_duration_seconds"), (int, float))
+        and data["max_duration_seconds"] > 0
+    ):
         settings.asr_max_duration_seconds = int(data["max_duration_seconds"])
     return data
 
@@ -537,5 +540,6 @@ def save_transcription_settings(
     settings.asr_duration_mode = payload["duration_mode"]
     settings.asr_max_duration_seconds = payload["max_duration_seconds"]
     return path
+
 
 apply_persisted_transcription_settings()

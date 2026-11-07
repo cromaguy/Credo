@@ -140,9 +140,7 @@ class _FakeYoutubeDL:
         (video_dir / "raw_video.mp4").write_bytes(b"0" * 2048)
 
 
-def test_ingestion_records_youtube_provenance_and_prefers_published_at(
-    monkeypatch, tmp_path
-):
+def test_ingestion_records_youtube_provenance_and_prefers_published_at(monkeypatch, tmp_path):
     module = types.ModuleType("yt_dlp")
     module.YoutubeDL = _FakeYoutubeDL
     monkeypatch.setitem(sys.modules, "yt_dlp", module)

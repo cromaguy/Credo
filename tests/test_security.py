@@ -94,7 +94,9 @@ def test_cors_allowlist_permits_only_configured_origins():
     client = _cors_client(["http://localhost:5173"])
     preflight = {"Access-Control-Request-Method": "GET"}
 
-    allowed = client.options("/api/v1/ping", headers={"Origin": "http://localhost:5173", **preflight})
+    allowed = client.options(
+        "/api/v1/ping", headers={"Origin": "http://localhost:5173", **preflight}
+    )
     denied = client.options("/api/v1/ping", headers={"Origin": "https://evil.example", **preflight})
 
     assert allowed.status_code == 200

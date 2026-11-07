@@ -49,6 +49,7 @@ export interface VisualDetectorResult {
   suspicious_frame_indices: number[];
   mode?: 'heuristic' | 'hybrid_model' | string;
   model_id?: string | null;
+  model_fake_probability?: number | null;
   model_error?: string | null;
   frame_inspections?: FrameInspection[];
   signal_summary?: Record<string, number>;
@@ -60,6 +61,10 @@ export interface AudioDetectorResult {
   vocoder_type: string | null;
   spectral_anomaly_freq_khz: number | null;
   mode?: string;
+  model_id?: string | null;
+  model_fake_probability?: number | null;
+  vocals_audio_path?: string | null;
+  background_audio_path?: string | null;
   metrics?: Record<string, number>;
   reasons?: string[];
 }
@@ -89,11 +94,19 @@ export interface ContentMetadata {
   platform?: PlatformSource;
 }
 
+export interface TranscriptPhoneme {
+  phoneme: string;
+  start_ms: number;
+  end_ms: number;
+  score?: number;
+}
+
 export interface TranscriptWord {
   word: string;
   start_ms: number;
   end_ms: number;
   score?: number;
+  phonemes?: TranscriptPhoneme[];
 }
 
 export interface TranscriptSegment {
@@ -122,6 +135,7 @@ export interface TrustScoreCard {
   evidence_trail: EvidenceItem[];
   platform: PlatformSource;
   generated_at: string;
+  manipulation_class?: string;
   content?: ContentMetadata | null;
   transcript?: TranscriptPayload | null;
 }

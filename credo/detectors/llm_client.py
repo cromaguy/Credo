@@ -56,7 +56,11 @@ def sanitize_retrieved_evidence(
         lower_text = text.lower()
         if lower_text in placeholder_tokens or (text.startswith("<") and text.endswith(">")):
             continue
-        if "evidence snippet" in lower_text or "placeholder" in lower_text or "insert evidence" in lower_text:
+        if (
+            "evidence snippet" in lower_text
+            or "placeholder" in lower_text
+            or "insert evidence" in lower_text
+        ):
             continue
         cleaned.append(text)
 
@@ -120,44 +124,129 @@ class BaseLLMClient(ABC):
 
 
 COMEDY_CHANNELS_AND_CREATORS = {
-    "ashish chanchlani", "ashish chanchlani vines", "round2hell", "bb ki vines",
-    "bhuvan bam", "carryminati", "carry minati", "harsh beniwal", "tanmay bhat",
-    "all india bakchod", "aib", "zakir khan", "the viral fever", "tvf", "filtercopy",
-    "the onion", "babylon bee", "snl", "saturday night live", "key and peele",
-    "collegehumor", "smosh", "funny or die", "mostly sane", "be younick",
-    "samay raina", "bassi", "anubhav singh bassi", "munawar faruqui", "rahul subramanian",
+    "ashish chanchlani",
+    "ashish chanchlani vines",
+    "round2hell",
+    "bb ki vines",
+    "bhuvan bam",
+    "carryminati",
+    "carry minati",
+    "harsh beniwal",
+    "tanmay bhat",
+    "all india bakchod",
+    "aib",
+    "zakir khan",
+    "the viral fever",
+    "tvf",
+    "filtercopy",
+    "the onion",
+    "babylon bee",
+    "snl",
+    "saturday night live",
+    "key and peele",
+    "collegehumor",
+    "smosh",
+    "funny or die",
+    "mostly sane",
+    "be younick",
+    "samay raina",
+    "bassi",
+    "anubhav singh bassi",
+    "munawar faruqui",
+    "rahul subramanian",
 }
 
 COMEDY_GENRE_KEYWORDS = {
-    "spoof", "parody", "satire", "sketch", "comedy", "comedian", "funny", "prank",
-    "meme", "sasta", "roast", "standup", "stand-up", "joke", "skit", "vines", "vine",
-    "humor", "humour", "shaark tank", "sasta shaark tank", "sasta shark tank",
-    "gags", "blooper", "bloopers", "satirical",
+    "spoof",
+    "parody",
+    "satire",
+    "sketch",
+    "comedy",
+    "comedian",
+    "funny",
+    "prank",
+    "meme",
+    "sasta",
+    "roast",
+    "standup",
+    "stand-up",
+    "joke",
+    "skit",
+    "vines",
+    "vine",
+    "humor",
+    "humour",
+    "shaark tank",
+    "sasta shaark tank",
+    "sasta shark tank",
+    "gags",
+    "blooper",
+    "bloopers",
+    "satirical",
 }
 
 FACTUAL_NEWS_KEYWORDS = {
-    "breaking news", "press conference", "ministry of", "official statement",
-    "reuters", "associated press", "bbc news", "cnn news", "ndtv", "investigative report",
-    "white house", "parliament", "bulletin", "curfew", "military deployment",
+    "breaking news",
+    "press conference",
+    "ministry of",
+    "official statement",
+    "reuters",
+    "associated press",
+    "bbc news",
+    "cnn news",
+    "ndtv",
+    "investigative report",
+    "white house",
+    "parliament",
+    "bulletin",
+    "curfew",
+    "military deployment",
 }
 
 SCAM_TRIGGERS = [
-    "crypto giveaway", "free bitcoin", "double your money", "send btc", "send eth",
-    "guaranteed return", "elon musk giveaway", "doubling cryptocurrency",
+    "crypto giveaway",
+    "free bitcoin",
+    "double your money",
+    "send btc",
+    "send eth",
+    "guaranteed return",
+    "elon musk giveaway",
+    "doubling cryptocurrency",
 ]
 
 SPONSOR_MARKERS = [
-    "download winzo", "winzo", "onelink.me", "bit.ly", "use code", "coupon code",
-    "discount code", "affiliate", "sponsor", "get rs ", "get ₹", "100% cashback",
-    "referral code", "referral link", "download link", "install now", "bonus cash",
-    "trade on", "1xbet", "parimatch", "stake.com", "my11circle", "dream11",
-    "nordvpn.com", "expressvpn", "surfshark", "rs 50", "₹50",
+    "download winzo",
+    "winzo",
+    "onelink.me",
+    "bit.ly",
+    "use code",
+    "coupon code",
+    "discount code",
+    "affiliate",
+    "sponsor",
+    "get rs ",
+    "get ₹",
+    "100% cashback",
+    "referral code",
+    "referral link",
+    "download link",
+    "install now",
+    "bonus cash",
+    "trade on",
+    "1xbet",
+    "parimatch",
+    "stake.com",
+    "my11circle",
+    "dream11",
+    "nordvpn.com",
+    "expressvpn",
+    "surfshark",
+    "rs 50",
+    "₹50",
 ]
 
 
-ENTERTAINMENT_CONTENT_TYPES = {
-    genre: CONTENT_TYPE_BY_GENRE[genre] for genre in FICTION_GENRES
-}
+ENTERTAINMENT_CONTENT_TYPES = {genre: CONTENT_TYPE_BY_GENRE[genre] for genre in FICTION_GENRES}
 
 CONTENT_TYPE_CHOICES = " | ".join(
     f'"{value}"'
@@ -179,9 +268,7 @@ def _source_context(context: str) -> str:
     the format of this upload. Wikipedia stays in the LLM prompt as identity
     context, but format detection only sees the title, channel and description.
     """
-    return re.split(
-        r"\s*Reference context\s*\(", context or "", maxsplit=1
-    )[0].strip()
+    return re.split(r"\s*Reference context\s*\(", context or "", maxsplit=1)[0].strip()
 
 
 def _has_explicit_satire_cue(text: str) -> bool:
@@ -288,9 +375,7 @@ def post_process_verification(
         uploader=uploader,
         transcript=claim_text,
     )
-    genre_hint, pre_is_entertainment = detect_content_genre(
-        claim_text, source_context, uploader
-    )
+    genre_hint, pre_is_entertainment = detect_content_genre(claim_text, source_context, uploader)
     profile_specific = profile.genre not in ("other", "deception") and profile.confidence >= 0.60
 
     raw_content_type = str(parsed.get("content_type") or "").strip().lower()
@@ -315,8 +400,10 @@ def post_process_verification(
         reasoning = str(raw_reasoning or f"{provider_name} claim evaluation completed.")
 
     content_type = raw_content_type or genre_hint or CONTENT_TYPE_BY_GENRE["other"]
-    is_satire = raw_is_satire or pre_is_entertainment or (
-        profile.is_entertainment and profile.confidence >= 0.60
+    is_satire = (
+        raw_is_satire
+        or pre_is_entertainment
+        or (profile.is_entertainment and profile.confidence >= 0.60)
     )
 
     if profile_specific:
@@ -347,7 +434,13 @@ def post_process_verification(
             or confidence < 0.60
             or any(
                 kw in reasoning.lower()
-                for kw in ["sasta", "winzo", "shark tank", "selling a product", "no evidence of him creating"]
+                for kw in [
+                    "sasta",
+                    "winzo",
+                    "shark tank",
+                    "selling a product",
+                    "no evidence of him creating",
+                ]
             )
         ):
             veracity = "Supported"
@@ -356,8 +449,7 @@ def post_process_verification(
                 reasoning = (
                     "Video verified as authentic animated/illustrated entertainment. "
                     "Drawings, CGI and stylised motion are expected for this medium rather than "
-                    "evidence of synthetic manipulation."
-                    + _reasoning_suffix(forensic_context)
+                    "evidence of synthetic manipulation." + _reasoning_suffix(forensic_context)
                 )
             elif profile.genre == "standup":
                 reasoning = (
@@ -377,15 +469,13 @@ def post_process_verification(
                 reasoning = (
                     "Video verified as authentic comedic performance. A staged sketch, parody "
                     "or comedic narrative is creative expression rather than a factual news "
-                    "claim or deceptive disinformation."
-                    + _reasoning_suffix(forensic_context)
+                    "claim or deceptive disinformation." + _reasoning_suffix(forensic_context)
                 )
             else:
                 reasoning = (
                     f"Video verified as authentic {profile.label.lower()}. Its scripted or "
                     "performative conventions are the format itself, not evidence of "
-                    "fabrication or disinformation."
-                    + _reasoning_suffix(forensic_context)
+                    "fabrication or disinformation." + _reasoning_suffix(forensic_context)
                 )
 
     if str(veracity).strip().lower() == "refuted" and confidence > 0.35:
@@ -461,9 +551,7 @@ def post_process_verification(
                 "not mistaken for tampering."
             )
         else:
-            raw_summary = (
-                "Editorial media content presenting factual assertions, topical commentary, or public reportage."
-            )
+            raw_summary = "Editorial media content presenting factual assertions, topical commentary, or public reportage."
 
     return {
         "veracity_label": veracity,
@@ -518,9 +606,7 @@ class RuleBasedClaimVerifier(BaseLLMClient):
                 transcript=claim_text,
             )
             format_label = (
-                profile.label
-                if profile.genre != "other"
-                else genre.replace("_", " ").title()
+                profile.label if profile.genre != "other" else genre.replace("_", " ").title()
             )
             return {
                 "veracity_label": "Supported",
@@ -630,9 +716,15 @@ class OllamaClient(BaseLLMClient):
         model: str | None = None,
         timeout: int | None = None,
     ):
-        raw_url = base_url or getattr(settings, "ollama_base_url", "http://localhost:11434") or "http://localhost:11434"
+        raw_url = (
+            base_url
+            or getattr(settings, "ollama_base_url", "http://localhost:11434")
+            or "http://localhost:11434"
+        )
         self.base_url = str(raw_url).rstrip("/")
-        self.model = str(model or getattr(settings, "ollama_model", AUTO_OLLAMA_MODEL) or AUTO_OLLAMA_MODEL)
+        self.model = str(
+            model or getattr(settings, "ollama_model", AUTO_OLLAMA_MODEL) or AUTO_OLLAMA_MODEL
+        )
         # Local inference is CPU-bound on machines without a GPU, so a short read
         # timeout silently defeats the whole point by always falling back to rules.
         self.timeout = int(timeout or getattr(settings, "ollama_timeout", 300) or 300)
@@ -798,9 +890,7 @@ class OllamaClient(BaseLLMClient):
         from credo.content_profile import detect_content_profile
 
         source_ctx = _source_context(clean_ctx)
-        genre_hint, pre_is_entertainment = detect_content_genre(
-            claim_text, source_ctx, uploader
-        )
+        genre_hint, pre_is_entertainment = detect_content_genre(claim_text, source_ctx, uploader)
         profile = detect_content_profile(
             title=source_ctx,
             uploader=uploader,
@@ -809,9 +899,7 @@ class OllamaClient(BaseLLMClient):
         genre_guidance = ""
         if profile.genre != "other":
             detected_type = CONTENT_TYPE_BY_GENRE.get(profile.genre, "general_video")
-            is_creative = bool(
-                profile.is_entertainment or profile.genre in FICTION_GENRES
-            )
+            is_creative = bool(profile.is_entertainment or profile.genre in FICTION_GENRES)
             guidance = (
                 f"\n\nDETECTED FORMAT: This upload is identified as {profile.label.upper()}. "
                 f"Use content_type '{detected_type}'. "
@@ -845,7 +933,7 @@ class OllamaClient(BaseLLMClient):
 }}"""
         prompt = f"""You are a specialized digital media forensics fact-checker analyzing a viral social media video reel.
 
-SOURCE IDENTITY (authoritative): title "{upload_metadata.get('title', '')}" by channel "{uploader}". If the title or channel names a known series, film, creator or programme, use that identity. Never describe the video as a parody, spin-off or episode of a different show unless the source text says so. Do not invent plot details, characters or crossovers.
+SOURCE IDENTITY (authoritative): title "{upload_metadata.get("title", "")}" by channel "{uploader}". If the title or channel names a known series, film, creator or programme, use that identity. Never describe the video as a parody, spin-off or episode of a different show unless the source text says so. Do not invent plot details, characters or crossovers.
 
 Evaluate the video's claim against the provided multimodal context to identify contextual mismatches or historical recycling:
 - Extracted Video Claim/Transcript: "{claim_excerpt}"

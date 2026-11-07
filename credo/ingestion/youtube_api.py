@@ -25,9 +25,7 @@ YOUTUBE_API_URL = "https://www.googleapis.com/youtube/v3/videos"
 DEFAULT_TIMEOUT_SECONDS = 10.0
 
 _VIDEO_ID = r"([A-Za-z0-9_-]{11})"
-_URL_PATTERN = re.compile(
-    rf"(?:[?&]v=|/shorts/|/embed/|/v/|youtu\.be/){_VIDEO_ID}(?:[?&#/]|$)"
-)
+_URL_PATTERN = re.compile(rf"(?:[?&]v=|/shorts/|/embed/|/v/|youtu\.be/){_VIDEO_ID}(?:[?&#/]|$)")
 _BARE_ID = re.compile(rf"^{_VIDEO_ID}$")
 _YOUTUBE_HOSTS = ("youtube.com", "youtu.be")
 
@@ -131,8 +129,7 @@ def fetch_youtube_metadata(
     if response.status_code != 200:
         raise PipelineToolError(
             "YouTube API",
-            f"YouTube Data API returned HTTP {response.status_code}: "
-            f"{_error_detail(response)}",
+            f"YouTube Data API returned HTTP {response.status_code}: {_error_detail(response)}",
             stage=STAGE,
         )
 

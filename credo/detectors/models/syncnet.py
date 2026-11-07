@@ -138,3 +138,7 @@ def get_syncnet_model() -> SyncNetModel:
     if _SYNCNET_INSTANCE is None:
         _SYNCNET_INSTANCE = SyncNetModel()
     return _SYNCNET_INSTANCE
+
+
+SyncNetHead = SyncNetModel
+get_syncnet_scorer = get_syncnet_model

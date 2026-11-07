@@ -65,8 +65,7 @@ def mel_filterbank(
         raise ValueError("sample_rate, n_mels and n_fft must all be positive.")
     if not 0.0 <= fmin < top <= nyquist:
         raise ValueError(
-            f"Require 0 <= fmin < fmax <= Nyquist; got fmin={fmin}, fmax={top}, "
-            f"Nyquist={nyquist}."
+            f"Require 0 <= fmin < fmax <= Nyquist; got fmin={fmin}, fmax={top}, Nyquist={nyquist}."
         )
 
     fft_freqs = np.linspace(0.0, nyquist, n_fft // 2 + 1)
@@ -156,9 +155,7 @@ def compute_log_mel_spectrogram(
         padded=False,
     )
     power = np.abs(stft) ** 2
-    filters = mel_filterbank(
-        sample_rate, n_mels=n_mels, n_fft=nperseg, fmin=fmin, fmax=fmax
-    )
+    filters = mel_filterbank(sample_rate, n_mels=n_mels, n_fft=nperseg, fmin=fmin, fmax=fmax)
     mel_power = filters @ power
 
     log_mel = 10.0 * np.log10(np.maximum(mel_power, POWER_FLOOR))

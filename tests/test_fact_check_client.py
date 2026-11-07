@@ -180,9 +180,7 @@ def test_claim_verifier_prepends_fact_check_evidence(monkeypatch):
         title="No, the bridge did not collapse",
         review_date="2026-02-03",
     )
-    monkeypatch.setattr(
-        claim_verifier_module, "search_fact_checks", lambda query, key: [match]
-    )
+    monkeypatch.setattr(claim_verifier_module, "search_fact_checks", lambda query, key: [match])
     features = PreprocessedFeatures(
         video_id="vid_1", full_transcript_text="The bridge collapsed yesterday."
     )
@@ -199,9 +197,7 @@ def test_claim_verifier_survives_a_failed_fact_check(monkeypatch):
     monkeypatch.setattr(settings, "fact_check_api_key", "test-key")
 
     def _fail(query, key):
-        raise PipelineToolError(
-            "Fact Check API", "quota exceeded", stage="level_2_detectors"
-        )
+        raise PipelineToolError("Fact Check API", "quota exceeded", stage="level_2_detectors")
 
     monkeypatch.setattr(claim_verifier_module, "search_fact_checks", _fail)
     features = PreprocessedFeatures(video_id="vid_1", full_transcript_text="a claim")

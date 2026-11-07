@@ -117,8 +117,7 @@ def search_fact_checks(
     if response.status_code != 200:
         raise PipelineToolError(
             "Fact Check API",
-            f"Fact Check Tools API returned HTTP {response.status_code}: "
-            f"{_error_detail(response)}",
+            f"Fact Check Tools API returned HTTP {response.status_code}: {_error_detail(response)}",
             stage=STAGE,
         )
 
@@ -153,9 +152,7 @@ def _matches_from_payload(payload: Any) -> list[FactCheckMatch]:
                     claim_text=claim_text,
                     claimant=claimant,
                     publisher=(
-                        str(publisher.get("name") or "")
-                        if isinstance(publisher, dict)
-                        else ""
+                        str(publisher.get("name") or "") if isinstance(publisher, dict) else ""
                     ),
                     rating=str(review.get("textualRating") or ""),
                     url=str(review.get("url") or ""),

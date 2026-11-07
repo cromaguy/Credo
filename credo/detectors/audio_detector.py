@@ -11,6 +11,7 @@ from credo.content_profile import profile_for_ingestion
 from credo.schemas import AudioDetectorResult, IngestionResult, PreprocessedFeatures
 
 from .base import BaseDetector
+from .models.audio_aasist import get_aasist_scorer
 from .models.audio_mel_resnet import get_mel_resnet_scorer
 
 logger = logging.getLogger(__name__)
@@ -244,25 +245,57 @@ class AudioDetector(BaseDetector):
         model_id = None
         model_fake_prob = None
         mel_path = getattr(features, "mel_filterbank_path", None)
+        raw_audio_path = (
+            getattr(features, "vocals_audio_path", None)
+            or getattr(features, "conditioned_audio_path", None)
+            or getattr(features, "native_audio_path", None)
+        )
+        mel_prob = None
+        aasist_prob = None
+
         if mel_path and Path(mel_path).exists() and metrics["available"] >= 0.5:
             try:
                 scorer = get_mel_resnet_scorer()
                 scored = scorer.score_file(mel_path)
                 if scored is not None:
-                    model_fake_prob, model_label = scored
-                    model_id = "MelResNet34"
-                    mode = "hybrid_model"
-                    metrics["model_fake_probability"] = model_fake_prob
+                    mel_prob, model_label = scored
                     reasons.append(
-                        f"Mel-ResNet34 neural filterbank classifier scored {model_fake_prob:.2f} ({model_label})."
+                        f"Mel-ResNet34 neural filterbank classifier scored {mel_prob:.2f} ({model_label})."
                     )
-                    if cutoff_usable:
-                        audio_fake_score = round(
-                            max(0.0, min(1.0, 0.5 * audio_fake_score + 0.5 * model_fake_prob)), 3
-                        )
-                        voice_cloned = int(audio_fake_score > 0.50)
             except Exception as e:
                 logger.debug("Mel-ResNet audio scoring exception: %s", e)
+
+        if raw_audio_path and Path(raw_audio_path).exists() and metrics["available"] >= 0.5:
+            try:
+                aasist_scorer = get_aasist_scorer()
+                scored_aasist = aasist_scorer.score_file(raw_audio_path)
+                if scored_aasist is not None:
+                    aasist_prob, aasist_label = scored_aasist
+                    reasons.append(
+                        f"AASIST raw-waveform graph attention head scored {aasist_prob:.2f} ({aasist_label})."
+                    )
+            except Exception as e:
+                logger.debug("AASIST audio scoring exception: %s", e)
+
+        if mel_prob is not None and aasist_prob is not None:
+            model_fake_prob = round(0.5 * mel_prob + 0.5 * aasist_prob, 4)
+            model_id = "MelResNet34+AASIST"
+            mode = "hybrid_model"
+        elif mel_prob is not None:
+            model_fake_prob = mel_prob
+            model_id = "MelResNet34"
+            mode = "hybrid_model"
+        elif aasist_prob is not None:
+            model_fake_prob = aasist_prob
+            model_id = "AASIST"
+            mode = "hybrid_model"
+
+        if model_fake_prob is not None and cutoff_usable:
+            metrics["model_fake_probability"] = model_fake_prob
+            audio_fake_score = round(
+                max(0.0, min(1.0, 0.5 * audio_fake_score + 0.5 * model_fake_prob)), 3
+            )
+            voice_cloned = int(audio_fake_score > 0.50)
 
         return AudioDetectorResult(
             audio_fake_score=audio_fake_score,
@@ -272,6 +305,8 @@ class AudioDetector(BaseDetector):
             mode=mode,
             model_id=model_id,
             model_fake_probability=model_fake_prob,
+            vocals_audio_path=getattr(features, "vocals_audio_path", None),
+            background_audio_path=getattr(features, "background_audio_path", None),
             metrics=metrics,
             reasons=reasons,
         )

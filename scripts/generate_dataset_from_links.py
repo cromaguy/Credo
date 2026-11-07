@@ -282,6 +282,7 @@ class DatasetGenerator:
 
 def main():
     from credo.banner import print_banner
+
     print_banner()
 
     parser = argparse.ArgumentParser(description="Social Media Links to Training Dataset Generator")

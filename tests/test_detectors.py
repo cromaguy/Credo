@@ -129,5 +129,15 @@ def test_audio_detector_with_mel_resnet(tmp_path):
     assert 0.0 <= res.audio_fake_score <= 1.0
     assert res.mode in ["hybrid_model", "heuristic"]
     if res.mode == "hybrid_model":
-        assert res.model_id == "MelResNet34"
+        assert "MelResNet34" in res.model_id
         assert res.model_fake_probability is not None
+
+
+def test_audio_detector_with_aasist(tmp_path):
+    from credo.detectors.models.audio_aasist import get_aasist_scorer
+
+    scorer = get_aasist_scorer()
+    wave = np.random.uniform(-0.5, 0.5, 16000).astype(np.float32)
+    score, label = scorer.score_waveform(wave)
+    assert 0.0 <= score <= 1.0
+    assert "AASIST" in label

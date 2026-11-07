@@ -61,7 +61,12 @@ def find_ffmpeg() -> Optional[str]:
     portable_candidates = [
         repo_root / ".tools" / "ffmpeg" / "bin" / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg"),
         repo_root / "bin" / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg"),
-        Path(os.environ.get("LOCALAPPDATA", "")) / "Credo" / "tools" / "ffmpeg" / "bin" / "ffmpeg.exe",
+        Path(os.environ.get("LOCALAPPDATA", ""))
+        / "Credo"
+        / "tools"
+        / "ffmpeg"
+        / "bin"
+        / "ffmpeg.exe",
     ]
     for candidate in portable_candidates:
         if candidate.is_file():
@@ -239,7 +244,11 @@ def test_ffmpeg_path(candidate_path: str) -> Tuple[bool, Optional[str], str]:
     if version:
         return True, resolved, version
 
-    return False, resolved, f"Executable found at '{resolved}', but failed to execute or return version."
+    return (
+        False,
+        resolved,
+        f"Executable found at '{resolved}', but failed to execute or return version.",
+    )
 
 
 def get_ffmpeg_telemetry() -> Dict[str, Any]:

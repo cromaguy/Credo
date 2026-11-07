@@ -43,6 +43,7 @@ class TranscriptWord(BaseModel):
     start_ms: int
     end_ms: int
     score: float = 1.0
+    phonemes: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class TranscriptSegment(BaseModel):
@@ -168,6 +169,8 @@ class AudioDetectorResult(BaseModel):
     mode: str = "heuristic"
     model_id: str | None = None
     model_fake_probability: float | None = None
+    vocals_audio_path: str | None = None
+    background_audio_path: str | None = None
     metrics: dict[str, float] = Field(default_factory=dict)
     reasons: list[str] = Field(default_factory=list)
 

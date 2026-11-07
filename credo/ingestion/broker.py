@@ -33,11 +33,7 @@ def _get_base_ytdlp_opts(ffmpeg_bin: str | None = None) -> dict[str, Any]:
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
-        "extractor_args": {
-            "youtube": {
-                "player_client": ["android", "ios", "mweb", "web"]
-            }
-        },
+        "extractor_args": {"youtube": {"player_client": ["android", "ios", "mweb", "web"]}},
         "http_headers": {
             "User-Agent": (
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -53,6 +49,15 @@ def _get_base_ytdlp_opts(ffmpeg_bin: str | None = None) -> dict[str, Any]:
         opts["ffmpeg_location"] = ffmpeg_bin
     if shutil.which("node"):
         opts["js_runtimes"] = {"node": {}}
+    import os
+
+    proxy = (
+        os.environ.get("YTDLP_PROXY")
+        or os.environ.get("HTTP_PROXY")
+        or os.environ.get("HTTPS_PROXY")
+    )
+    if proxy:
+        opts["proxy"] = proxy
     return opts
 
 
@@ -112,9 +117,7 @@ class IngestionBroker:
                 stage="level_0_ingestion",
             )
 
-    def _youtube_enrichment(
-        self, url_or_path: str
-    ) -> tuple[dict[str, Any], str | None]:
+    def _youtube_enrichment(self, url_or_path: str) -> tuple[dict[str, Any], str | None]:
         """Fetches optional Data API provenance, recording rather than raising failures.
 
         The key is optional and these fields are provenance, not measured media, so a
@@ -165,15 +168,16 @@ class IngestionBroker:
         ``target_video_id`` pins the lake folder, which lets a re-run reuse the media
         already cached for that audit instead of downloading it again.
         """
+        from credo.security.sandbox import validate_safe_url
+
+        url_or_path = validate_safe_url(url_or_path)
         ensure_ffmpeg_in_path()
         video_id = target_video_id or self.generate_video_id(url_or_path)
         platform = self.identify_platform(url_or_path)
         video_dir = self.content_lake.get_video_dir(video_id)
 
         local_src = Path(url_or_path)
-        if not url_or_path.startswith("http") and not (
-            local_src.exists() and local_src.is_file()
-        ):
+        if not url_or_path.startswith("http") and not (local_src.exists() and local_src.is_file()):
             raise PipelineToolError(
                 "ingestion",
                 f"Local media file not found: {url_or_path}",
@@ -251,6 +255,7 @@ class IngestionBroker:
             if url_or_path.startswith("http") and not list(video_dir.glob("*.vtt")):
                 try:
                     import yt_dlp
+
                     ffmpeg_bin = find_ffmpeg()
                     sub_opts = _get_base_ytdlp_opts(ffmpeg_bin)
                     sub_opts.update(
@@ -367,7 +372,11 @@ class IngestionBroker:
 
         valid_exts = {".mp4", ".webm", ".mkv", ".mov", ".avi"}
         for stale in video_dir.glob("raw_video.*"):
-            if stale.stat().st_size == 0 or stale.suffix.lower() == ".part" or (stale.suffix.lower() not in valid_exts and not stale.name.endswith(".vtt")):
+            if (
+                stale.stat().st_size == 0
+                or stale.suffix.lower() == ".part"
+                or (stale.suffix.lower() not in valid_exts and not stale.name.endswith(".vtt"))
+            ):
                 try:
                     stale.unlink()
                 except Exception:
@@ -442,9 +451,7 @@ class IngestionBroker:
                 with yt_dlp.YoutubeDL(sub_opts) as ydl:
                     ydl.download([url_or_path])
             except Exception as subtitle_error:
-                logger.debug(
-                    "Subtitle backfill skipped for %s: %s", video_id, subtitle_error
-                )
+                logger.debug("Subtitle backfill skipped for %s: %s", video_id, subtitle_error)
 
         probed = probe_media_metadata(str(resolved_video_path))
         probed_duration = float(probed.get("duration") or 0.0)
@@ -498,9 +505,7 @@ class IngestionBroker:
             duration_seconds=actual_duration,
             fps=fps_val,
             resolution=probed.get("resolution"),
-            upload_timestamp=str(
-                youtube_meta.get("published_at") or info.get("upload_date") or ""
-            ),
+            upload_timestamp=str(youtube_meta.get("published_at") or info.get("upload_date") or ""),
             uploader=str(info.get("uploader") or ""),
             raw_metadata=meta,
         )

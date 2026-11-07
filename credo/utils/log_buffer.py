@@ -40,9 +40,7 @@ class BufferHandler(logging.Handler):
             with _lock:
                 entry = {
                     "id": _next_id,
-                    "timestamp": datetime.fromtimestamp(
-                        record.created, timezone.utc
-                    ).isoformat(),
+                    "timestamp": datetime.fromtimestamp(record.created, timezone.utc).isoformat(),
                     "level": record.levelname,
                     "logger": record.name,
                     "message": record.getMessage(),

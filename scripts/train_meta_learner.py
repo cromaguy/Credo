@@ -77,7 +77,9 @@ def train_meta_learner(output_dir: Path, data_path: Path | None = None):
         print(f"Loading training data from default path: {default_data}")
         df = pd.read_csv(default_data)
         if len(df) < 50 or df["final_target_label"].nunique() < 2:
-            print("Default CSV has insufficient balanced samples. Bootstrapping balanced dataset...")
+            print(
+                "Default CSV has insufficient balanced samples. Bootstrapping balanced dataset..."
+            )
             synthetic_df = generate_synthetic_tabular_data(n_samples=1000)
             df = pd.concat([df, synthetic_df], ignore_index=True)
     else:
@@ -151,6 +153,7 @@ def train_meta_learner(output_dir: Path, data_path: Path | None = None):
 
 def main():
     from credo.banner import print_banner
+
     print_banner()
 
     parser = argparse.ArgumentParser(description="Credo Meta-Learner Training")

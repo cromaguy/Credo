@@ -41,8 +41,10 @@ In the current release, Credo successfully implements a fully functioning, expla
   - Auto-discovery of FFmpeg binary across custom paths, `.tools/ffmpeg/bin`, and system `PATH`.
   - **Download guardrails**: `MAX_VIDEO_DURATION_SECONDS` and `MAX_DOWNLOAD_SIZE_MB` are enforced before downloading (from yt-dlp metadata) and again after (ffprobe duration plus actual file size), with rejected files deleted. `0` disables either check; local files and uploads are never capped.
   - **Optional YouTube Data API v3 enrichment**: with `YOUTUBE_API_KEY` set, YouTube ingestion records the authoritative published timestamp (used as `upload_timestamp`), view/like/comment counts, category and channel identity under `metadata.json` → `youtube_api`; a failed call is recorded as `youtube_api_error` and never stops a scan. The Data API exposes no public verified-channel flag, so none is claimed.
+- [x] **Network Resilience & Security Sandbox**:
+  - Proxy environment configuration (`YTDLP_PROXY`, `HTTP_PROXY`, `HTTPS_PROXY`) with retry backoff in IngestionBroker.
+  - Subprocess command sandboxing and URL/path validation (`credo/security/sandbox.py`) preventing SSRF and directory traversal.
 - [ ] **Remaining from Original Vision**:
-  - **Network Resilience**: Proxy rotation, session pooling, and rate-limit handling for high-throughput social scraping.
   - **Download provenance**: Unify guardrail constants with the 480p format selector so the reported limit matches the merged-stream estimate exactly (the pre-download size check is best-effort when yt-dlp omits per-stream sizes).
 
 ---
@@ -57,8 +59,8 @@ In the current release, Credo successfully implements a fully functioning, expla
   - Super-resolution reconstruction hook (`credo/preprocessing/media_splitter.py` `super_resolve_frames`) enhancing edge gradients against compression artifacts.
   - Multi-tier speech transcription cascade: VTT subtitles $\rightarrow$ local `faster-whisper` (`turbo` int8) $\rightarrow$ OpenAI Whisper API $\rightarrow$ metadata synthesis.
   - Fail-loud error handling: missing audio or unreadable input halts the scan cleanly.
-- [ ] **Remaining from Original Vision**:
-  - **WhisperX Forced Alignment**: Sub-phoneme acoustic alignment utilizing wav2vec2 for phoneme-level boundary stamps.
+- [x] **WhisperX Forced Alignment**:
+  - Sub-phoneme acoustic alignment utilizing wav2vec2 (`align_transcript_with_whisperx`) for phoneme-level boundary stamps in `TranscriptWord`.
 
 ---
 
@@ -77,6 +79,7 @@ In the current release, Credo successfully implements a fully functioning, expla
     - 6.0–7.8 kHz vs 3.5–5.5 kHz decay ratio identifying neural vocoder cutoff bands (HiFi-GAN, ElevenLabs).
     - Normalized spectral flux variance distinguishing synthetic speech from human vocal dynamics.
     - Mel-ResNet34 2D neural classifier (`credo/detectors/models/audio_mel_resnet.py`) scoring the 128-band mel filterbank tensor.
+    - AASIST / RawNet graph-attention waveform head (`credo/detectors/models/audio_aasist.py`) scoring raw 16 kHz uncompressed audio directly in an ensemble.
   - **Splice & Sync**:
     - Frame-to-frame grayscale SSIM calculation ($SSIM < 0.65$ cut flagging).
     - Audio energy envelope vs visual motion gradient normalized cross-correlation across $\pm 1000$ ms.
@@ -118,7 +121,7 @@ In the current release, Credo successfully implements a fully functioning, expla
   - Dynamic settings management with atomic JSON file persistence (`data/settings/*.json`).
   - Provider credentials saved in `data/settings/secrets.json` (mode `0600`), with `.env` as the fallback.
   - In-memory 2000-record log ring buffer and tool telemetry.
-  - React 19 + TypeScript + Vite + Tailwind CSS v4 interactive dashboard.
+  - React 19 + TypeScript + Vite + Tailwind CSS v4 interactive dashboard with manipulation class badge, spatial manipulation mask inspector, multi-track separated speech audio player, and neural voter indicators.
   - Configurable CORS allowlist and in-process rate limiter.
   - Data Retention Sweep hourly daemon.
 

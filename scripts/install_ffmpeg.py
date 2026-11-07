@@ -85,9 +85,7 @@ def download_with_progress(url: str, dest_path: Path) -> bool:
     try:
         req = urllib.request.Request(
             url,
-            headers={
-                "User-Agent": "Credo-Installer/1.0 (Python urllib)"
-            },
+            headers={"User-Agent": "Credo-Installer/1.0 (Python urllib)"},
         )
         with urllib.request.urlopen(req, timeout=60) as response, open(dest_path, "wb") as out_file:
             total_size = response.getheader("Content-Length")
@@ -107,7 +105,11 @@ def download_with_progress(url: str, dest_path: Path) -> bool:
                     if percent != last_percent and percent % 5 == 0:
                         mb_done = downloaded / (1024 * 1024)
                         mb_total = total_bytes / (1024 * 1024)
-                        print(f"    -> {percent}% ({mb_done:.1f} MB / {mb_total:.1f} MB)", end="\r", flush=True)
+                        print(
+                            f"    -> {percent}% ({mb_done:.1f} MB / {mb_total:.1f} MB)",
+                            end="\r",
+                            flush=True,
+                        )
                         last_percent = percent
             print("", flush=True)
         return True
@@ -143,7 +145,9 @@ def extract_archive(archive_path: Path, extract_dir: Path) -> bool:
         return False
 
 
-def find_and_relocate_binaries(extract_dir: Path, plat: str) -> Tuple[Optional[Path], Optional[Path]]:
+def find_and_relocate_binaries(
+    extract_dir: Path, plat: str
+) -> Tuple[Optional[Path], Optional[Path]]:
     ffmpeg_name, ffprobe_name = get_binary_names(plat)
     BIN_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -183,7 +187,9 @@ def verify_installation(ffmpeg_bin: Path) -> Tuple[bool, str]:
             timeout=10,
         )
         if result.returncode == 0:
-            first_line = result.stdout.splitlines()[0] if result.stdout else "ffmpeg version unknown"
+            first_line = (
+                result.stdout.splitlines()[0] if result.stdout else "ffmpeg version unknown"
+            )
             return True, first_line.strip()
         return False, f"Process exited with code {result.returncode}"
     except Exception as e:
@@ -242,7 +248,11 @@ def install(force: bool = False) -> int:
     download_archive: Optional[Path] = None
 
     for url in urls:
-        ext = ".zip" if ".zip" in url.lower() else (".tar.xz" if ".tar.xz" in url.lower() else ".tar.gz")
+        ext = (
+            ".zip"
+            if ".zip" in url.lower()
+            else (".tar.xz" if ".tar.xz" in url.lower() else ".tar.gz")
+        )
         archive_path = temp_dir / f"ffmpeg_archive{ext}"
         if download_with_progress(url, archive_path):
             downloaded = True

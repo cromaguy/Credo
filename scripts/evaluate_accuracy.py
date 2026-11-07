@@ -176,9 +176,7 @@ def parse_label(raw: str) -> int:
         return 0
     if text in FAKE_LABELS:
         return 1
-    raise ValueError(
-        f"unrecognised label {raw!r}; use real/genuine/0 or fake/manipulated/1"
-    )
+    raise ValueError(f"unrecognised label {raw!r}; use real/genuine/0 or fake/manipulated/1")
 
 
 def load_manifest(path: Path) -> list[ManifestRow]:
@@ -247,9 +245,7 @@ def write_rows(rows: list[dict[str, Any]], path: Path) -> None:
         writer = csv.DictWriter(handle, fieldnames=list(OUTPUT_COLUMNS), extrasaction="ignore")
         writer.writeheader()
         for row in sorted(rows, key=lambda item: str(item.get("sample_id", ""))):
-            writer.writerow(
-                {key: ("" if value is None else value) for key, value in row.items()}
-            )
+            writer.writerow({key: ("" if value is None else value) for key, value in row.items()})
 
 
 def read_rows(path: Path) -> list[dict[str, Any]]:
@@ -334,15 +330,11 @@ def evaluate_sample(
         visual = pipeline.visual_detector.analyze(ingestion, features)
         audio = pipeline.audio_detector.analyze(ingestion, features)
         splice = pipeline.splice_detector.analyze(ingestion, features)
-        claim = pipeline.claim_verifier.analyze(
-            ingestion, features, llm_client=claim_client
-        )
+        claim = pipeline.claim_verifier.analyze(ingestion, features, llm_client=claim_client)
 
         results = DetectorResults(claim=claim, visual=visual, audio=audio, splice=splice)
         rule_score, _, _ = WeightedRuleCombiner().combine(results)
-        fused_score, verdict, confidence, vector = pipeline.meta_learner.predict(
-            ingestion, results
-        )
+        fused_score, verdict, confidence, vector = pipeline.meta_learner.predict(ingestion, results)
     except Exception as error:  # one broken clip must not abort the whole run
         record["status"] = "error"
         record["error"] = f"{type(error).__name__}: {error}"[:400]
@@ -391,9 +383,7 @@ def evaluate(
     """Evaluates pending manifest rows, checkpointing the CSV after each sample."""
     collected = read_rows(out_path) if (skip_existing and out_path.exists()) else []
     already_done = {
-        str(record.get("sample_id"))
-        for record in collected
-        if record.get("status") == "ok"
+        str(record.get("sample_id")) for record in collected if record.get("status") == "ok"
     }
     pending = [row for row in rows if row.sample_id not in already_done]
     if limit > 0:
@@ -429,9 +419,7 @@ def _pairs(rows: list[dict[str, Any]], column: str) -> tuple[list[int], list[flo
     return labels, scores
 
 
-def build_summary(
-    out_path: Path, manifest_path: Path, max_fpr: float
-) -> dict[str, Any]:
+def build_summary(out_path: Path, manifest_path: Path, max_fpr: float) -> dict[str, Any]:
     """Computes metrics from the written CSV so the JSON matches the file."""
     rows = read_rows(out_path)
     scored = [
@@ -450,9 +438,7 @@ def build_summary(
         branch = MODALITY_BRANCH.get(modality)
         if branch is None:
             continue
-        subset = [
-            row for row in scored if str(row.get("modality") or "unknown") == modality
-        ]
+        subset = [row for row in scored if str(row.get("modality") or "unknown") == modality]
         by_modality[modality] = {
             "n": len(subset),
             "branch": branch,
@@ -507,8 +493,7 @@ def print_summary(summary: dict[str, Any], out_path: Path, summary_path: Path) -
     print("", flush=True)
 
     header = (
-        f"{'score':<13}{'n':>5}{'AUC':>8}{'PR-AUC':>9}{'EER':>8}"
-        f"{'Brier':>8}{'recall':>9}{'FPR':>7}"
+        f"{'score':<13}{'n':>5}{'AUC':>8}{'PR-AUC':>9}{'EER':>8}{'Brier':>8}{'recall':>9}{'FPR':>7}"
     )
     print(header)
     print("-" * len(header))
@@ -589,15 +574,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    out_path = (
-        Path(args.out)
-        if args.out
-        else Path("reports") / "accuracy" / f"eval_{stamp}.csv"
-    )
+    out_path = Path(args.out) if args.out else Path("reports") / "accuracy" / f"eval_{stamp}.csv"
     claim_client = (
-        create_llm_client(provider="offline")
-        if args.claim_provider == "offline"
-        else None
+        create_llm_client(provider="offline") if args.claim_provider == "offline" else None
     )
 
     previous_asr = settings.asr_enabled

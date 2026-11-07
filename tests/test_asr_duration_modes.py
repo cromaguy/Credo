@@ -1,6 +1,5 @@
 """Tests for ASR duration modes, subtitle fallback, metadata ad-cleaning, and splice fps handling."""
 
-
 from credo.config import TranscriptionRuntimeConfig
 from credo.detectors.llm_client import clean_metadata_context
 from credo.detectors.splice_detector import detect_frame_cuts_and_ssim

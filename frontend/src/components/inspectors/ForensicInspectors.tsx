@@ -36,6 +36,8 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
   } | null>(null);
   const [frames, setFrames] = useState<string[]>([]);
   const [brokenFrames, setBrokenFrames] = useState<Record<string, boolean>>({});
+  const [audioTrack, setAudioTrack] = useState<'full' | 'vocals' | 'background'>('full');
+  const [showMask, setShowMask] = useState<boolean>(false);
 
   const { detector_breakdown, video_id } = scorecard;
   const { visual_detector, audio_detector, splice_detector, claim_verifier } = detector_breakdown;
@@ -425,11 +427,34 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
                   </div>
                 </div>
 
+                <div className="flex flex-wrap items-center gap-2 pt-2">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">Track:</span>
+                  {(['full', 'vocals', 'background'] as const).map((t) => (
+                    <button
+                      key={t}
+                      onClick={() => setAudioTrack(t)}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-mono transition-colors cursor-pointer ${
+                        audioTrack === t
+                          ? 'bg-[var(--accent-lime)] text-black font-bold'
+                          : 'bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)]'
+                      }`}
+                    >
+                      {t === 'full' ? 'Full Mix' : t === 'vocals' ? 'Separated Vocals' : 'Separated Background'}
+                    </button>
+                  ))}
+                </div>
                 <div className="pt-1">
                   <audio
+                    key={audioTrack}
                     controls
                     className="w-full h-9 rounded-lg opacity-90"
-                    src={`/lake/${video_id}/audio/speech_conditioned_16k.wav`}
+                    src={
+                      audioTrack === 'vocals'
+                        ? `/lake/${video_id}/audio/vocals.wav`
+                        : audioTrack === 'background'
+                        ? `/lake/${video_id}/audio/background.wav`
+                        : `/lake/${video_id}/audio/speech_conditioned_16k.wav`
+                    }
                   />
                 </div>
               </div>
@@ -638,11 +663,51 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
             className="w-full max-w-5xl max-h-[90vh] overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow-2xl cursor-default"
           >
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <img
-                src={selected.url}
-                alt={`Keyframe #${selected.index}`}
-                className="w-full h-auto rounded-lg object-contain bg-black/40"
-              />
+              <div className="space-y-2">
+                <div className="flex items-center gap-1.5 pb-1">
+                  <button
+                    onClick={() => setShowMask(false)}
+                    className={`px-2.5 py-1 rounded text-xs font-mono font-medium transition-colors cursor-pointer ${
+                      !showMask
+                        ? 'bg-[var(--accent-lime)] text-black font-bold'
+                        : 'bg-[var(--bg-pill)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    Original Frame
+                  </button>
+                  <button
+                    onClick={() => setShowMask(true)}
+                    className={`px-2.5 py-1 rounded text-xs font-mono font-medium transition-colors cursor-pointer ${
+                      showMask
+                        ? 'bg-[var(--accent-orange)] text-white font-bold'
+                        : 'bg-[var(--bg-pill)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    Spatial Manipulation Mask
+                  </button>
+                </div>
+                {showMask ? (
+                  <div className="relative rounded-lg overflow-hidden bg-black/60 flex items-center justify-center min-h-[220px]">
+                    <img
+                      src={`/lake/${video_id}/masks/mask_f${String(selected.index).padStart(3, '0')}.png`}
+                      alt={`Manipulation Mask #${selected.index}`}
+                      className="w-full h-auto rounded-lg object-contain"
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).src = selected.url;
+                      }}
+                    />
+                    <div className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-black/75 text-[10px] font-mono text-amber-300">
+                      Spatial ELA Residue Heatmap
+                    </div>
+                  </div>
+                ) : (
+                  <img
+                    src={selected.url}
+                    alt={`Keyframe #${selected.index}`}
+                    className="w-full h-auto rounded-lg object-contain bg-black/40"
+                  />
+                )}
+              </div>
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <h4 className="text-sm font-bold text-[var(--text-primary)]">

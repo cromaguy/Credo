@@ -251,8 +251,9 @@ def test_ollama_recovers_from_404_when_initial_model_listing_fails():
         models_called.append(json["model"])
         return missing if json["model"] == "llama3:latest" else ok
 
-    with patch("requests.post", side_effect=fake_post), patch.object(
-        OllamaClient, "_installed_models", side_effect=[{}, {"qwen2.5:1.5b": 1.5}]
+    with (
+        patch("requests.post", side_effect=fake_post),
+        patch.object(OllamaClient, "_installed_models", side_effect=[{}, {"qwen2.5:1.5b": 1.5}]),
     ):
         res = client.verify_claim("Verified claim", "Context", {})
 
@@ -291,12 +292,12 @@ def test_ollama_client_filters_placeholder_evidence():
         )
     }
 
-    with patch("requests.post", return_value=mock_resp), patch(
-        "requests.get", side_effect=Exception("offline")
+    with (
+        patch("requests.post", return_value=mock_resp),
+        patch("requests.get", side_effect=Exception("offline")),
     ):
         res = client.verify_claim("Contradicted claim", "Context", {})
         assert res["veracity_label"] == "Refuted"
         assert not any("<" in s for s in res["retrieved_evidence"])
         assert not any("evidence snippet" in s.lower() for s in res["retrieved_evidence"])
         assert res["matched_historical_events"] == []
-

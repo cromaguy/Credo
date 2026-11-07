@@ -89,7 +89,9 @@ def test_is_frontend_healthy_bin_missing(mock_frontend_env):
 
 def test_is_frontend_healthy_branch_drift(mock_frontend_env):
     rf.write_stamp_file()
-    mock_frontend_env["package_json"].write_text('{"dependencies": {"new-dep": "^1.0.0"}}', encoding="utf-8")
+    mock_frontend_env["package_json"].write_text(
+        '{"dependencies": {"new-dep": "^1.0.0"}}', encoding="utf-8"
+    )
     healthy, reason = rf.is_frontend_healthy()
     assert not healthy
     assert "drifted" in reason

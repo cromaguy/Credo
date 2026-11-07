@@ -16,9 +16,7 @@ from credo.preprocessing.mel_filterbank import (
 SAMPLE_RATE = 16000
 
 
-def _write_tone(
-    path, frequency_hz: float = 1000.0, seconds: float = 1.0
-) -> str:
+def _write_tone(path, frequency_hz: float = 1000.0, seconds: float = 1.0) -> str:
     timeline = np.linspace(0.0, seconds, int(SAMPLE_RATE * seconds), endpoint=False)
     tone = (0.4 * np.sin(2 * np.pi * frequency_hz * timeline) * 32000).astype(np.int16)
     wavfile.write(str(path), SAMPLE_RATE, tone)

@@ -81,9 +81,7 @@ def test_wikipedia_lookup_parses_and_attributes_pages(monkeypatch):
         return _Resp(
             {
                 "extract": "BoBoiBoy is a Malaysian animated series about a boy with elemental powers.",
-                "content_urls": {
-                    "desktop": {"page": "https://en.wikipedia.org/wiki/BoBoiBoy"}
-                },
+                "content_urls": {"desktop": {"page": "https://en.wikipedia.org/wiki/BoBoiBoy"}},
             }
         )
 
@@ -289,7 +287,10 @@ def test_detected_news_format_overrides_llm_satire_label():
         },
         claim_text="A curfew was imposed downtown.",
         context="Title: Breaking News: curfew imposed downtown. Channel/uploader: News Desk.",
-        upload_metadata={"title": "Breaking News: curfew imposed downtown", "uploader": "News Desk"},
+        upload_metadata={
+            "title": "Breaking News: curfew imposed downtown",
+            "uploader": "News Desk",
+        },
         provider_name="test",
     )
     assert result["content_type"] == "factual_news_or_claim"
@@ -499,7 +500,9 @@ def test_animated_refutation_is_reclassified_as_entertainment():
     assert result["claim_confidence"] >= 0.85
 
 
-def _results(visual_score: float, audio_score: float, splice_score: float, claim_conf: float = 0.92):
+def _results(
+    visual_score: float, audio_score: float, splice_score: float, claim_conf: float = 0.92
+):
     return DetectorResults(
         claim=ClaimVerifierResult(
             claim_confidence=claim_conf,

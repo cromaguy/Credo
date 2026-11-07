@@ -10,6 +10,7 @@ import {
   Check,
   FileCode,
   FileText,
+  Fingerprint,
 } from 'lucide-react';
 import type { CredibilityVerdict, TrustScoreCard } from '../../types/credo';
 import { PlatformBadge } from '../common/PlatformBadge';
@@ -29,7 +30,7 @@ export const ScorecardHero: React.FC<ScorecardHeroProps> = ({
 }) => {
   const [copied, setCopied] = useState(false);
 
-  const { credibility_score, verdict, confidence_level, video_id, source_url, generated_at } =
+  const { credibility_score, verdict, confidence_level, video_id, source_url, generated_at, manipulation_class } =
     scorecard;
 
   const scorePct = Math.round(credibility_score * 100);
@@ -72,6 +73,49 @@ export const ScorecardHero: React.FC<ScorecardHeroProps> = ({
         };
     }
   };
+
+  const getManipulationBadge = (cls?: string) => {
+    if (!cls || cls === 'Authentic') {
+      return {
+        label: 'Authentic Media',
+        className: 'bg-[var(--accent-lime-bg)] text-[var(--accent-lime)] border-[var(--accent-lime)]/30',
+      };
+    }
+    switch (cls) {
+      case 'FaceSwap':
+        return {
+          label: 'Face-Swap Detected',
+          className: 'bg-purple-500/15 text-purple-400 border-purple-500/30',
+        };
+      case 'VoiceClone':
+        return {
+          label: 'Voice Clone / Vocoder',
+          className: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
+        };
+      case 'FullSyntheticDiffusion':
+        return {
+          label: 'Full Synthetic / AI Diffusion',
+          className: 'bg-cyan-500/15 text-cyan-400 border-cyan-500/30',
+        };
+      case 'ContextMisattribution':
+        return {
+          label: 'Context Misattribution',
+          className: 'bg-rose-500/15 text-rose-400 border-rose-500/30',
+        };
+      case 'CheapfakeSplice':
+        return {
+          label: 'Splice / Speed Manipulation',
+          className: 'bg-orange-500/15 text-orange-400 border-orange-500/30',
+        };
+      default:
+        return {
+          label: cls,
+          className: 'bg-[var(--bg-pill)] text-[var(--text-secondary)] border-[var(--border-subtle)]',
+        };
+    }
+  };
+
+  const manipBadge = getManipulationBadge(manipulation_class);
 
   const theme = getVerdictTheme(verdict);
   const VerdictIcon = theme.icon;
@@ -217,9 +261,17 @@ Source: ${source_url}`;
         </div>
 
         <div className="md:col-span-8 space-y-3">
-          <div className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-bold font-display tracking-wide uppercase ${theme.badgeBg}`}>
-            <VerdictIcon className="w-4 h-4" />
-            <span>{theme.title}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-bold font-display tracking-wide uppercase ${theme.badgeBg}`}>
+              <VerdictIcon className="w-4 h-4" />
+              <span>{theme.title}</span>
+            </div>
+            {manipulation_class && (
+              <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold font-mono border ${manipBadge.className}`}>
+                <Fingerprint className="w-3.5 h-3.5" />
+                <span>{manipBadge.label}</span>
+              </div>
+            )}
           </div>
 
           <p className="text-sm sm:text-base text-[var(--text-primary)] leading-relaxed font-medium">

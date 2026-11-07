@@ -30,15 +30,18 @@ def _pct(value: float | None) -> str:
 def _build_forensic_context(features, visual, audio, splice, profile=None) -> str:
     """Summarises measured detector output for the claim/reasoning model."""
     summary = visual.signal_summary or {}
-    top_frames = sorted(
-        visual.frame_inspections, key=lambda f: f.fake_probability, reverse=True
-    )[:3]
-    frame_text = "; ".join(
-        f"frame {f.index}"
-        + (f" at {f.timestamp_s:.1f}s" if f.timestamp_s is not None else "")
-        + f" scored {f.fake_probability * 100:.0f}% ({f.verdict})"
-        for f in top_frames
-    ) or "no decoded frames"
+    top_frames = sorted(visual.frame_inspections, key=lambda f: f.fake_probability, reverse=True)[
+        :3
+    ]
+    frame_text = (
+        "; ".join(
+            f"frame {f.index}"
+            + (f" at {f.timestamp_s:.1f}s" if f.timestamp_s is not None else "")
+            + f" scored {f.fake_probability * 100:.0f}% ({f.verdict})"
+            for f in top_frames
+        )
+        or "no decoded frames"
+    )
     audio_metrics = audio.metrics or {}
     transcript = (features.full_transcript_text or "").strip()
     return "\n".join(
@@ -107,7 +110,13 @@ class CredoPipeline:
             if progress_callback:
                 try:
                     progress_callback(
-                        {"level": level, "stage": stage, "message": message, "percent": percent, **extra}
+                        {
+                            "level": level,
+                            "stage": stage,
+                            "message": message,
+                            "percent": percent,
+                            **extra,
+                        }
                     )
                 except Exception as e:
                     logger.debug(f"Progress callback error: {e}")
@@ -121,9 +130,7 @@ class CredoPipeline:
         logger.info(f"Starting Level 0 Ingestion for: {url_or_path}")
         notify(0, "ingestion", "Fetching video stream and extracting metadata...", 15)
         try:
-            ingestion = self.ingestion_broker.ingest(
-                url_or_path, target_video_id=target_video_id
-            )
+            ingestion = self.ingestion_broker.ingest(url_or_path, target_video_id=target_video_id)
         except Exception as e:
             logger.error(f"Level 0 ingestion failed for {url_or_path}: {e}")
             notify(0, "failed", f"Ingestion failed: {e}", 15, error=str(e))
@@ -137,9 +144,7 @@ class CredoPipeline:
             features = self.preprocessor.process(
                 ingestion, notify_fn=notify, is_cancelled=is_cancelled, asr_config=asr_config
             )
-            content_profile = profile_for_ingestion(
-                ingestion, features.full_transcript_text or ""
-            )
+            content_profile = profile_for_ingestion(ingestion, features.full_transcript_text or "")
         except ScanCancelledException:
             # A deliberate stop is not a preprocessing failure; reporting it as one
             # hid the real error that preceded it.
@@ -148,9 +153,7 @@ class CredoPipeline:
             )
             raise
         except Exception as e:
-            logger.error(
-                f"Level 1 preprocessing failed for video_id {ingestion.video_id}: {e}"
-            )
+            logger.error(f"Level 1 preprocessing failed for video_id {ingestion.video_id}: {e}")
             notify(1, "failed", f"Preprocessing failed: {e}", 35, error=str(e))
             raise
 
@@ -180,7 +183,9 @@ class CredoPipeline:
 
         # Claim verification now runs after the measured detectors so the reasoning
         # trace can cite real visual/audio/splice numbers instead of only the title.
-        notify(2, "detectors", "Correlating transcript claims with measured forensic signals...", 70)
+        notify(
+            2, "detectors", "Correlating transcript claims with measured forensic signals...", 70
+        )
         try:
             forensic_context = _build_forensic_context(
                 features, visual_result, audio_result, splice_result, profile=content_profile
@@ -202,7 +207,9 @@ class CredoPipeline:
 
         check_cancellation("pre_level_3")
         logger.info("Executing Level 3 Fusion & Meta-Learning...")
-        notify(3, "fusion", "Synthesizing XGBoost meta-learner and computing SHAP attributions...", 85)
+        notify(
+            3, "fusion", "Synthesizing XGBoost meta-learner and computing SHAP attributions...", 85
+        )
         try:
             credibility_score, verdict, confidence, feature_vector = self.meta_learner.predict(
                 ingestion, detector_results

@@ -113,8 +113,7 @@ def test_media_settings_persist_to_disk(tmp_path, monkeypatch):
 
 def test_media_settings_rejects_invalid_values():
     assert (
-        client.post("/api/v1/settings/media", json={"frame_sample_count": 500}).status_code
-        == 422
+        client.post("/api/v1/settings/media", json={"frame_sample_count": 500}).status_code == 422
     )
 
 
@@ -212,7 +211,6 @@ def test_llm_settings_persist_to_disk(tmp_path, monkeypatch):
     settings.llm_provider = "ollama"
     settings.ollama_base_url = "http://localhost:11434"
     settings.ollama_model = "auto"
-
 
 
 def test_system_tools_endpoint():

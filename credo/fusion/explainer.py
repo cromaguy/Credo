@@ -24,7 +24,9 @@ class SHAPExplainer:
                 self.tree_explainer = shap.TreeExplainer(self.model)
                 logger.info("Initialized real SHAP TreeExplainer for Meta-Learner model.")
             except Exception as e:
-                logger.debug(f"Could not initialize TreeExplainer: {e}. Using calibrated attribution.")
+                logger.debug(
+                    f"Could not initialize TreeExplainer: {e}. Using calibrated attribution."
+                )
 
     def explain(self, features: dict[str, float], use_tree: bool = True) -> dict[str, float]:
         """

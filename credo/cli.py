@@ -114,7 +114,9 @@ def dataset_build(links_file: str, url: str, output_dir: str, label: str):
     elif url:
         lbl = int(label) if label is not None else None
         res_item = generator.process_url(url, ground_truth_label=lbl)
-        console.print(f"[green]Successfully processed URL. Video ID: {res_item['video_id']}[/green]")
+        console.print(
+            f"[green]Successfully processed URL. Video ID: {res_item['video_id']}[/green]"
+        )
     else:
         console.print("[yellow]Please specify --links-file or --url.[/yellow]")
 

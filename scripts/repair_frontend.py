@@ -75,11 +75,7 @@ def find_npm_bin() -> str:
 
 def get_vite_bin_path() -> Optional[Path]:
     """Check for Vite binary in node_modules/.bin/."""
-    candidates = (
-        ["vite.cmd", "vite.ps1", "vite.exe", "vite"]
-        if IS_WINDOWS
-        else ["vite"]
-    )
+    candidates = ["vite.cmd", "vite.ps1", "vite.exe", "vite"] if IS_WINDOWS else ["vite"]
     for c in candidates:
         target = BIN_DIR / c
         if target.exists():
@@ -264,12 +260,16 @@ def launch_vite_supervised(open_browser: bool = True, extra_args: Optional[list]
             log_error(f"Vite crashed on startup (exit code {exit_code}) after {duration:.1f}s.")
 
             if attempt == 1:
-                print("\n  [!] Initiating Tier 1 Auto-Repair: clearing Vite cache & resetting port...")
+                print(
+                    "\n  [!] Initiating Tier 1 Auto-Repair: clearing Vite cache & resetting port..."
+                )
                 clean_vite_cache()
                 free_port(DEFAULT_PORT)
                 time.sleep(1)
             elif attempt == 2:
-                print("\n  [!] Initiating Tier 2 Auto-Repair: re-syncing npm packages & CLI binaries...")
+                print(
+                    "\n  [!] Initiating Tier 2 Auto-Repair: re-syncing npm packages & CLI binaries..."
+                )
                 if not install_dependencies(deep_clean=False):
                     print("  [-] Tier 2 dependency sync was unsuccessful.")
                 time.sleep(1)
@@ -290,13 +290,31 @@ def launch_vite_supervised(open_browser: bool = True, extra_args: Optional[list]
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Credo Frontend Auto-Repair and Health Utility")
-    parser.add_argument("--check", action="store_true", help="Check if frontend dependencies are intact and synced")
-    parser.add_argument("--clean-cache", action="store_true", help="Clear Vite optimizer cache and free port")
-    parser.add_argument("--repair", action="store_true", help="Run standard repair (cache clean + npm install)")
-    parser.add_argument("--deep-repair", action="store_true", help="Run deep repair (remove node_modules + fresh install)")
-    parser.add_argument("--write-stamp", action="store_true", help="Update the package hash stamp file")
-    parser.add_argument("--launch", action="store_true", help="Launch Vite dev server with automated crash supervision")
-    parser.add_argument("--no-open", action="store_true", help="Do not automatically open browser on startup")
+    parser.add_argument(
+        "--check", action="store_true", help="Check if frontend dependencies are intact and synced"
+    )
+    parser.add_argument(
+        "--clean-cache", action="store_true", help="Clear Vite optimizer cache and free port"
+    )
+    parser.add_argument(
+        "--repair", action="store_true", help="Run standard repair (cache clean + npm install)"
+    )
+    parser.add_argument(
+        "--deep-repair",
+        action="store_true",
+        help="Run deep repair (remove node_modules + fresh install)",
+    )
+    parser.add_argument(
+        "--write-stamp", action="store_true", help="Update the package hash stamp file"
+    )
+    parser.add_argument(
+        "--launch",
+        action="store_true",
+        help="Launch Vite dev server with automated crash supervision",
+    )
+    parser.add_argument(
+        "--no-open", action="store_true", help="Do not automatically open browser on startup"
+    )
 
     args = parser.parse_args()
 
