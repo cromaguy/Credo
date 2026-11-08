@@ -1,123 +1,66 @@
-# Credo Dataset Preparation & Benchmark Guide
+# Credo Dataset Preparation
 
-Credo supports both empirical multi-modal dataset generation pipelines and raw link-based extraction tools:
+Credo has two dataset paths, and they are not interchangeable:
 
-1. **`scripts/build_roadmap_datasets_5k.py`** — builds the balanced 5,000-sample empirical dataset suite across all 6 manipulation categories and 5 model modalities, ready for immediate training and benchmark evaluation.
-2. **`scripts/harvest_and_sync_dataset.py`** — harvests real video manifests from social media platforms (YouTube Shorts, TikTok, Instagram, X) and automates bidirectional synchronization with Google Drive.
-3. **`scripts/generate_dataset_from_links.py`** — downloads individual social media clips (or accepts local files), runs the full preprocessing and detector stack, and writes resulting features into modality-specific directories.
-4. **`scripts/generate_splice_dataset.py`** — writes a simulated splice manifest for pipeline plumbing tests.
+1. **Generated bootstrap suite** (`scripts/build_roadmap_datasets_5k.py`) — fast, balanced, and synthetic. Useful for exercising training code and checking tensor shapes. Its metrics do not describe real media.
+2. **Measured data** (`scripts/harvest_and_sync_dataset.py`, `scripts/generate_dataset_from_links.py`) — downloads clips and runs the actual pipeline to extract features. This is the only path that can support an accuracy claim.
 
 ---
 
-## 1. Output Layout
-
-The dataset generation suite outputs into `data/`:
-
-```
-data/
-├── content_lake/                       # Downloaded/copied media and derived artifacts
-│   └── vid_<12 hex>/
-│       ├── raw_video.mp4
-│       ├── metadata.json
-│       ├── transcript.json
-│       ├── frames/frame_0001.png …
-│       └── audio/speech_conditioned_16k.wav, mel_spectrogram.npy/.png
-├── manifests/                          # Harvested URL manifests
-│   └── video_urls_5k.csv
-└── processed/
-    ├── taxonomy/
-    │   └── taxonomy_train_5k.csv       # 5k balanced 6-class manipulation taxonomy dataset
-    ├── audio_detector/
-    │   ├── audio_mel_resnet_5k.npz     # 5k 128-band log-mel filterbank tensors
-    │   ├── audio_aasist_5k.npz         # 5k raw 16 kHz waveform tensors
-    │   ├── wavs/<video_id>.wav
-    │   ├── spectrograms/<video_id>_mel.npy
-    │   └── labels.csv
-    ├── syncnet/
-    │   └── syncnet_5k.npz              # 5k paired audio spectrogram + 3D facial video sequences
-    ├── platform/
-    │   └── platform_calibration_5k.csv # 5k platform bitrate and compression discount records
-    ├── meta_learner/
-    │   ├── meta_learner_train_5k.csv   # 5k balanced binary meta-learner dataset
-    │   └── meta_learner_train.csv
-    ├── claim_verifier/
-    │   └── claims.jsonl
-    ├── visual_detector/
-    │   ├── frames/<video_id>_f000.png …
-    │   ├── masks/                      # Spatial manipulation masks
-    │   └── metadata.csv
-    └── splice_detector/
-        └── dataset_manifest.jsonl
-```
-
----
-
-## 2. Generating the 5,000-Sample Empirical Benchmark Suite
-
-To generate all 5 model datasets in a single execution:
+## 1. Generated bootstrap suite
 
 ```bash
-python scripts/build_roadmap_datasets_5k.py \
-  --output-dir ./data/processed \
-  --num-samples 5000 \
-  --sync-gdrive
+python scripts/build_roadmap_datasets_5k.py
 ```
 
-This generates:
-- **Taxonomy Dataset** (`data/processed/taxonomy/taxonomy_train_5k.csv`):
-  Balanced across 6 classes: `Authentic`, `FaceSwap`, `VoiceClone`, `FullSyntheticDiffusion`, `ContextMisattribution`, `CheapfakeSplice`. Includes 11 signal features (e.g., `visual_fake_score`, `audio_fake_score`, `claim_confidence`, `sync_error_rate`, `face_inconsistency_score`, `vocoder_cutoff_score`).
-- **Mel-ResNet34 Dataset** (`data/processed/audio_detector/audio_mel_resnet_5k.npz`):
-  5,000 mel filterbanks of shape `(5000, 128, 128)` with synthetic vocoder vs human vocal tract labels.
-- **AASIST Waveform Dataset** (`data/processed/audio_detector/audio_aasist_5k.npz`):
-  5,000 raw 16 kHz waveform vectors of shape `(5000, 24000)` with binary vocal clone labels.
-- **SyncNet Dataset** (`data/processed/syncnet/syncnet_5k.npz`):
-  5,000 paired samples containing `audio_mel` of shape `(5000, 1, 64, 64)` and `face_frames` of shape `(5000, 1, 5, 64, 64)`.
-- **Platform Calibrator Dataset** (`data/processed/platform/platform_calibration_5k.csv`):
-  5,000 rows across `youtube`, `tiktok`, `x`, `instagram` with bitrate, resolution, and true compression discount targets.
+Options: `--manifest PATH` (default `data/dataset_5k/master_manifest.csv`), `--target N` (default 5000), `--sync-gdrive`.
+
+Output directory: **`data/dataset_5k/`**.
+
+| File | Contents |
+|---|---|
+| `taxonomy_train_5k.csv` | 5,000 rows; `Authentic` 50%, the other five classes 10% each |
+| `audio_mel_resnet_5k.npz` | `mel_tensors (N, 1, 128, 64)`, `labels (N,)` |
+| `audio_aasist_5k.npz` | `waveforms (N, 1, 24000)`, `labels (N,)` |
+| `syncnet_5k.npz` | `video_crops (N, 1, 5, 32, 32)`, `audio_mels (N, 1, 128, 20)`, `labels (N,)` |
+| `platform_calibration_5k.csv` | 5,000 rows of platform, bitrate, resolution, compression |
+
+The generator first reads the manifest, then appends synthetic rows until each class meets its quota. Every value is sampled from a per-class NumPy distribution; no clip is downloaded and no detector is run.
+
+### Taxonomy columns
+
+`video_id`, `claim_confidence`, `visual_fake_score`, `audio_fake_score`, `sync_error_rate`, `sync_offset_abs_ms`, `compression_rate`, `spectral_cutoff_khz`, `spectral_flux_variance`, `ela_difference_mean`, `fft_azimuthal_kurtosis`, `ssim_min_drop`, `bitrate_kbps`, `manipulation_class`, `class_label`, `final_target_label`.
+
+The six classes are `Authentic`, `FaceSwap`, `VoiceClone`, `FullSyntheticDiffusion`, `ContextMisattribution`, `CheapfakeSplice`.
+
+### Why the scores are perfect
+
+The class ranges are hand-separated. For example, `FaceSwap` draws a visual score from 0.70–0.98 and `Authentic` from a beta distribution scaled to at most 0.40. Any model with enough capacity learns the boundary. Treat the resulting 1.0000 metrics as a check that training and evaluation code run, not as evidence of detection quality.
 
 ---
 
-## 3. Cloud Synchronization with Google Drive
+## 2. Measured data
 
-Credo integrates automated synchronization with Google Drive using the `gdrive` CLI:
+### 2.1 Harvesting links
 
 ```bash
-# Harvest manifests and synchronize datasets
 python scripts/harvest_and_sync_dataset.py --sync-all
 ```
 
-### Google Drive Shared Folders
+This collects platform URLs into manifests under `data/manifests/` and can sync datasets, manifests and weights with Google Drive. Harvesting is subject to platform terms and to the download caps in `credo/config.py`.
 
-| Target Domain | Google Drive Folder ID | Contents |
-|---|---|---|
-| **Processed Datasets** | `1i9WsB_D1Oskqoo-sI0ghhZihkae9iRsv` | `taxonomy_train_5k.csv`, `audio_mel_resnet_5k.npz`, `audio_aasist_5k.npz`, `syncnet_5k.npz`, `platform_calibration_5k.csv` |
-| **URL Manifests** | `1cHME3Vrvl77X0r1Yp-wsRD5kCcEhBweg` | `video_urls_5k.csv`, platform harvest manifests |
-| **Model Weights** | `1ghYHZS7xyRd6SvxocD0ZMzF6o_6YbwGh` | `mel_resnet.pth`, `aasist.pth`, `syncnet.pth`, `taxonomy_classifier.json`, `platform_calibrator.json`, `meta_learner.json` |
-
----
-
-## 4. Building Datasets from Raw Links
-
-For custom data collection from live social platforms:
+### 2.2 Extracting features
 
 ```bash
-# Ingest URLs from a CSV file
 python scripts/generate_dataset_from_links.py --links-file urls.csv --output-dir ./data
-
-# Or single URL
 python scripts/generate_dataset_from_links.py --url "https://youtu.be/VIDEO_ID" --label 1 -o ./data
 ```
 
-### Links File Format
+The script ingests each source, runs preprocessing and the detectors, and writes per-modality features. It reuses the same pipeline as a normal scan, so a failure is a hard failure rather than a skipped row.
 
-```csv
-# urls.csv
-https://www.youtube.com/shorts/VIDEO_ID,1
-https://www.instagram.com/reel/ABC,0
-https://www.tiktok.com/@user/video/123
-```
+### 2.3 Labels
 
-When a label is not supplied in the second column, a pseudo-label is inferred from the detector heuristics:
+If the link file contains a label in the second column, that label is stored. If not, the script infers one from the detectors:
 
 ```python
 is_fake = (
@@ -126,55 +69,95 @@ is_fake = (
     or claim.claim_confidence < 0.40
     or splice.ssim_drop_flag
 )
-label = 1 if is_fake else 0
 ```
+
+**Do not train and evaluate on these pseudo-labels.** They reproduce the current rule set, so the resulting score measures agreement with the rules, not with reality. Use a labelled source corpus or manual annotation, and split by video so frames from one clip never appear in both halves.
 
 ---
 
-## 5. Modality Split Schemas
+## 3. Directory layout
 
-### 5.1. Claim Split (`processed/claim_verifier/claims.jsonl`)
-
-```json
-{
-  "sample_id": "claim_vid_07c5fccbeb1e",
-  "claim_text": "Full spoken transcript or video title",
-  "media_context": [-0.2449, 0.469, 0.7206, -0.45, -0.0884],
-  "retrieved_evidence": ["Google Fact Check ClaimReview matches..."],
-  "veracity_label": "Supported",
-  "reasoning_trace": "Model forensic reasoning summary..."
-}
+```
+data/
+├── content_lake/
+│   ├── uploads/                       # POST /api/v1/upload
+│   └── vid_<12 hex>/
+│       ├── raw_video.mp4
+│       ├── metadata.json
+│       ├── transcript.json
+│       ├── frames/frame_0001.png …
+│       ├── faces/                     # face crops when the extractor runs
+│       └── audio/
+│           ├── speech_conditioned_16k.wav
+│           ├── forensic_native.wav
+│           ├── mel_spectrogram.npy
+│           ├── mel_spectrogram.png
+│           └── mel_filterbank_128.npy
+├── dataset_5k/                        # generated bootstrap suite
+│   ├── master_manifest.csv
+│   ├── taxonomy_train_5k.csv
+│   ├── audio_mel_resnet_5k.npz
+│   ├── audio_aasist_5k.npz
+│   ├── syncnet_5k.npz
+│   └── platform_calibration_5k.csv
+├── manifests/                         # harvested URL lists
+├── processed/
+│   └── meta_learner/
+│       ├── meta_learner_train.csv
+│       └── meta_learner_train_5k.csv  # when copied here for the trainer
+└── settings/                          # persisted UI settings
 ```
 
-### 5.2. Visual Split (`processed/visual_detector/metadata.csv`)
+Media is pruned after `DATA_RETENTION_HOURS` (default 72). Metadata, transcripts and reports survive.
 
-| Column | Type | Content |
+---
+
+## 4. Cloud synchronization
+
+The generators and harvester use the `gdrive` CLI. Folder IDs used by the existing scripts:
+
+| Target | Folder ID |
+|---|---|
+| Processed datasets | `1i9WsB_D1Oskqoo-sI0ghhZihkae9iRsv` |
+| Harvested manifests | `1cHME3Vrvl77X0r1Yp-wsRD5kCcEhBweg` |
+| Model weights | `1ghYHZS7xyRd6SvxocD0ZMzF6o_6YbwGh` |
+
+A missing `gdrive` binary produces a logged notice, not a failed build. The folder IDs point to the project's own Drive space; treat them as a backup location, not as a public benchmark release.
+
+---
+
+## 5. Feature schemas
+
+### 5.1 Fusion features (`meta_learner_train*.csv`)
+
+| Column | Range | Source |
 |---|---|---|
-| `frame_id` | string | `<video_id>_f<index>` |
-| `frame_tensor_path` | string | Path relative to the output root |
-| `manipulation_mask_path` | string | Path to spatial manipulation difference mask |
-| `forgery_type` | string | `Real`, `FaceSwap`, `Diffusion_Generated`, `GAN_Artifact` |
-| `compression_rate` | float | Video-level ELA-derived rate (0–1) |
+| `claim_confidence` | 0–1 | Claim verifier; confidence in credibility |
+| `visual_fake_score` | 0–1 | Visual detector |
+| `audio_fake_score` | 0–1 | Acoustic detector |
+| `sync_error_rate` | 0–1 | Splice detector |
+| `sync_offset_abs_ms` | ms | Splice detector |
+| `compression_rate` | 0–1 | Visual detector ELA |
+| `platform_source` | enum | Ingestion |
+| `final_target_label` | 0/1 | Ground truth (not pseudo-label) |
 
-### 5.3. Audio Split (`processed/audio_detector/labels.csv`)
+### 5.2 Visual records
 
-| Column | Type | Content |
-|---|---|---|
-| `sample_id` | string | `audio_<video_id>` |
-| `audio_waveform` | string | Relative WAV path (16 kHz mono) |
-| `mel_spectrogram` | string | Relative `.npy` path |
-| `voice_clone_label` | int | 0 authentic, 1 synthetic vocoder |
-| `vocoder_type` | string | `NeuralVocoder_HiFiGAN`, `ElevenLabs_Synthetic`, or `Human_NaturalVocalTract` |
+`frame_id`, `frame_path`, `mask_path`, `fft_anomaly`, `ela_score`, `sharpness`, `high_frequency_ratio`, `blockiness`, `noise_uniformity`, `chroma_smoothness`, `model_probability`, `verdict`.
 
-### 5.4. Fusion Split (`processed/meta_learner/meta_learner_train.csv`)
+### 5.3 Audio records
 
-| Column | Type | Source |
-|---|---|---|
-| `claim_confidence` | float 0–1 | Claim verifier (higher = more credible) |
-| `visual_fake_score` | float 0–1 | Visual detector |
-| `audio_fake_score` | float 0–1 | Audio detector |
-| `sync_error_rate` | float 0–1 | Splice detector |
-| `sync_offset_abs_ms` | float | Absolute A/V offset in milliseconds |
-| `compression_rate` | float 0–1 | Visual detector ELA rate |
-| `platform_source` | string | `youtube`, `instagram`, `tiktok`, `x` |
-| `final_target_label` | int | 0 authentic, 1 manipulated |
+`sample_id`, `wav_path` (native-rate for forensics, 16 kHz for ASR), `mel_path`, `sample_rate_hz`, `cutoff_score`, `flux_score`, `model_probability`, `voice_clone_label`, `vocoder_type`.
+
+### 5.4 Claim records
+
+`sample_id`, `claim_text`, `content_type`, `veracity_label`, `claim_confidence`, `retrieved_evidence`, `reasoning_trace`. Evidence strings from external APIs should be stored with their source URL.
+
+---
+
+## 6. Practical checks before training
+
+1. Confirm the file path exists; the generator writes to `data/dataset_5k/`, while some trainers default to `data/processed/`.
+2. Confirm class balance and that no row has an empty label.
+3. Confirm the mel tensor shape is `(N, 1, 128, 64)` and the AASIST waveform is 24,000 samples; the runtime pads or truncates to 64,600 samples for AASIST, so a training/inference length mismatch is possible and should be tested.
+4. Keep a held-out split by video and record the source corpus and date.

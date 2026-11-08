@@ -4,7 +4,7 @@ How to run Credo outside a developer laptop: container build, process model,
 configuration, the HTTP API, and the operational limits you need to know before
 putting it behind a proxy.
 
-> **Read this first:** Credo has no authentication, keeps jobs in process memory,
+> **Read this first:** Credo implements authentication but does not enforce it on API routes, keeps jobs in process memory,
 > and writes to a local directory. It is suitable for a trusted network or a
 > single-user deployment. See [§7](#7-security-and-limits).
 
@@ -28,7 +28,7 @@ uvicorn → credo.api.app:app
    └── frontend/dist/      (optional static mount at /, if built)
 ```
 
-There is no Celery, no Redis job queue, and no separate worker process. The
+There is no running Celery worker and no Redis job queue: the Celery application and task exist in `credo/tasks/`, but nothing dispatches them. The
 `docker-compose.yml` still provisions Redis, but nothing in `credo/` connects to
 it; it is left for the planned worker architecture.
 
@@ -356,7 +356,7 @@ Report files are named `report_<video_id>.json` / `.md` in `REPORTS_DIR`.
 
 Current state, stated plainly:
 
-1. **No authentication.** Every endpoint, including settings mutation, report
+1. **Authentication is not enforced.** The JWT/API-key helpers and a token endpoint exist, but no route depends on them. Every endpoint, including settings mutation, report
    deletion, and FFmpeg installation, is open.
 2. **CORS is restricted to `CORS_ALLOW_ORIGINS`** (default: the Vite dev server on
    `localhost:5173`/`127.0.0.1:5173`). Set `*` only for trusted local development;

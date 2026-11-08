@@ -29,7 +29,7 @@ thresholds and data contracts.
   verifier then uses deterministic rules and says so in every reasoning trace.
 - **OpenAI / Anthropic keys** for cloud claim verification.
 - **NVIDIA GPU** — only used by `faster-whisper` and the optional vision classifier
-  when `DEVICE=cuda`. The detectors themselves are NumPy/SciPy/Pillow code.
+  when `DEVICE=cuda`. Detection is NumPy/SciPy/Pillow code plus optional torch heads for the visual, mel and waveform models.
 
 Disk: each audit keeps the raw video plus frames and a WAV. Plan for 100–500 MB per
 long clip.
@@ -93,7 +93,7 @@ served by the backend, which cannot restart itself.
 ## 3. Day-one verification
 
 ```bash
-# 1. Full pytest suite (schemas, detector math, ingestion limits, API, pipeline)
+# 1. Full pytest suite (190 tests: schemas, detector math, ingestion limits, API, pipeline)
 pytest tests/ -v
 
 # 2. End-to-end scan with console output
@@ -130,6 +130,8 @@ credo/
 ├── orchestrator.py    CredoPipeline.analyze() — the only place levels are wired
 ├── cli.py             click CLI
 ├── errors.py          PipelineToolError
+├── content_profile.py  Format/genre detection and calibration
+├── knowledge.py        Wikipedia context lookup
 ├── ingestion/         Level 0: yt-dlp/local files → content lake
 ├── preprocessing/     Level 1: ffmpeg frames/audio, STFT, transcription
 ├── detectors/         Level 2: visual, audio, splice, claim + LLM clients

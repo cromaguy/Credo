@@ -1,31 +1,45 @@
 # Credo
 
-**Multimodal deep-learning & forensic video credibility verification.**
+**Multimodal video credibility and deepfake verification.**
 
-Give Credo a reel, short, or local clip and it returns an explainable Trust Score Card:
-a credibility score, a multi-class forgery verdict, per-modality forensic measurements,
-SHAP feature attributions, and the evidence behind each one. Everything it reports is
-measured from the media it actually analysed — a required tool that fails stops the scan
-instead of inventing frames.
+Give Credo a reel, short, or local clip and it returns an explainable Trust Score Card: a credibility score, per-modality measurements, SHAP attributions, and the evidence behind each one. Everything it reports is measured from the media it actually analysed; a required tool that fails stops the scan instead of inventing frames.
 
-Current release: **0.3.0 Beta**. Deep neural forensic heads (Mel-ResNet34, AASIST, SyncNet, ViT/EfficientNet), 6-class manipulation taxonomy classification, platform bitrate calibration, and a 5,000-sample balanced empirical benchmark suite with automated Google Drive synchronization.
+Release: **0.3.0 Beta** in this README. `pyproject.toml` and `credo/__init__.py` still report `0.2.8a0` and `0.2.8 Alpha`; version alignment is on the roadmap.
+
+---
+
+## What runs today
+
+| Area | State |
+|---|---|
+| Ingestion (URL / local file, content lake, duration and size caps) | Working |
+| Frame sampling, 16 kHz + native-rate audio, STFT, 128-band mel filterbank | Working |
+| Visual heuristics (FFT, ELA, blockiness, noise, chroma) + optional HF image classifier | Working |
+| Acoustic heuristics (rolloff, flux) + optional Mel-ResNet34 and AASIST heads | Working when weights exist |
+| SSIM cuts and audio-visual envelope correlation | Working |
+| Claim verification (Ollama, OpenAI, Anthropic, offline rules) with optional Fact Check and Wikipedia context | Working |
+| Format calibration for animation, stand-up, comedy, music and similar content | Working |
+| XGBoost fusion, RF fallback, saturation/disagreement guards, strong-signal clamp, SHAP | Working |
+| FastAPI service with SSE jobs and React 19 dashboard | Working |
+| Six-class taxonomy classifier | Trained, **not loaded at runtime** |
+| Platform bitrate calibrator | Trained, **not loaded at runtime** |
+| SyncNet audio-visual model | Trained, **not called by the splice detector** |
+| ViT / EfficientNet visual heads | Present, **not called** by the visual detector |
+| JWT / API-key auth, SQLite schema, Celery + Redis | Modules present, **not on the request path** |
+
+The 5,000-sample training suite is generated from parametric distributions, not measured media. Perfect cross-validation scores on it describe the generator, not field accuracy; see [ROADMAP.md](ROADMAP.md#0-verification-audit-8-november-2026) and [docs/training_guide.md](docs/training_guide.md).
 
 ---
 
 ## What it does
 
-- **Multi-Platform Ingestion**: Ingests remote URLs (`yt-dlp` for YouTube Shorts, Instagram Reels, TikTok, X) or local video files into an immutable content lake, enforcing strict duration and download size caps.
-- **Deep Signal Conditioning**: Extracts 120 keyframes, 16 kHz mono speech, harmonic/percussive separated vocals (`separate_speech_sources`), 128-band log-mel filterbank tensors, and word/phoneme-level transcripts (WhisperX / `faster-whisper`).
-- **Deep Neural & Heuristic Verification Network**:
-  - **Visual**: 2D FFT periodic artifact grids, Error Level Analysis (ELA), Laplacian sharpness ratios, ViT-B/16 + EfficientNet neural voters, facial alignment, and spatial artifact masks.
-  - **Audio**: Vocoder cutoff/flux metrics, Mel-ResNet34 2D neural filterbank classifier (`mel_resnet.pth`), and AASIST / RawNet graph-attention raw waveform head (`aasist.pth`).
-  - **Splice & Sync**: SSIM cut detection, cross-modal energy envelope cross-correlation, and SyncNet 3D CNN audio-visual synchrony estimator (`syncnet.pth`).
-  - **Claim Verifier**: Prompt-engineered LLM reasoning (local Ollama or cloud) paired with Google Fact Check ClaimReview and BGE/CLIP multimodal embeddings.
-- **Decision Fusion & Multi-Class Taxonomy**:
-  - 5-fold cross-validated XGBoost Meta-Learner (`meta_learner.json`) with Random Forest fallback and non-compensatory safety guards.
-  - Multi-Class Manipulation Taxonomy Classifier (`taxonomy_classifier.json`) predicting: `Authentic`, `FaceSwap`, `VoiceClone`, `FullSyntheticDiffusion`, `ContextMisattribution`, and `CheapfakeSplice`.
-  - Dynamic Platform Bitrate Calibrator (`platform_calibrator.json`) discounting compression noise for TikTok, YouTube, X, and Instagram.
-- **Full-Stack Interface**: FastAPI async backend with SSE progress streaming, Celery/Redis queue, SQLite/PostgreSQL schema, JWT/API-key auth, and an interactive React 19 + Tailwind CSS v4 dashboard.
+- **Ingestion**: fetches YouTube Shorts, Instagram Reels, TikTok and X URLs with `yt-dlp`, or copies a local MP4/MKV into `data/content_lake/vid_<12 hex>/`. Remote downloads are bounded by `MAX_VIDEO_DURATION_SECONDS` and `MAX_DOWNLOAD_SIZE_MB`; local files are not capped.
+- **Conditioning**: samples 6–120 frames at `i * duration / N`, extracts 16 kHz mono speech for ASR plus a native-rate track for acoustic forensics, writes a log-power STFT and a 128-band HTK mel tensor, and transcribes with `faster-whisper` (VTT → local → OpenAI → metadata fallback).
+- **Detection**: runs visual, acoustic and splice detectors concurrently, each recording per-frame or per-measurement evidence and its mode (model or heuristic).
+- **Claim check**: sends the transcript, source metadata and measured detector summary to an LLM; optional Fact Check ClaimReview and Wikipedia lookups supply attributed context and never fail a scan.
+- **Fusion**: six features enter an XGBoost booster. The deterministic rule combiner takes over when weights are missing, the probability saturates, or the two disagree by more than 0.25. A single anomaly at or above 0.85 clamps credibility to 0.39.
+- **Explanation and reporting**: TreeSHAP when the booster decides, linear attribution otherwise; JSON and Markdown reports with an itemized evidence trail.
+- **Format awareness**: animation, stand-up, comedy, satire, film, music, gaming, dance and trailer content get calibrated weights and caps, with the reason printed in the report.
 
 ---
 
@@ -36,62 +50,71 @@ Current release: **0.3.0 Beta**. Deep neural forensic heads (Mel-ResNet34, AASIS
 launch.bat      # Windows
 ```
 
-The launcher creates `.venv`, installs Python and frontend dependencies, starts the
-API on `127.0.0.1:8000`, and opens the UI on `http://localhost:5173`. The first run
-walks through engine setup; FFmpeg can be installed from inside the app.
+The launcher creates `.venv`, installs Python and frontend dependencies, starts the API on `127.0.0.1:8000`, and opens the UI on `http://localhost:5173`. FFmpeg can be installed from inside the app (Settings → Tools → Media Demuxing).
 
-Manual start, Docker, and the dev-server supervisor are covered in
-[docs/onboarding_guide.md](docs/onboarding_guide.md).
+Manual start, Docker, and the dev-server supervisor are covered in [docs/onboarding_guide.md](docs/onboarding_guide.md).
 
 ---
 
-## Model Training & Empirical Benchmarks
+## Verification
 
-Credo includes end-to-end training and dataset generation pipelines for all roadmap models:
+Run on 8 November 2026:
 
 ```bash
-# 1. Build balanced 5,000-sample empirical datasets across all modalities
+pytest -q
+# 190 passed in 118.12s
+```
+
+The repository also holds 22 completed audit reports under `reports/`. The full audit of documentation against code, including the defects found, is in [ROADMAP.md](ROADMAP.md#0-verification-audit-8-november-2026).
+
+---
+
+## Training (read the caveat first)
+
+The scripts below train against the generated bootstrap suite in `data/dataset_5k/`. They are useful for exercising the training code and for checking that shapes and loaders work. They are **not** a substitute for a labelled corpus measured from real media.
+
+```bash
+# 1. Build the generated bootstrap suite (5,000 rows per modality)
 python scripts/build_roadmap_datasets_5k.py
 
-# 2. Train 6-Class Manipulation Taxonomy Classifier (XGBoost + RF)
+# 2. Train the six-class taxonomy classifier
 python scripts/train_taxonomy_classifier.py
 
-# 3. Train Mel-ResNet34 Deep Audio Vocoder Classifier (PyTorch, 128-band Mel)
+# 3. Train the Mel-ResNet34 audio classifier
 python scripts/train_audio_mel_resnet.py
 
-# 4. Train AASIST / RawNet Raw Waveform Classifier (PyTorch, 16 kHz)
+# 4. Train the AASIST / RawNet waveform head
 python scripts/train_audio_aasist.py
 
-# 5. Train SyncNet 3D CNN Audio-Visual Synchrony Model
+# 5. Train SyncNet
 python scripts/train_syncnet.py
 
-# 6. Train Dynamic Platform & Bitrate Calibrator
+# 6. Train the platform calibrator
 python scripts/train_platform_calibrator.py
 
-# 7. Retrain Binary Meta-Learner with 5-Fold Cross-Validation
+# 7. Retrain the binary meta-learner
 python scripts/train_meta_learner.py --data-path data/processed/meta_learner/meta_learner_train_5k.csv
 
-# 8. Sync Datasets and Model Weights to Google Drive
+# 8. Sync artefacts to Google Drive
 python scripts/harvest_and_sync_dataset.py --sync-all
 ```
 
-All trained artifacts are output to `configs/weights/` and automatically loaded at runtime.
+Trained artefacts are written to `configs/weights/`. Only the meta-learner, Mel-ResNet34, AASIST and optional HF classifier are read by the running pipeline.
 
 ---
 
 ## Documentation
 
-The README is only the entry point; each topic lives in exactly one place.
-
 | Document | Covers |
 |---|---|
-| [docs/architecture.md](docs/architecture.md) | Pipeline levels, data contracts, thresholds, failure handling, implemented vs. designed |
-| [docs/training_guide.md](docs/training_guide.md) | Training workflows for all 6 models, loss functions, metrics, runtime guards |
-| [docs/dataset_preparation.md](docs/dataset_preparation.md) | 5k dataset schemas, 5 modality outputs, link harvester, Google Drive cloud sync |
-| [docs/onboarding_guide.md](docs/onboarding_guide.md) | Setup paths, codebase map, conventions, testing, troubleshooting |
-| [docs/deployment_guide.md](docs/deployment_guide.md) | Runtime topology, Docker, Celery/Redis, PostgreSQL, HTTP API reference |
+| [docs/architecture.md](docs/architecture.md) | Pipeline levels, data contracts, thresholds, failure handling, wired vs. unused components |
+| [docs/training_guide.md](docs/training_guide.md) | Training workflows, the synthetic-data caveat, runtime loading, guards |
+| [docs/dataset_preparation.md](docs/dataset_preparation.md) | Bootstrap generator vs. real harvesting, schemas, cloud sync |
+| [docs/onboarding_guide.md](docs/onboarding_guide.md) | Setup, codebase map, conventions, testing, troubleshooting |
+| [docs/deployment_guide.md](docs/deployment_guide.md) | Runtime topology, Docker, configuration, HTTP API reference, security limits |
+| [docs/project_report.tex](docs/project_report.tex) | Full project report (LaTeX source for Overleaf) |
 | [frontend/README.md](frontend/README.md) | UI structure, scan lifecycle, theming, API-facing types |
-| [ROADMAP.md](ROADMAP.md) | Architectural vision, audit and completed engineering milestones |
+| [ROADMAP.md](ROADMAP.md) | Verification audit, corrected capability matrix, prioritised next steps |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Branches, commits, review |
 
 ---
