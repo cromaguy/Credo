@@ -565,6 +565,11 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> int:
+    try:
+        from credo.banner import print_banner
+        print_banner()
+    except Exception:
+        pass
     args = _parse_args(argv)
     manifest_path = Path(args.manifest)
     try:

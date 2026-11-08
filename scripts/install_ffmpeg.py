@@ -310,4 +310,9 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    try:
+        from credo.banner import print_banner
+        print_banner()
+    except Exception:
+        pass
     sys.exit(main())

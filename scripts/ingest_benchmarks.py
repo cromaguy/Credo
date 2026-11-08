@@ -144,6 +144,11 @@ def build_unified_manifest(
 
 
 if __name__ == "__main__":
+    try:
+        from credo.banner import print_banner
+        print_banner()
+    except Exception:
+        pass
     parser = argparse.ArgumentParser(description="Ingest forensic datasets into unified manifest")
     parser.add_argument("--ff-root", help="Path to FaceForensics++ root directory")
     parser.add_argument("--dfdc-root", help="Path to DFDC dataset root directory")
