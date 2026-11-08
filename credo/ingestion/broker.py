@@ -43,7 +43,9 @@ def _get_base_ytdlp_opts(ffmpeg_bin: str | None = None) -> dict[str, Any]:
         },
         "retries": 3,
         "fragment_retries": 3,
-        "socket_timeout": 30,
+        "socket_timeout": 15,
+        "live_from_start": False,
+        "wait_for_video": False,
     }
     if ffmpeg_bin:
         opts["ffmpeg_location"] = ffmpeg_bin
@@ -344,6 +346,12 @@ class IngestionBroker:
         info = extracted
 
         title = info.get("title") or "Social Media Video"
+        if info.get("is_live") or info.get("live_status") == "is_live":
+            raise PipelineToolError(
+                "yt-dlp",
+                f"Cannot ingest live stream '{title}'. Wait for the live broadcast to finish.",
+                stage="level_0_ingestion",
+            )
         desc = info.get("description") or ""
         actual_duration = float(info.get("duration", 0.0) or 0.0)
         if actual_duration > 0:

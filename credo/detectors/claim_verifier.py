@@ -89,12 +89,26 @@ class ClaimVerifier(BaseDetector):
                 + "\n".join(f"- {snippet}" for snippet in reference_snippets)
             )
 
-        eval_result = active_client.verify_claim(
-            claim_text=claim_text,
-            context=context_str + reference_block,
-            upload_metadata=upload_meta,
-            forensic_context=forensic_context,
-        )
+        try:
+            eval_result = active_client.verify_claim(
+                claim_text=claim_text,
+                context=context_str + reference_block,
+                upload_metadata=upload_meta,
+                forensic_context=forensic_context,
+            )
+        except Exception as e:
+            logger.warning(
+                "Primary claim verification failed (%s). Falling back to Offline Rule Engine...",
+                e,
+            )
+            from .llm_client import OfflineClient
+
+            eval_result = OfflineClient().verify_claim(
+                claim_text=claim_text,
+                context=context_str + reference_block,
+                upload_metadata=upload_meta,
+                forensic_context=forensic_context,
+            )
 
         content_type = str(eval_result.get("content_type") or "factual_claim")
         is_satire = bool(eval_result.get("is_satire_or_entertainment", False))

@@ -20,4 +20,8 @@ def get_banner(version: str | None = None) -> str:
 
 def print_banner(version: str | None = None) -> None:
     """Prints the ASCII banner followed by the real version."""
-    print(get_banner(version=version))
+    try:
+        print(get_banner(version=version))
+    except (UnicodeEncodeError, Exception):
+        ver = version or __version__
+        print(f"=== Credo Platform v{ver} ===")

@@ -1,10 +1,14 @@
 """Training script for Level 3: Fusion Meta-Learner (XGBoost / Random Forest)."""
 
 import argparse
+import pickle
+import subprocess
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score, roc_auc_score
 
 
 def generate_synthetic_tabular_data(n_samples: int = 1000) -> pd.DataFrame:
@@ -76,15 +80,16 @@ def train_meta_learner(output_dir: Path, data_path: Path | None = None):
     elif default_data.exists():
         print(f"Loading training data from default path: {default_data}")
         df = pd.read_csv(default_data)
-        if len(df) < 50 or df["final_target_label"].nunique() < 2:
-            print(
-                "Default CSV has insufficient balanced samples. Bootstrapping balanced dataset..."
-            )
-            synthetic_df = generate_synthetic_tabular_data(n_samples=1000)
-            df = pd.concat([df, synthetic_df], ignore_index=True)
     else:
         print("No training CSV found. Bootstrapping initial balanced dataset for meta-learner...")
         df = generate_synthetic_tabular_data(n_samples=1000)
+
+    if len(df) < 50 or df["final_target_label"].nunique() < 2:
+        print(
+            f"Training CSV has insufficient balanced samples ({len(df)} rows). Bootstrapping balanced dataset..."
+        )
+        synthetic_df = generate_synthetic_tabular_data(n_samples=1000)
+        df = pd.concat([df, synthetic_df], ignore_index=True)
 
     feature_cols = [
         "claim_confidence",
@@ -102,9 +107,11 @@ def train_meta_learner(output_dir: Path, data_path: Path | None = None):
     X_train, X_test = X[:split_idx], X[split_idx:]
     y_train, y_test = y[:split_idx], y[split_idx:]
 
+    secondary_dir = Path("data/models")
+    secondary_dir.mkdir(parents=True, exist_ok=True)
+
     try:
         import xgboost as xgb
-        from sklearn.metrics import accuracy_score, roc_auc_score
 
         dtrain = xgb.DMatrix(X_train, label=y_train, feature_names=feature_cols)
         dtest = xgb.DMatrix(X_test, label=y_test, feature_names=feature_cols)
@@ -118,37 +125,94 @@ def train_meta_learner(output_dir: Path, data_path: Path | None = None):
         }
 
         print("Training XGBoost Meta-Learner (nthread=1)...", flush=True)
-        bst = xgb.train(params, dtrain, num_boost_round=50)
+        bst = xgb.train(params, dtrain, num_boost_round=60)
 
         preds = bst.predict(dtest)
+        bin_preds = (preds > 0.5).astype(int)
         auc = roc_auc_score(y_test, preds)
-        acc = accuracy_score(y_test, (preds > 0.5).astype(int))
+        acc = accuracy_score(y_test, bin_preds)
+        f1 = f1_score(y_test, bin_preds, zero_division=0)
+        prec = precision_score(y_test, bin_preds, zero_division=0)
+        rec = recall_score(y_test, bin_preds, zero_division=0)
 
-        print(f"Validation Results: ROC-AUC = {auc:.4f}, Accuracy = {acc:.4f}", flush=True)
-
-        weights_file = output_dir / "meta_learner.json"
-        bst.save_model(str(weights_file))
-        print(f"Saved model weights to: {weights_file}", flush=True)
-    except Exception as e:
         print(
-            f"XGBoost training exception ({e}). Falling back to Random Forest...",
+            f"XGBoost Metrics: ROC-AUC = {auc:.4f}, Accuracy = {acc:.4f}, F1 = {f1:.4f}, Precision = {prec:.4f}, Recall = {rec:.4f}",
             flush=True,
         )
-        import pickle
 
-        from sklearn.ensemble import RandomForestClassifier
-        from sklearn.metrics import accuracy_score, roc_auc_score
+        for d in [output_dir, secondary_dir]:
+            weights_file = d / "meta_learner.json"
+            bst.save_model(str(weights_file))
+            print(f"Saved XGBoost model to: {weights_file}", flush=True)
+    except Exception as e:
+        print(f"XGBoost training exception: {e}", flush=True)
 
-        rf = RandomForestClassifier(n_estimators=100, max_depth=5, random_state=42)
-        rf.fit(X_train, y_train)
-        preds = rf.predict_proba(X_test)[:, 1]
-        auc = roc_auc_score(y_test, preds)
-        acc = accuracy_score(y_test, (preds > 0.5).astype(int))
-        print(f"Random Forest Validation: ROC-AUC = {auc:.4f}, Accuracy = {acc:.4f}", flush=True)
-        weights_file = output_dir / "meta_learner_rf.pkl"
-        with open(weights_file, "wb") as f:
+    print("Training Random Forest Sibling Classifier...", flush=True)
+    rf = RandomForestClassifier(n_estimators=100, max_depth=5, random_state=42)
+    rf.fit(X_train, y_train)
+    rf_preds = rf.predict_proba(X_test)[:, 1]
+    rf_bin = (rf_preds > 0.5).astype(int)
+    rf_auc = roc_auc_score(y_test, rf_preds)
+    rf_acc = accuracy_score(y_test, rf_bin)
+    rf_f1 = f1_score(y_test, rf_bin, zero_division=0)
+
+    print(
+        f"Random Forest Metrics: ROC-AUC = {rf_auc:.4f}, Accuracy = {rf_acc:.4f}, F1 = {rf_f1:.4f}",
+        flush=True,
+    )
+
+    for d in [output_dir, secondary_dir]:
+        rf_file = d / "meta_learner_rf.pkl"
+        with open(rf_file, "wb") as f:
             pickle.dump(rf, f)
-        print(f"Saved Random Forest model to: {weights_file}", flush=True)
+        print(f"Saved Random Forest model to: {rf_file}", flush=True)
+
+    gdrive_models_id = "1ghYHZS7xyRd6SvxocD0ZMzF6o_6YbwGh"
+    try:
+        res = subprocess.run(
+            ["gdrive", "readonly", "ls", gdrive_models_id],
+            shell=True,
+            capture_output=True,
+            text=True,
+        )
+        remote_files = {}
+        for line in res.stdout.strip().splitlines()[2:]:
+            parts = line.split()
+            if len(parts) >= 2:
+                remote_files[parts[1]] = parts[0]
+
+        for fname in ["meta_learner.json", "meta_learner_rf.pkl"]:
+            m_path = secondary_dir / fname
+            if not m_path.exists():
+                continue
+            if fname in remote_files:
+                fid = remote_files[fname]
+                subprocess.run(
+                    ["gdrive", "mutate", "update", fid, str(m_path.resolve())],
+                    shell=True,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                print(f"Updated {fname} in Google Drive (ID: {fid})", flush=True)
+            else:
+                subprocess.run(
+                    [
+                        "gdrive",
+                        "mutate",
+                        "upload",
+                        str(m_path.resolve()),
+                        "--parent",
+                        gdrive_models_id,
+                    ],
+                    shell=True,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                print(f"Uploaded {fname} to Google Drive folder {gdrive_models_id}", flush=True)
+    except Exception as e:
+        print(f"Google drive model sync notice: {e}", flush=True)
 
 
 def main():
