@@ -729,6 +729,16 @@ class OllamaClient(BaseLLMClient):
         # timeout silently defeats the whole point by always falling back to rules.
         self.timeout = int(timeout or getattr(settings, "ollama_timeout", 300) or 300)
 
+    @staticmethod
+    def _is_gpu_available() -> bool:
+        """Checks if a GPU (CUDA) is available for local inference."""
+        try:
+            import torch
+
+            return bool(torch.cuda.is_available())
+        except Exception:
+            return False
+
     def _generate(
         self, prompt: str, repeat_penalty: float, num_predict: int, model: str | None = None
     ) -> requests.Response:
@@ -739,6 +749,10 @@ class OllamaClient(BaseLLMClient):
         models fall into that loop on long prompts when sampling is left unbounded
         and the default context is exceeded, so every call sets explicit options.
         """
+        is_gpu = self._is_gpu_available()
+        num_ctx = 8192 if is_gpu else 2048
+        bounded_predict = num_predict if is_gpu else min(num_predict, 400)
+
         payload: dict[str, Any] = {
             "model": model or self.model,
             "prompt": prompt,
@@ -748,8 +762,8 @@ class OllamaClient(BaseLLMClient):
                 "temperature": 0.2,
                 "repeat_penalty": repeat_penalty,
                 "repeat_last_n": 128,
-                "num_predict": num_predict,
-                "num_ctx": 8192,
+                "num_predict": bounded_predict,
+                "num_ctx": num_ctx,
             },
         }
         return requests.post(f"{self.base_url}/api/generate", json=payload, timeout=self.timeout)
@@ -792,11 +806,32 @@ class OllamaClient(BaseLLMClient):
     def _is_auto(model: str | None) -> bool:
         return str(model or "").strip().lower() in _AUTO_MODEL_ALIASES
 
-    @staticmethod
-    def _pick_auto_model(installed: dict[str, float]) -> str | None:
-        """Picks the largest installed model, with a stable tie-break."""
+    @classmethod
+    def _pick_auto_model(cls, installed: dict[str, float]) -> str | None:
+        """Picks the best installed model.
+
+        When running on a GPU (CUDA), picks the largest model installed.
+        When running on CPU (no CUDA GPU), models > 14B parameters typically time out
+        during token generation. On CPU, we pick the best model in the CPU sweet spot
+        (up to 14B parameters, preferring the largest among them). If only >14B models
+        are installed, picks the smallest among them to minimize CPU latency.
+        """
         if not installed:
             return None
+
+        if cls._is_gpu_available():
+            return max(installed.items(), key=lambda item: (item[1], item[0]))[0]
+
+        # CPU mode: prefer models in the practical CPU range (<= 14B), taking the largest within it
+        cpu_candidates = {k: v for k, v in installed.items() if 0 < v <= 14.0}
+        if cpu_candidates:
+            return max(cpu_candidates.items(), key=lambda item: (item[1], item[0]))[0]
+
+        # If all installed models are > 14B, pick the smallest to minimize CPU latency
+        known_large = {k: v for k, v in installed.items() if v > 14.0}
+        if known_large:
+            return min(known_large.items(), key=lambda item: (item[1], item[0]))[0]
+
         return max(installed.items(), key=lambda item: (item[1], item[0]))[0]
 
     def _resolve_configured_model(self) -> str:
@@ -828,7 +863,15 @@ class OllamaClient(BaseLLMClient):
 
         picked = self._pick_auto_model(installed)
         if picked:
-            logger.info(f"Ollama model is set to 'auto'; using installed model '{picked}'.")
+            size = installed.get(picked, 0.0)
+            if not self._is_gpu_available() and size > 14.0:
+                logger.warning(
+                    f"Ollama model '{picked}' ({size:.1f}B params) is running on CPU without GPU "
+                    f"acceleration. Large models can take minutes per generation and risk read timeouts. "
+                    f"For fast 3-5s local inference, consider running: 'ollama pull qwen2.5:3b'"
+                )
+            else:
+                logger.info(f"Ollama model is set to 'auto'; using installed model '{picked}'.")
             return picked
         return AUTO_OLLAMA_MODEL
 

@@ -38,8 +38,10 @@ class MultimodalEmbedder:
         self.local_files_only = local_files_only
         self._clip_processor: Any = None
         self._clip_model: Any = None
+        self._clip_failed = False
         self._bge_tokenizer: Any = None
         self._bge_model: Any = None
+        self._bge_failed = False
         self._torch: Any = None
         self._initialized = False
 
@@ -61,28 +63,43 @@ class MultimodalEmbedder:
         if not clean:
             return np.zeros(768, dtype=np.float32)
 
-        if self._torch is not None:
+        if self._torch is not None and not self._bge_failed:
             try:
                 from transformers import AutoModel, AutoTokenizer
 
-                if self._bge_tokenizer is None:
-                    self._bge_tokenizer = AutoTokenizer.from_pretrained(
-                        self.text_model_id, local_files_only=self.local_files_only
-                    )
-                    self._bge_model = AutoModel.from_pretrained(
-                        self.text_model_id, local_files_only=self.local_files_only
-                    ).to(self.device)
+                if self._bge_tokenizer is None or self._bge_model is None:
+                    try:
+                        self._bge_tokenizer = AutoTokenizer.from_pretrained(
+                            self.text_model_id, local_files_only=self.local_files_only
+                        )
+                        self._bge_model = AutoModel.from_pretrained(
+                            self.text_model_id, local_files_only=self.local_files_only
+                        ).to(self.device)
+                    except Exception:
+                        if self.local_files_only:
+                            self._bge_tokenizer = AutoTokenizer.from_pretrained(
+                                self.text_model_id, local_files_only=False
+                            )
+                            self._bge_model = AutoModel.from_pretrained(
+                                self.text_model_id, local_files_only=False
+                            ).to(self.device)
+                        else:
+                            raise
                     self._bge_model.eval()
 
-                inputs = self._bge_tokenizer(
-                    clean, padding=True, truncation=True, max_length=512, return_tensors="pt"
-                ).to(self.device)
-                with self._torch.inference_mode():
-                    outputs = self._bge_model(**inputs)
-                    vec = outputs.last_hidden_state[:, 0].cpu().numpy()[0]
-                norm = np.linalg.norm(vec) + 1e-8
-                return (vec / norm).astype(np.float32)
+                if self._bge_tokenizer is not None and self._bge_model is not None:
+                    inputs = self._bge_tokenizer(
+                        clean, padding=True, truncation=True, max_length=512, return_tensors="pt"
+                    ).to(self.device)
+                    with self._torch.inference_mode():
+                        outputs = self._bge_model(**inputs)
+                        vec = outputs.last_hidden_state[:, 0].cpu().numpy()[0]
+                    norm = np.linalg.norm(vec) + 1e-8
+                    return (vec / norm).astype(np.float32)
             except Exception as e:
+                self._bge_tokenizer = None
+                self._bge_model = None
+                self._bge_failed = True
                 logger.debug("BGE transformer embedding fallback: %s", e)
 
         np.random.seed(abs(hash(clean)) % (2**31))
@@ -96,30 +113,45 @@ class MultimodalEmbedder:
         if not path.exists():
             return None
 
-        if self._torch is not None:
+        if self._torch is not None and not self._clip_failed:
             try:
                 from transformers import AutoProcessor, CLIPVisionModelWithProjection
 
-                if self._clip_processor is None:
-                    self._clip_processor = AutoProcessor.from_pretrained(
-                        self.clip_model_id, local_files_only=self.local_files_only
-                    )
-                    self._clip_model = CLIPVisionModelWithProjection.from_pretrained(
-                        self.clip_model_id, local_files_only=self.local_files_only
-                    ).to(self.device)
+                if self._clip_processor is None or self._clip_model is None:
+                    try:
+                        self._clip_processor = AutoProcessor.from_pretrained(
+                            self.clip_model_id, local_files_only=self.local_files_only
+                        )
+                        self._clip_model = CLIPVisionModelWithProjection.from_pretrained(
+                            self.clip_model_id, local_files_only=self.local_files_only
+                        ).to(self.device)
+                    except Exception:
+                        if self.local_files_only:
+                            self._clip_processor = AutoProcessor.from_pretrained(
+                                self.clip_model_id, local_files_only=False
+                            )
+                            self._clip_model = CLIPVisionModelWithProjection.from_pretrained(
+                                self.clip_model_id, local_files_only=False
+                            ).to(self.device)
+                        else:
+                            raise
                     self._clip_model.eval()
 
-                with Image.open(path) as img:
-                    rgb_img = img.convert("RGB")
-                    inputs = self._clip_processor(images=rgb_img, return_tensors="pt").to(
-                        self.device
-                    )
-                    with self._torch.inference_mode():
-                        outputs = self._clip_model(**inputs)
-                        vec = outputs.image_embeds.cpu().numpy()[0]
-                    norm = np.linalg.norm(vec) + 1e-8
-                    return (vec / norm).astype(np.float32)
+                if self._clip_processor is not None and self._clip_model is not None:
+                    with Image.open(path) as img:
+                        rgb_img = img.convert("RGB")
+                        inputs = self._clip_processor(images=rgb_img, return_tensors="pt").to(
+                            self.device
+                        )
+                        with self._torch.inference_mode():
+                            outputs = self._clip_model(**inputs)
+                            vec = outputs.image_embeds.cpu().numpy()[0]
+                        norm = np.linalg.norm(vec) + 1e-8
+                        return (vec / norm).astype(np.float32)
             except Exception as e:
+                self._clip_processor = None
+                self._clip_model = None
+                self._clip_failed = True
                 logger.debug("CLIP transformer visual embedding fallback: %s", e)
 
         try:

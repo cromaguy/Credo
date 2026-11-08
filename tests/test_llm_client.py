@@ -232,6 +232,44 @@ def test_ollama_auto_selects_largest_installed_model():
     assert models_called == ["llama3.1:8b"]
 
 
+def test_ollama_auto_prefers_cpu_sweet_spot_on_cpu():
+    """On CPU, auto avoids 27B+ models that time out and picks the best model <= 14B."""
+    installed = {"qwen3.8:27b": 27.3, "qwen2.5:3b": 3.0, "llama3.2:1b": 1.0}
+    with patch.object(OllamaClient, "_is_gpu_available", return_value=False):
+        picked = OllamaClient._pick_auto_model(installed)
+    assert picked == "qwen2.5:3b"
+
+
+def test_ollama_auto_picks_largest_model_when_gpu_available():
+    """When a CUDA GPU is present, auto picks the largest installed model."""
+    installed = {"qwen3.8:27b": 27.3, "qwen2.5:3b": 3.0}
+    with patch.object(OllamaClient, "_is_gpu_available", return_value=True):
+        picked = OllamaClient._pick_auto_model(installed)
+    assert picked == "qwen3.8:27b"
+
+
+def test_ollama_cpu_generation_bounds_context_and_predict():
+    """On CPU, context is bounded to 2048 and predict is capped to save RAM/latency."""
+    client = OllamaClient(base_url="http://127.0.0.1:11434", model="qwen2.5:3b")
+    recorded_json = {}
+
+    def fake_post(url, json=None, timeout=None):
+        nonlocal recorded_json
+        recorded_json = json
+        mock = MagicMock(status_code=200)
+        mock.json.return_value = {"response": "{}"}
+        return mock
+
+    with (
+        patch.object(OllamaClient, "_is_gpu_available", return_value=False),
+        patch("requests.post", side_effect=fake_post),
+    ):
+        client._generate("Test prompt", repeat_penalty=1.1, num_predict=700)
+
+    assert recorded_json["options"]["num_ctx"] == 2048
+    assert recorded_json["options"]["num_predict"] == 400
+
+
 def test_ollama_recovers_from_404_when_initial_model_listing_fails():
     """If the first tag listing fails, the 404 handler still resolves installed models."""
     client = OllamaClient(base_url="http://127.0.0.1:11434", model="llama3:latest")
