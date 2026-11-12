@@ -1,217 +1,289 @@
 # Credo Developer Onboarding Guide
 
-Welcome to the Credo engineering team. Credo is a multimodal credibility verification platform engineered to detect AI-generated media, audio-visual manipulation, temporal cuts, and contextual misattribution in viral social media videos (such as protest reels).
+Credo is a video-credibility forensics pipeline: it ingests a clip, extracts frames,
+audio and a transcript, runs three forensic detectors plus a claim verifier, fuses
+their scores, and writes an explainable Trust Score Card. This guide gets you from a
+fresh clone to a working scan, then explains where things live and how to add to them.
 
-This guide walks new engineers through setting up their development environment, understanding the codebase architecture, picking up subsystem tasks, and contributing according to team standards.
-
----
-
-## 1. System Requirements & Prerequisites
-
-### Hardware
-- **Operating System**: Linux (Ubuntu 22.04+ recommended), macOS (Apple Silicon M-series), or Windows 11 with WSL2 / native PowerShell.
-- **CPU**: 4+ cores minimum (8+ cores recommended for video rendering and feature extraction).
-- **RAM**: 16 GB minimum (32 GB recommended).
-- **GPU (Optional but Recommended)**: NVIDIA GPU with at least 8 GB VRAM and CUDA 11.8 or 12.1+ for local execution of WhisperX, Real-ESRGAN, and Vision Transformers. CPU execution is supported natively for FFT, ELA, and spectral forensic models.
-
-### System Software
-- **Python**: Version 3.12+.
-- **FFmpeg**: Required for media extraction, audio splitting, and video slicing.
-  - *Ubuntu/Debian*: `sudo apt update && sudo apt install ffmpeg`
-  - *macOS*: `brew install ffmpeg`
-  - *Windows*: `winget install Gyan.FFmpeg` or download from [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) and add `bin` to `PATH`.
-- **Git**: Ensure Git is configured with your user name and email.
+Read [architecture.md](architecture.md) once end-to-end; it is the reference for
+thresholds and data contracts.
 
 ---
 
-## 2. Local Environment Setup
+## 1. Requirements
 
-### Step 1: Clone the Repository
+### Required
+
+- **Python 3.12+**
+- **FFmpeg** (and `ffprobe`) — needed for every scan. Install one of:
+  - Ubuntu/Debian: `sudo apt install ffmpeg`
+  - macOS: `brew install ffmpeg`
+  - Windows: `winget install Gyan.FFmpeg`, or use the built-in portable installer
+    (`python scripts/install_ffmpeg.py`, or Settings → Tools → Media Demuxing in the UI)
+- **Node.js 20+ / npm** — only for the web UI
+
+### Optional
+
+- **Ollama** for local claim verification (`ollama serve`, then
+  `ollama pull qwen2.5:3b`). Without it, select **Offline Heuristics**; the claim
+  verifier then uses deterministic rules and says so in every reasoning trace.
+- **OpenAI / Anthropic keys** for cloud claim verification.
+- **NVIDIA GPU** — only used by `faster-whisper` and the optional vision classifier
+  when `DEVICE=cuda`. Detection is NumPy/SciPy/Pillow code plus optional torch heads for the visual, mel and waveform models.
+
+Disk: each audit keeps the raw video plus frames and a WAV. Plan for 100–500 MB per
+long clip.
+
+---
+
+## 2. Setup
+
+### Fast path
+
 ```bash
-git clone https://github.com/cromaguy/Credo.git
+git clone <your-fork-url> Credo
 cd Credo
+./launch.sh        # macOS/Linux
+launch.bat         # Windows
 ```
 
-### Step 2: Configure Virtual Environment
-Using standard Python `venv`:
-```bash
-python -m venv venv
+The launcher:
 
-# Activate the virtual environment
-# Windows (PowerShell):
-.\venv\Scripts\Activate.ps1
-# Linux / macOS:
-source venv/bin/activate
-```
+1. verifies Python and npm, and looks for FFmpeg (portable, `PATH`, or common
+   install dirs),
+2. creates `.venv` and installs `requirements.txt` + `pip install -e .`,
+3. copies `.env.example` → `.env` on first run,
+4. runs `npm install` in `frontend/`,
+5. starts the API on `127.0.0.1:8000` and Vite on `5173`.
 
-Alternatively, using Conda:
-```bash
-conda env create -f environment.yml
-conda activate credo
-```
+Dependencies are only reinstalled when `.venv/.credo-deps-v3` is missing or
+`requirements.txt` is newer.
 
-### Step 3: Install Dependencies
+### Manual path
+
 ```bash
+python -m venv .venv
+source .venv/bin/activate          # Windows: .\.venv\Scripts\activate
 pip install --upgrade pip setuptools wheel
 pip install -r requirements.txt
 pip install -r requirements-dev.txt
 pip install -e .
+
+cp .env.example .env               # edit if needed
+
+# terminal 1
+uvicorn credo.api.app:app --host 127.0.0.1 --port 8000 --reload
+
+# terminal 2
+cd frontend && npm install && npm run dev
 ```
 
-### Step 4: Configure Environment Variables
-Copy the template configuration and supply your local keys:
-```bash
-cp .env.example .env
-```
-Key variables to inspect:
-- `CREDO_ENV`: Set to `development`.
-- `CONTENT_LAKE_DIR`: Path to store ingested videos (default: `./data/content_lake`).
-- `LLM_PROVIDER`: Set to `ollama` (default local LLM), `offline` (rule engine), `openai`, or `anthropic`.
-- `OLLAMA_BASE_URL`: Local Ollama server address (default: `http://localhost:11434`).
-- `OLLAMA_MODEL`: Model name (e.g., `llama3`, `mistral`, `qwen2.5`, `phi3`).
-- `YOUTUBE_API_KEY`: Google Cloud YouTube Data API v3 key (optional, fallback to yt-dlp).
-- `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`: Cloud LLM keys (optional for future cloud deployment).
+Conda alternative: `conda env create -f environment.yml && conda activate credo`.
+
+### UI-only path
+
+`cd frontend && npm run dev` starts Vite with a supervisor plugin
+(`frontend/dev-supervisor.ts`). The onboarding screen's setup action can create the
+virtualenv, install dependencies, and start the backend; the plugin also starts the
+Ollama daemon on request. These routes exist only in dev — a production build is
+served by the backend, which cannot restart itself.
 
 ---
 
-## 3. Day 1 Verification Checklist
-
-Verify your local installation by running the automated test suite and analyzing a sample video:
+## 3. Day-one verification
 
 ```bash
-# 1. Run unit test suite
+# 1. Full pytest suite (190 tests: schemas, detector math, ingestion limits, API, pipeline)
 pytest tests/ -v
 
-# 2. Run multimodal forensic analysis on a video URL or local file
-credo analyze "https://www.youtube.com/shorts/sample_video" --output-dir ./reports
+# 2. End-to-end scan with console output
+python scripts/demo_pipeline.py ./some_clip.mp4 --output-dir ./reports
+#    or a URL
+python scripts/demo_pipeline.py "https://youtu.be/VIDEO_ID"
 
-# 3. Check CLI help commands
+# 3. CLI
 credo --help
+credo analyze "https://youtu.be/VIDEO_ID" --output-dir ./reports
+
+# 4. API
+curl http://127.0.0.1:8000/health
+curl -X POST http://127.0.0.1:8000/api/v1/jobs \
+  -H "Content-Type: application/json" \
+  -d '{"source_url":"./some_clip.mp4","llm_config":{"provider":"offline"}}'
 ```
 
-If the analysis generates a complete Markdown and JSON Trust Score Card in `./reports`, your environment is fully operational.
+You are operational when `reports/report_<video_id>.json` and `.md` exist and the
+JSON contains `credibility_score`, `detector_breakdown`, and `evidence_trail`.
+
+Useful UI entry points: <http://localhost:5173> (dashboard),
+<http://127.0.0.1:8000/docs> (OpenAPI), `GET /api/v1/system/tools` (tool health),
+and Settings → Developer → Runtime logs (runtime log buffer).
 
 ---
 
-## 4. Subsystem Ownership & Team Workstreams
-
-Credo's architecture is divided into clear functional boundaries. New engineers are typically assigned to one of the following tracks:
+## 4. Codebase map
 
 ```
-┌────────────────────────────────────────────────────────┐
-│ Track 1: Ingestion & Preprocessing (Levels 0 & 1)     │
-│ Modules: credo/ingestion/ & credo/preprocessing/       │
-├────────────────────────────────────────────────────────┤
-│ Track 2: Forensic Verification Network (Level 2)       │
-│ Sub-track 2A: Claim & Intent Verifier (NLP / RAG)      │
-│ Sub-track 2B: Visual Forgeries Detector (CV / ViT)     │
-│ Sub-track 2C: Audio Forgeries Detector (Speech / ASR)  │
-│ Sub-track 2D: Splice & A/V Sync Detector (Video Sync)  │
-├────────────────────────────────────────────────────────┤
-│ Track 3: Fusion & Explainability (Level 3)             │
-│ Modules: credo/fusion/ & credo/reporting/              │
-├────────────────────────────────────────────────────────┤
-│ Track 4: Platform, API & Infrastructure                │
-│ Modules: credo/api/, credo/cli.py, Docker, CI/CD       │
-└────────────────────────────────────────────────────────┘
+credo/
+├── config.py          Pydantic settings + persisted data/settings/*.json
+├── schemas.py         All Pydantic contracts between levels
+├── orchestrator.py    CredoPipeline.analyze() — the only place levels are wired
+├── cli.py             click CLI
+├── errors.py          PipelineToolError
+├── content_profile.py  Format/genre detection and calibration
+├── knowledge.py        Wikipedia context lookup
+├── ingestion/         Level 0: yt-dlp/local files → content lake
+├── preprocessing/     Level 1: ffmpeg frames/audio, STFT, transcription
+├── detectors/         Level 2: visual, audio, splice, claim + LLM clients
+├── fusion/            Level 3: meta-learner, rule combiner, SHAP explainer
+├── reporting/         TrustScoreCard assembly and JSON/Markdown rendering
+├── api/               FastAPI routes and in-memory job manager
+└── utils/             FFmpeg discovery, tool health, log buffer
 ```
 
-### Track 1: Ingestion & Preprocessing
-- **Focus**: Resilient video downloading, metadata preservation, Real-ESRGAN super-resolution, speech isolation, and WhisperX forced word alignment.
-- **Key Files**:
-  - `credo/ingestion/broker.py`: Ingestion Broker replacing brittle single-endpoint calls.
-  - `credo/preprocessing/pipeline.py`: Media conditioning orchestrator.
-  - `credo/preprocessing/transcriber.py`: WhisperX integration.
-- **Documentation**: [docs/architecture.md](architecture.md#2-level-0-multimodal-ingestion-broker).
+Suggested workstreams for new contributors:
 
-### Track 2: Forensic Verification Network
+| Track | Modules | Typical work |
+|---|---|---|
+| Ingestion & preprocessing | `ingestion/`, `preprocessing/` | Downloader resilience, sampling strategy, ASR providers |
+| Detectors | `detectors/` | Add measurements, improve heuristics, integrate trained models |
+| Fusion & reporting | `fusion/`, `reporting/` | Scoring calibration, attribution, report content |
+| Platform | `api/`, `frontend/`, CI | Endpoints, job lifecycle, UI, tooling |
 
-#### Sub-track 2A: Claim & Intent Verifier
-- **Focus**: Cross-referencing WhisperX transcripts and keyframe CLIP embeddings against fact-checking APIs (Google Fact Check, ClaimReview) using LangChain RAG.
-- **Key Files**: `credo/detectors/claim_verifier.py`.
-- **Primary Datasets**: NewsCLIPpings, RW-Post.
+### Where to make common changes
 
-#### Sub-track 2B: Visual Forgeries Detector
-- **Focus**: Detecting GAN and diffusion artifacts, boundary blurring, and face-swaps using EfficientNet / ViT architectures.
-- **Key Files**: `credo/detectors/visual_detector.py`.
-- **Primary Datasets**: DFDC, FakeAVCeleb, Mega-MMDF.
+**Add a measurement to the visual detector**
+1. Implement a pure function in `detectors/visual_detector.py` returning a float.
+2. Add it in `analyze_frame_metrics`, give it a weight if it should affect the score.
+3. Extend `FrameInspection` in `schemas.py` (the field appears in reports and the
+   frontend types), then update `_frame_reasons` and
+   `reporting/scorecard.py::_render_frame_section`.
+4. Add a unit test in `tests/test_real_forensics.py`.
 
-#### Sub-track 2C: Audio Forgeries Detector
-- **Focus**: Detecting AI voice cloning, synthetic vocoders, and spectral anomalies from 16kHz conditioned audio.
-- **Key Files**: `credo/detectors/audio_detector.py`.
-- **Primary Datasets**: ASVspoof 2021, FakeAVCeleb audio split.
+**Add an API endpoint**
+1. Add the route in `credo/api/app.py`; keep responses JSON-serializable.
+2. Add a request model next to the existing ones if it takes a body.
+3. Test with `fastapi.testclient.TestClient` in `tests/test_api.py`.
+4. Mirror anything the UI needs in `frontend/src/types/credo.ts`.
 
-#### Sub-track 2D: Temporal & Spatial Splice Detector
-- **Focus**: Detecting frame-to-frame SSIM drops, abrupt cut inconsistencies, and lip-sync desynchronization (`sync_offset_ms`).
-- **Key Files**:
-  - `credo/detectors/splice_detector.py`
-  - `scripts/generate_splice_dataset.py` (Self-supervised anomaly generation).
+**Add a setting**
+1. Field on `Settings` in `config.py` with a safe default.
+2. If it is user-editable, add a `save_*_settings` function and a
+   `data/settings/*.json` file, and call the `apply_persisted_*` loader at import.
+3. Expose it via `/api/v1/settings/...` and document it in `.env.example`.
 
-### Track 3: Fusion & Explainability
-- **Focus**: Training the XGBoost/Random Forest meta-learner, calibrating multi-detector confidence scores, and computing SHAP attribution plots.
-- **Key Files**:
-  - `credo/fusion/meta_learner.py`
-  - `credo/fusion/explainer.py`
-  - `credo/reporting/scorecard.py`
-
-### Track 4: Platform & Infrastructure
-- **Focus**: FastAPI REST server, asynchronous Celery task workers, Redis message brokering, Docker container optimization, and GitHub Actions CI/CD.
-- **Key Files**:
-  - `credo/api/`
-  - `Dockerfile`
-  - `.github/workflows/`
+**Change scoring**
+Change `fusion/rule_combiner.py` (deterministic) or retrain the booster. Never
+change one without checking the other: `MetaLearner` compares them and falls back
+on disagreement.
 
 ---
 
-## 5. Development & Contribution Workflow
+## 5. Conventions
 
-### Branching Policy
-- `main`: Production-ready code only. Direct commits are restricted.
-- Feature branches:
-  - `feat/ingestion-<name>`
-  - `feat/detector-<claim|visual|audio|splice>-<name>`
-  - `feat/fusion-<name>`
-  - `fix/<issue-description>`
-  - `docs/<documentation-topic>`
+### Python
 
-### Standard Contribution Cycle
-1. Pull the latest `main`:
-   ```bash
-   git checkout main
-   git pull origin main
-   ```
-2. Create your feature branch:
-   ```bash
-   git checkout -b feat/detector-visual-vit-eval
-   ```
-3. Implement changes following typing and documentation standards.
-4. Run formatting and linting:
-   ```bash
-   ruff check credo/ tests/
-   ruff format credo/ tests/
-   mypy credo/
-   ```
-5. Run test suite:
-   ```bash
-   pytest tests/
-   ```
-6. Commit with conventional commit messages:
-   - `feat(visual): implement ViT spatial mask inference`
-   - `fix(ingestion): handle Instagram reel rate limit fallback`
-   - `docs(training): add ASVspoof data splitting guidelines`
-7. Push branch and open a Pull Request using the Credo PR Template.
+- Python 3.12, type hints on new functions, Pydantic models for anything crossing a
+  module boundary.
+- Line length 100, Ruff rules `E`, `F`, `I` (`E501` ignored). CI runs
+  `ruff check credo/ tests/ scripts/` and `mypy credo/ --ignore-missing-imports`.
+- Prefer `Path` over string paths; prefer `logger` over `print` (except CLI/scripts).
+- **Fail loudly.** A stage that cannot get real data must raise
+  `PipelineToolError`; never synthesize frames, audio, or transcripts to keep the
+  pipeline moving. See the module docstring in `preprocessing/media_splitter.py`
+  for the reasoning.
+- Optional heavy dependencies (`torch`, `transformers`, `faster_whisper`,
+  `xgboost`, `shap`) are imported lazily and degraded explicitly, with the mode
+  recorded in the result.
+
+### TypeScript / React
+
+- React 19 function components, hooks, no class components.
+- Types for API payloads live in `frontend/src/types/credo.ts`; keep them in sync
+  with `credo/schemas.py`.
+- Styling uses Tailwind 4 with CSS variables (`--bg-app`, `--text-primary`, …).
+  Do not hardcode colours that duplicate a token.
+- Lint with `npm run lint` (oxlint) and typecheck/build with `npm run build`.
+
+### Git
+
+```bash
+git checkout -b feat/visual-chroma-feature
+# work
+ruff check credo/ tests/ scripts/ && ruff format credo/ tests/
+pytest tests/
+git commit -m "feat(visual): add chroma smoothness signal"
+```
+
+Branch prefixes: `feat/`, `fix/`, `docs/`, `test/`, `chore/`. Commits follow
+Conventional Commits with the subsystem in parentheses (`feat(audio): …`,
+`fix(api): …`, `docs(architecture): …`).
 
 ---
 
-## 6. Common Troubleshooting
+## 6. Testing notes
 
-### Issue: `ffmpeg` not found
-- Ensure FFmpeg binary directory is included in your system `PATH`.
-- Check installation via `ffmpeg -version`.
+- `tests/test_real_forensics.py` builds synthetic images/audio and checks the
+  detector math (FFT checkerboards, ELA, spectrogram rejection paths).
+- `tests/test_pipeline_e2e.py` generates a real clip with FFmpeg and runs the whole
+  pipeline; FFmpeg must be installed.
+- `tests/test_api.py` uses `TestClient` and monkeypatches the pipeline where needed;
+  it also verifies settings persistence into `tmp_path`.
+- `tests/test_llm_client.py` covers the offline rules, placeholder sanitisation,
+  and the Ollama model-resolution/repeat-guard logic with mocked HTTP.
+- Network-dependent behaviour (real downloads, real cloud LLM calls) is skipped or
+  mocked. The CI step that runs `credo analyze` against a YouTube URL does hit the
+  network.
 
-### Issue: CUDA Out of Memory (OOM)
-- Decrease batch size or resolution in `configs/models_config.yaml`.
-- Set `device: cpu` in `configs/models_config.yaml` or run signal-processing forensic engines (FFT/ELA/STFT) to execute verification without GPU VRAM requirements.
+Run a subset while iterating:
 
-### Issue: WhisperX dependency conflicts
-- WhisperX requires specific PyTorch and torchaudio versions. Refer to [docs/dataset_preparation.md](dataset_preparation.md) for pinned dependency versions.
+```bash
+pytest tests/test_detectors.py -v
+pytest tests/ -k "ollama"
+```
+
+---
+
+## 7. Troubleshooting
+
+**`ffmpeg` not found**
+- Check `ffmpeg -version` and `ffprobe -version`.
+- The app searches, in order: `FFMPEG_PATH`, `.tools/ffmpeg/bin`, `PATH`, then
+  common install locations. Set the path in Settings → Tools → Media Demuxing, or run
+  `python scripts/install_ffmpeg.py`.
+- `GET /api/v1/system/tools` shows the resolved path, version, and last run.
+
+**Ollama problems**
+- `ollama serve` must be running; `OLLAMA_MODEL=auto` picks the largest installed
+  model.
+- A missing saved tag is auto-replaced by an installed model, and repeated-token
+  aborts retry with a compact prompt and then a larger model. If all of that fails
+  the scan stops with a message naming the remedy.
+- On a machine without a GPU, keep `OLLAMA_TIMEOUT` generous (default 300 s).
+
+**Transcription is slow or times out**
+- CPU `turbo` runs at roughly 2× realtime over the first 120 s of audio, plus model
+  load. Raise `ASR_TIMEOUT_SECONDS` (default 600) or choose a smaller model.
+- First run also downloads the model.
+- `ASR_ENABLED=false` writes a metadata-derived transcript instead — useful for
+  plumbing tests, clearly labelled `source: metadata` in the report.
+
+**Visual detector says `heuristic`**
+- `torch`/`transformers` not installed, or the model could not be downloaded. The
+  report's `model_error` explains which. Heuristic scoring is fully supported.
+
+**Tests fail on FFmpeg or network**
+- Install FFmpeg; skip network-dependent cases when offline.
+
+**Port already in use**
+- `CREDO_PORT` changes the backend port for `launch.sh`; the Vite proxy in
+  `frontend/vite.config.ts` assumes 8000.
+- `launch.sh` reuses an already-running Vite server instead of starting a second.
+
+**Launcher will not reinstall after you changed dependencies or switched branches**
+- For Python: Delete `.venv/.credo-deps-v3` (or the whole `.venv`).
+- For Frontend: Run `./launch.sh --repair-frontend` (or `launch.bat --repair-frontend`), or use `python scripts/repair_frontend.py --deep-repair`. The launcher also automatically detects branch drift, repairs missing binaries, and recovers from corrupted Vite caches on startup.
+
+**Reports keep old content**
+- `/api/v1/reports` responses are `no-store`, but the UI also appends `?_t=` cache
+  busters. If you hit the API directly, disable client caching.

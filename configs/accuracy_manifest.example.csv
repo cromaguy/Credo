@@ -1,0 +1,12 @@
+# Credo accuracy evaluation manifest.
+# Lines starting with # and blank lines are ignored.
+# path: local video file or a supported URL; audio-only files must be muxed
+#       against a still image so a video track exists.
+# label: real/genuine/0 or fake/manipulated/1.
+# source, modality and id are optional.
+id,path,label,source,modality
+real_001,/data/eval/real/news_interview_1080p.mp4,real,Own recording,unknown
+real_002,/data/eval/real/phone_upload_480p.mp4,0,Own recording,unknown
+fake_001,/data/eval/fake/faceswap_celeb.mp4,fake,FakeAVCeleb,visual
+fake_002,/data/eval/fake/elevenlabs_clone_muxed.mp4,1,Self-generated TTS,audio
+fake_003,/data/eval/fake/audio_video_swap.mp4,manipulated,FakeAVCeleb,av

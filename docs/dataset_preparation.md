@@ -1,261 +1,163 @@
-# Credo Dataset Preparation Guide
+# Credo Dataset Preparation
 
-To operationalize the four parallel detectors and the fusion engine for the verification network, each model requires distinct training paradigms and specialized dataset structures. Social media datasets must reflect real-world adversarial conditions, including platform downscaling, lossy compression, background noise, and out-of-context narrative shifts.
+Credo has two dataset paths, and they are not interchangeable:
 
-This guide details the dataset sourcing, schema definitions, preprocessing pipelines, and generation scripts for each component.
+1. **Generated bootstrap suite** (`scripts/build_roadmap_datasets_5k.py`) — fast, balanced, and synthetic. Useful for exercising training code and checking tensor shapes. Its metrics do not describe real media.
+2. **Measured data** (`scripts/harvest_and_sync_dataset.py`, `scripts/generate_dataset_from_links.py`) — downloads clips and runs the actual pipeline to extract features. This is the only path that can support an accuracy claim.
 
 ---
 
-## Directory Organization for Training Data
+## 1. Generated bootstrap suite
 
-All local dataset preparation resides under the `data/` root directory (configured via `CREDO_DATA_DIR` in `.env`):
+```bash
+python scripts/build_roadmap_datasets_5k.py
+```
+
+Options: `--manifest PATH` (default `data/dataset_5k/master_manifest.csv`), `--target N` (default 5000), `--sync-gdrive`.
+
+Output directory: **`data/dataset_5k/`**.
+
+| File | Contents |
+|---|---|
+| `taxonomy_train_5k.csv` | 5,000 rows; `Authentic` 50%, the other five classes 10% each |
+| `audio_mel_resnet_5k.npz` | `mel_tensors (N, 1, 128, 64)`, `labels (N,)` |
+| `audio_aasist_5k.npz` | `waveforms (N, 1, 24000)`, `labels (N,)` |
+| `syncnet_5k.npz` | `video_crops (N, 1, 5, 32, 32)`, `audio_mels (N, 1, 128, 20)`, `labels (N,)` |
+| `platform_calibration_5k.csv` | 5,000 rows of platform, bitrate, resolution, compression |
+
+The generator first reads the manifest, then appends synthetic rows until each class meets its quota. Every value is sampled from a per-class NumPy distribution; no clip is downloaded and no detector is run.
+
+### Taxonomy columns
+
+`video_id`, `claim_confidence`, `visual_fake_score`, `audio_fake_score`, `sync_error_rate`, `sync_offset_abs_ms`, `compression_rate`, `spectral_cutoff_khz`, `spectral_flux_variance`, `ela_difference_mean`, `fft_azimuthal_kurtosis`, `ssim_min_drop`, `bitrate_kbps`, `manipulation_class`, `class_label`, `final_target_label`.
+
+The six classes are `Authentic`, `FaceSwap`, `VoiceClone`, `FullSyntheticDiffusion`, `ContextMisattribution`, `CheapfakeSplice`.
+
+### Why the scores are perfect
+
+The class ranges are hand-separated. For example, `FaceSwap` draws a visual score from 0.70–0.98 and `Authentic` from a beta distribution scaled to at most 0.40. Any model with enough capacity learns the boundary. Treat the resulting 1.0000 metrics as a check that training and evaluation code run, not as evidence of detection quality.
+
+---
+
+## 2. Measured data
+
+### 2.1 Harvesting links
+
+```bash
+python scripts/harvest_and_sync_dataset.py --sync-all
+```
+
+This collects platform URLs into manifests under `data/manifests/` and can sync datasets, manifests and weights with Google Drive. Harvesting is subject to platform terms and to the download caps in `credo/config.py`.
+
+### 2.2 Extracting features
+
+```bash
+python scripts/generate_dataset_from_links.py --links-file urls.csv --output-dir ./data
+python scripts/generate_dataset_from_links.py --url "https://youtu.be/VIDEO_ID" --label 1 -o ./data
+```
+
+The script ingests each source, runs preprocessing and the detectors, and writes per-modality features. It reuses the same pipeline as a normal scan, so a failure is a hard failure rather than a skipped row.
+
+### 2.3 Labels
+
+If the link file contains a label in the second column, that label is stored. If not, the script infers one from the detectors:
+
+```python
+is_fake = (
+    visual.visual_fake_score > 0.50
+    or audio.audio_fake_score > 0.50
+    or claim.claim_confidence < 0.40
+    or splice.ssim_drop_flag
+)
+```
+
+**Do not train and evaluate on these pseudo-labels.** They reproduce the current rule set, so the resulting score measures agreement with the rules, not with reality. Use a labelled source corpus or manual annotation, and split by video so frames from one clip never appear in both halves.
+
+---
+
+## 3. Directory layout
 
 ```
 data/
-├── raw/
-│   ├── newsclippings/          # Unpacked NewsCLIPpings dataset
-│   ├── dfdc/                   # Deepfake Detection Challenge clips
-│   ├── fakeavceleb/            # FakeAVCeleb dataset
-│   ├── asvspoof/               # ASVspoof 2021 logical & physical access
-│   └── genuine_protests/       # Verified unmanipulated protest video pool
+├── content_lake/
+│   ├── uploads/                       # POST /api/v1/upload
+│   └── vid_<12 hex>/
+│       ├── raw_video.mp4
+│       ├── metadata.json
+│       ├── transcript.json
+│       ├── frames/frame_0001.png …
+│       ├── faces/                     # face crops when the extractor runs
+│       └── audio/
+│           ├── speech_conditioned_16k.wav
+│           ├── forensic_native.wav
+│           ├── mel_spectrogram.npy
+│           ├── mel_spectrogram.png
+│           └── mel_filterbank_128.npy
+├── dataset_5k/                        # generated bootstrap suite
+│   ├── master_manifest.csv
+│   ├── taxonomy_train_5k.csv
+│   ├── audio_mel_resnet_5k.npz
+│   ├── audio_aasist_5k.npz
+│   ├── syncnet_5k.npz
+│   └── platform_calibration_5k.csv
+├── manifests/                         # harvested URL lists
 ├── processed/
-│   ├── claim_verifier/         # Formatted JSONL with CLIP embeddings
-│   ├── visual_detector/        # Enhanced frames and binary masks
-│   ├── audio_detector/         # 16kHz WAVs and Mel-spectrogram tensors
-│   ├── splice_detector/        # Self-supervised injected sequences
-│   └── meta_learner/           # Tabular CSV with balanced manipulation types
+│   └── meta_learner/
+│       ├── meta_learner_train.csv
+│       └── meta_learner_train_5k.csv  # when copied here for the trainer
+└── settings/                          # persisted UI settings
 ```
+
+Media is pruned after `DATA_RETENTION_HOURS` (default 72). Metadata, transcripts and reports survive.
 
 ---
 
-## 1. Claim & Intent Verifier Dataset
+## 4. Cloud synchronization
 
-### Overview
-This model cross-references extracted transcripts and JSON metadata against factual databases to detect contextual mismatches and historical video recycling.
+The generators and harvester use the `gdrive` CLI. Folder IDs used by the existing scripts:
 
-- **Recommended Benchmarks**:
-  - **NewsCLIPpings**: High-quality benchmark pairing authentic news imagery with mismatched, misleading, or authentic news captions.
-  - **RW-Post**: Real-world social media posts tracking misattributed text-image pairs.
+| Target | Folder ID |
+|---|---|
+| Processed datasets | `1i9WsB_D1Oskqoo-sI0ghhZihkae9iRsv` |
+| Harvested manifests | `1cHME3Vrvl77X0r1Yp-wsRD5kCcEhBweg` |
+| Model weights | `1ghYHZS7xyRd6SvxocD0ZMzF6o_6YbwGh` |
 
-### Schema Specification: `claims_dataset.jsonl`
-```json
-{
-  "sample_id": "claim_00912",
-  "claim_text": "Massive military deployment witnessed in Central Delhi today as curfew is imposed.",
-  "media_context": [0.024, -0.118, 0.432, 0.009, 0.812],
-  "retrieved_evidence": [
-    "https://factcheck.org/2021/01/old-footage-military-convoy-punjab/",
-    "Official PIB Fact Check: No curfew or military deployment in Central Delhi."
-  ],
-  "veracity_label": "Refuted",
-  "reasoning_trace": "The video frames depict a convoy with winter foliage consistent with Punjab in January 2021, contradicting the March 2026 Delhi claim. Fact-checking registries confirm historical recycling."
-}
-```
+A missing `gdrive` binary produces a logged notice, not a failed build. The folder IDs point to the project's own Drive space; treat them as a backup location, not as a public benchmark release.
 
-### Field Definitions
+---
 
-| Field | Data Type | Description |
+## 5. Feature schemas
+
+### 5.1 Fusion features (`meta_learner_train*.csv`)
+
+| Column | Range | Source |
 |---|---|---|
-| `claim_text` | String | Extracted speech transcript or social media post caption. |
-| `media_context` | Array[Float] | Pre-computed 512-dim or 768-dim CLIP (`ViT-B/32` or `ViT-L/14`) visual embeddings of keyframes. |
-| `retrieved_evidence` | Array[String] | URLs or snippet texts returned from fact-checking databases. |
-| `veracity_label` | String | Ground-truth categorical label: `Supported`, `Refuted`, or `Unrelated`. |
-| `reasoning_trace` | String | Chain-of-thought rationale explaining context mismatch or corroboration. |
+| `claim_confidence` | 0–1 | Claim verifier; confidence in credibility |
+| `visual_fake_score` | 0–1 | Visual detector |
+| `audio_fake_score` | 0–1 | Acoustic detector |
+| `sync_error_rate` | 0–1 | Splice detector |
+| `sync_offset_abs_ms` | ms | Splice detector |
+| `compression_rate` | 0–1 | Visual detector ELA |
+| `platform_source` | enum | Ingestion |
+| `final_target_label` | 0/1 | Ground truth (not pseudo-label) |
+
+### 5.2 Visual records
+
+`frame_id`, `frame_path`, `mask_path`, `fft_anomaly`, `ela_score`, `sharpness`, `high_frequency_ratio`, `blockiness`, `noise_uniformity`, `chroma_smoothness`, `model_probability`, `verdict`.
+
+### 5.3 Audio records
+
+`sample_id`, `wav_path` (native-rate for forensics, 16 kHz for ASR), `mel_path`, `sample_rate_hz`, `cutoff_score`, `flux_score`, `model_probability`, `voice_clone_label`, `vocoder_type`.
+
+### 5.4 Claim records
+
+`sample_id`, `claim_text`, `content_type`, `veracity_label`, `claim_confidence`, `retrieved_evidence`, `reasoning_trace`. Evidence strings from external APIs should be stored with their source URL.
 
 ---
 
-## 2. Visual Forgeries Detector Dataset
+## 6. Practical checks before training
 
-### Overview
-Targets pixel-level synthetic artifacts generated by GANs (StyleGAN, FaceSwap) and latent diffusion models (Stable Diffusion, Midjourney, Flux, Sora).
-
-- **Recommended Benchmarks**:
-  - **DFDC (Deepfake Detection Challenge)**: Heavily compressed real-world deepfake benchmark.
-  - **FakeAVCeleb**: Multimodal deepfake dataset featuring varied ethnic backgrounds and speech synthesis.
-  - **Mega-MMDF**: Large-scale multimodal benchmark covering modern diffusion architectures.
-
-### Schema Specification & Storage
-Each sample consists of an enhanced image frame, an optional pixel-level binary manipulation mask, and an annotation entry in `annotations.json`:
-
-```
-data/processed/visual_detector/
-├── frames/
-│   ├── dfdc_0001_frame_045.png
-│   └── dfdc_0001_frame_046.png
-├── masks/
-│   ├── dfdc_0001_frame_045_mask.png
-│   └── dfdc_0001_frame_046_mask.png
-└── metadata.csv
-```
-
-### Metadata CSV Format
-
-| Field | Data Type | Description |
-|---|---|---|
-| `frame_id` | String | Unique identifier corresponding to frame file. |
-| `frame_tensor_path` | String | Relative path to enhanced frame (RGB $3 \times 224 \times 224$ or $3 \times 512 \times 512$). |
-| `manipulation_mask_path` | String | Path to binary mask ($1 \times H \times W$, $1.0$ for manipulated pixels, $0.0$ for pristine). |
-| `forgery_type` | String | Categorical method: `Real`, `FaceSwap`, `Diffusion_Generated`, `GAN_Artifact`. |
-| `compression_rate` | Float | CRF or estimated bitrate (0.0 to 1.0) to evaluate robustness across compression levels. |
-
----
-
-## 3. Audio Forgeries Detector Dataset
-
-### Overview
-Isolates algorithmic voice cloning, neural vocoders, and synthetic speech synthesis in the presence of chaotic background noise.
-
-- **Recommended Benchmarks**:
-  - **ASVspoof 2021**: Benchmark containing physical and logical access spoofing attacks.
-  - **FakeAVCeleb (Audio Splits)**: Paired deepfake audio generated with SV2TTS and modern vocoders.
-
-### Schema Specification & Storage
-Paired audio waveforms and pre-computed mel-spectrogram arrays:
-
-```
-data/processed/audio_detector/
-├── wavs/
-│   ├── asv_spoof_00412.wav
-│   └── asv_spoof_00413.wav
-├── spectrograms/
-│   ├── asv_spoof_00412_mel.npy
-│   └── asv_spoof_00413_mel.npy
-└── labels.csv
-```
-
-### Labels CSV Format
-
-| Field | Data Type | Description |
-|---|---|---|
-| `sample_id` | String | Unique identifier of the audio segment. |
-| `audio_waveform` | Path (WAV) | 16kHz mono WAV file conditioned via auditory denoising. |
-| `mel_spectrogram` | Path (NPY) | 2D array ($128 \times T$) representing log-mel power spectrum. |
-| `voice_clone_label` | Integer | Binary ground-truth: `0` for genuine human voice, `1` for cloned/synthetic. |
-| `vocoder_type` | String | Vocoder identifier (e.g., `HiFi-GAN`, `WaveGlow`, `ElevenLabs`, `Human`). |
-
----
-
-## 4. Temporal & Spatial Splice Detector Dataset
-
-### Overview (Self-Supervised Generation)
-Rather than relying solely on scarce hand-labeled splice datasets, Credo uses programmatic self-supervised anomaly injection. Genuine, unedited protest videos undergo randomized temporal cuts, spatial splicing, and audio-visual desynchronization.
-
-### Generation Workflow
-The programmatic injection script (`scripts/generate_splice_dataset.py`) performs the following augmentations:
-1. **Frame Drops / SSIM Splices**: Randomly deletes 3 to 15 contiguous frames to simulate hidden cuts.
-2. **Audio-Visual Desync**: Offsets audio track relative to video by $[-500\text{ ms}, +500\text{ ms}]$ to simulate out-of-sync dubbing.
-3. **Cross-Scene Injections**: Splices a random 1-second segment from an unrelated video into the stream.
-
-### Dataset Format (Temporal Sequences)
-
-| Field | Data Type | Description |
-|---|---|---|
-| `sequence_id` | String | Unique sequence identifier. |
-| `frame_sequence` | Array[String] | Window of 15 to 30 sequential frame paths. |
-| `audio_sequence` | Path (WAV) | Corresponding audio segment aligned with the frame window. |
-| `ssim_drop_flag` | Boolean | `True` if a spatial cut or frame drop was artificially injected. |
-| `sync_offset_ms` | Integer | Millisecond offset applied between video and audio tracks. |
-| `is_spliced` | Boolean | Binary ground-truth for sequence tampering. |
-
----
-
-## 5. Fusion Engine Dataset (Enhanced Meta-Learner)
-
-### Overview
-The meta-learner (XGBoost / Random Forest) does not train on raw pixel bytes. It operates on the feature vectors and confidence logits produced by the four base forensic detectors.
-
-### Balancing Constraint
-The training matrix **must strictly balance** unimodal and multimodal manipulation cases:
-- Case 1: Pristine authentic media (all detectors low fake score).
-- Case 2: Visual manipulation only (real audio, fake visuals).
-- Case 3: Audio manipulation only (real visual, voice clone audio).
-- Case 4: Contextual recycling only (real video & audio, false claim).
-- Case 5: Multimodal composite fakes (AI video + cloned audio).
-
-### Tabular CSV Format: `meta_learner_train.csv`
-
-| Feature Column | Data Type | Range / Values | Originating Component |
-|---|---|---|---|
-| `claim_confidence` | Float | 0.0 to 1.0 | Claim & Intent Verifier (higher = more credible) |
-| `visual_fake_score` | Float | 0.0 to 1.0 | Visual Forgeries Detector (higher = higher fake prob) |
-| `audio_fake_score` | Float | 0.0 to 1.0 | Audio Forgeries Detector (higher = higher fake prob) |
-| `sync_error_rate` | Float | 0.0 to 1.0 | Temporal & Spatial Splice Detector |
-| `sync_offset_ms` | Float | -1000 to +1000 | Measured temporal desynchronization |
-| `ssim_anomaly_score` | Float | 0.0 to 1.0 | Optical/SSIM gradient discontinuity |
-| `platform_source` | Categorical | `youtube`, `instagram`, `tiktok`, `x` | Ingestion Broker platform classification |
-| `estimated_bitrate_kbps`| Float | 200.0 to 8000.0 | Media compression indicator |
-| `final_target_label` | Integer | `0` (Credible) or `1` (Manipulated/Fake) | Verified ground-truth target |
-
----
-
-## 6. Execution Command for Synthetic Splice Generation
-
-To generate self-supervised training data from unedited raw video footage:
-
-```bash
-python scripts/generate_splice_dataset.py \
-  --input-dir data/raw/genuine_protests \
-  --output-dir data/processed/splice_detector \
-  --num-samples 1000 \
-  --window-size 30
-```
-
----
-
-## 7. Social Media Links to Dataset Generator
-
-Credo includes a dedicated dataset compilation engine (`scripts/generate_dataset_from_links.py` and `credo dataset build`) that takes a list of social media video URLs (YouTube Shorts, Instagram Reels, TikTok, X clips), downloads each clip, extracts conditioned frames and audio, executes parallel forensic feature analysis, and populates the 5 dataset splits specified above.
-
-### Usage Options
-
-#### Process from a Links File
-Prepare a text or CSV file with URLs and optional ground-truth labels (`0` for authentic, `1` for manipulated):
-
-```csv
-# urls.csv
-https://www.youtube.com/shorts/sample_protest_clip_1,1
-https://www.youtube.com/shorts/sample_protest_clip_2,0
-https://instagram.com/reel/sample_protest_reel,1
-```
-
-Run the builder:
-```bash
-python scripts/generate_dataset_from_links.py \
-  --links-file urls.csv \
-  --output-dir ./data
-```
-
-Or using the CLI tool:
-```bash
-credo dataset build --links-file urls.csv --output-dir ./data
-```
-
-#### Process a Single URL with Ground-Truth Label
-```bash
-credo dataset build --url "https://www.youtube.com/shorts/sample_video" --output-dir ./data
-```
-
-#### Process with Ground-Truth Fake Label
-```bash
-credo dataset build --url "https://www.youtube.com/shorts/sample_video" --label 1 --output-dir ./data
-```
-
-### Artifact Outputs Generated
-
-```
-data/processed/
-├── claim_verifier/
-│   └── claims.jsonl           # JSONL claim records with CLIP vectors & retrieved evidence
-├── visual_detector/
-│   ├── frames/                # Extracted PNG frames (3x224x224)
-│   └── metadata.csv           # frame_id, forgery_type, compression_rate
-├── audio_detector/
-│   ├── wavs/                  # 16kHz conditioned WAV speech files
-│   ├── spectrograms/          # STFT mel-spectrogram numpy arrays (.npy)
-│   └── labels.csv             # voice_clone_label and vocoder_type annotations
-├── splice_detector/
-│   └── dataset_manifest.jsonl # Temporal sequence records with SSIM drops & A/V sync offsets
-└── meta_learner/
-    └── meta_learner_train.csv # Balanced tabular forensic features for XGBoost training
-```
-
+1. Confirm the file path exists; the generator writes to `data/dataset_5k/`, while some trainers default to `data/processed/`.
+2. Confirm class balance and that no row has an empty label.
+3. Confirm the mel tensor shape is `(N, 1, 128, 64)` and the AASIST waveform is 24,000 samples; the runtime pads or truncates to 64,600 samples for AASIST, so a training/inference length mismatch is possible and should be tested.
+4. Keep a held-out split by video and record the source corpus and date.

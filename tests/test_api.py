@@ -1,10 +1,13 @@
 """Tests for Credo FastAPI REST API endpoints."""
 
+import io
+import json
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
 from credo.api.app import app
+from credo.config import apply_persisted_media_settings, media_settings_path, settings
 from credo.schemas import CredibilityVerdict, EvidenceItem, PlatformSource, TrustScoreCard
 
 client = TestClient(app)
@@ -49,3 +52,255 @@ def test_analyze_endpoint_with_mock_pipeline():
         assert data["credibility_score"] == 0.92
         assert data["verdict"] == "CREDIBLE"
         assert data["confidence_level"] == 0.95
+
+
+def test_jobs_api():
+    # Enqueue a job
+    resp = client.post("/api/v1/jobs", json={"source_url": "https://youtube.com/shorts/test_job_1"})
+    assert resp.status_code == 202
+    data = resp.json()
+    assert "job_id" in data
+    assert data["status"] in ("queued", "running")
+
+    job_id = data["job_id"]
+
+    # Check status
+    resp = client.get(f"/api/v1/jobs/{job_id}")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["job_id"] == job_id
+    assert "progress" in data
+
+    # List jobs
+    resp = client.get("/api/v1/jobs")
+    assert resp.status_code == 200
+    assert len(resp.json()["jobs"]) >= 1
+
+
+def test_upload_video():
+    dummy_video_bytes = b"fake video bytes for testing"
+    files = {"file": ("test_clip.mp4", io.BytesIO(dummy_video_bytes), "video/mp4")}
+
+    resp = client.post("/api/v1/upload?auto_verify=false", files=files)
+    assert resp.status_code == 201
+    data = resp.json()
+    assert data["status"] == "uploaded"
+    assert "local_path" in data
+
+
+def test_reports_api():
+    resp = client.get("/api/v1/reports")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "reports" in data
+    assert isinstance(data["reports"], list)
+
+
+def test_media_settings_persist_to_disk(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "credo_data_dir", str(tmp_path))
+
+    resp = client.post("/api/v1/settings/media", json={"frame_sample_count": 60})
+    assert resp.status_code == 200
+
+    saved = json.loads(media_settings_path().read_text(encoding="utf-8"))
+    assert saved == {"frame_sample_count": 60}
+
+    # A restarted process must pick the saved value back up.
+    monkeypatch.setattr(settings, "frame_sample_count", 30)
+    apply_persisted_media_settings()
+    assert settings.frame_sample_count == 60
+
+
+def test_media_settings_rejects_invalid_values():
+    assert (
+        client.post("/api/v1/settings/media", json={"frame_sample_count": 500}).status_code == 422
+    )
+
+
+def test_media_settings_do_not_override_transcription_model(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "credo_data_dir", str(tmp_path))
+    payload = {
+        "enabled": True,
+        "provider": "faster-whisper",
+        "model": "turbo",
+        "language": "auto",
+        "task": "transcribe",
+        "auto_fallback": True,
+        "fallback_provider": "none",
+    }
+    assert client.post("/api/v1/settings/transcription", json=payload).status_code == 200
+    assert client.post("/api/v1/settings/media", json={"frame_sample_count": 60}).status_code == 200
+    assert client.get("/api/v1/settings/transcription").json()["model"] == "turbo"
+
+
+def test_transcription_snapshot_is_isolated(monkeypatch):
+    from credo.config import snapshot_transcription_config
+
+    monkeypatch.setattr(settings, "asr_model", "turbo")
+    snapshot = snapshot_transcription_config()
+    monkeypatch.setattr(settings, "asr_model", "base")
+    assert snapshot.model == "turbo"
+
+
+def test_llm_settings_api():
+    resp = client.get("/api/v1/settings/llm")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "active_provider" in data
+    assert "available_providers" in data
+
+    # Test offline test
+    resp = client.post("/api/v1/settings/llm/test", json={"provider": "offline"})
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "ok"
+
+
+def test_ollama_models_api():
+    with patch("requests.get") as mock_get:
+        mock_get.return_value.status_code = 200
+        mock_get.return_value.json.return_value = {
+            "models": [{"name": "llama3:latest"}, {"name": "mistral:latest"}]
+        }
+        resp = client.get("/api/v1/settings/ollama/models?base_url=http://localhost:11434")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["status"] == "ok"
+        assert "llama3:latest" in data["models"]
+
+
+@patch("requests.delete")
+def test_ollama_model_delete_api(mock_delete):
+    mock_delete.return_value.status_code = 200
+
+    resp = client.delete(
+        "/api/v1/settings/ollama/models/llama3:latest?base_url=http://localhost:11434"
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "ok"
+    assert mock_delete.call_args.kwargs["json"] == {"model": "llama3:latest"}
+
+
+def test_llm_settings_persist_to_disk(tmp_path, monkeypatch):
+    from credo.config import apply_persisted_llm_settings, llm_settings_path
+
+    monkeypatch.setattr(settings, "credo_data_dir", str(tmp_path))
+    monkeypatch.setattr(settings, "llm_provider", "ollama")
+
+    resp = client.post(
+        "/api/v1/settings/llm",
+        json={"provider": "openai", "model": "gpt-4o-mini", "base_url": "http://box:11434"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["active_provider"] == "openai"
+
+    saved = json.loads(llm_settings_path().read_text(encoding="utf-8"))
+    assert saved == {
+        "provider": "openai",
+        "model": "gpt-4o-mini",
+        "base_url": "http://box:11434",
+    }
+
+    monkeypatch.setattr(settings, "llm_provider", "ollama")
+    apply_persisted_llm_settings()
+    assert settings.llm_provider == "openai"
+
+    assert client.post("/api/v1/settings/llm", json={"provider": "skynet"}).status_code == 422
+
+    # Restore settings
+    settings.llm_provider = "ollama"
+    settings.ollama_base_url = "http://localhost:11434"
+    settings.ollama_model = "auto"
+
+
+def test_system_tools_endpoint():
+    resp = client.get("/api/v1/system/tools")
+    assert resp.status_code == 200
+    data = resp.json()
+
+    # Tools report executable pipeline dependencies only; AI engines live under AI Engine.
+    assert set(data) == {"ffmpeg", "ytdlp", "whisper", "cv_forensics"}
+    assert "FFmpeg" in data["ffmpeg"]["name"]
+    assert data["ffmpeg"]["status"] in ("ready", "misconfigured", "missing")
+    assert data["ytdlp"]["status"] in ("ready", "missing")
+    assert data["whisper"]["status"] in ("ready", "disabled", "missing", "misconfigured")
+    assert "last_run" in data["ffmpeg"]
+    assert "last_run" in data["ytdlp"]
+    assert "last_run" in data["whisper"]
+    assert isinstance(data["cv_forensics"]["capabilities"], list)
+
+
+def test_system_logs_endpoint():
+    import logging
+
+    logging.getLogger("credo.test.silent").warning("silent failure probe 42")
+
+    resp = client.get("/api/v1/system/logs?level=WARNING")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert any("silent failure probe 42" in entry["message"] for entry in data["entries"])
+    assert "counts" in data
+
+    assert client.delete("/api/v1/system/logs").status_code == 200
+    after = client.get("/api/v1/system/logs").json()
+    assert after["entries"] == []
+
+
+def test_ffmpeg_settings_endpoint(tmp_path, monkeypatch):
+    from credo.config import tools_settings_path
+
+    monkeypatch.setattr(settings, "credo_data_dir", str(tmp_path))
+
+    # Test with empty path -> 422
+    assert client.post("/api/v1/settings/tools/ffmpeg", json={"ffmpeg_path": ""}).status_code == 422
+
+    # Test with invalid binary path -> 422
+    invalid_path = str(tmp_path / "nonexistent" / "ffmpeg.exe")
+    resp_invalid = client.post("/api/v1/settings/tools/ffmpeg", json={"ffmpeg_path": invalid_path})
+    assert resp_invalid.status_code == 422
+
+    # Mock valid executable
+    with patch("credo.api.app.test_ffmpeg_path", return_value=(True, invalid_path, "7.1-test")):
+        resp = client.post("/api/v1/settings/tools/ffmpeg", json={"ffmpeg_path": invalid_path})
+        assert resp.status_code == 200
+        assert resp.json()["ok"] is True
+        assert tools_settings_path().exists()
+
+    # Reset endpoint
+    resp_del = client.delete("/api/v1/settings/tools/ffmpeg")
+    assert resp_del.status_code == 200
+    assert resp_del.json()["ok"] is True
+
+
+def test_transcription_settings_endpoints(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "credo_data_dir", str(tmp_path))
+
+    # GET defaults
+    resp = client.get("/api/v1/settings/transcription")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "enabled" in data
+    assert "provider" in data
+    assert "model" in data
+    assert "language" in data
+    assert "auto_fallback" in data
+    assert "supported_languages" in data
+    assert any(lang["code"] == "hi" for lang in data["supported_languages"])
+
+    # POST update settings (e.g. Hindi, Turbo, auto_fallback)
+    update_payload = {
+        "enabled": True,
+        "provider": "faster-whisper",
+        "model": "turbo",
+        "language": "hi",
+        "task": "transcribe",
+        "auto_fallback": True,
+        "fallback_provider": "openai",
+    }
+    resp_post = client.post("/api/v1/settings/transcription", json=update_payload)
+    assert resp_post.status_code == 200
+    res_data = resp_post.json()
+    assert res_data["language"] == "hi"
+    assert res_data["model"] == "turbo"
+    assert res_data["fallback_provider"] == "openai"
+    assert res_data["auto_fallback"] is True

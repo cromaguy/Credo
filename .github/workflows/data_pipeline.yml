@@ -4,12 +4,14 @@ on:
   push:
     paths:
       - 'scripts/generate_splice_dataset.py'
+      - 'scripts/build_empirical_dataset_5k.py'
       - 'scripts/train_meta_learner.py'
       - 'docs/dataset_preparation.md'
       - '.github/workflows/data_pipeline.yml'
   pull_request:
     paths:
       - 'scripts/generate_splice_dataset.py'
+      - 'scripts/build_empirical_dataset_5k.py'
       - 'scripts/train_meta_learner.py'
       - 'docs/dataset_preparation.md'
       - '.github/workflows/data_pipeline.yml'
@@ -50,6 +52,14 @@ jobs:
           echo "https://www.youtube.com/shorts/sample_protest_clip_1,1" > /tmp/test_urls.csv
           python scripts/generate_dataset_from_links.py --links-file /tmp/test_urls.csv --output-dir /tmp/test_dataset
 
+      - name: Generate Meta-Learner Training Data
+        run: |
+          python scripts/build_empirical_dataset_5k.py \
+            --output /tmp/meta_learner_train.csv \
+            --target 500
+
       - name: Test XGBoost Meta-Learner Training Script
         run: |
-          python scripts/train_meta_learner.py --output-dir /tmp/test_meta_weights
+          python scripts/train_meta_learner.py \
+            --data-path /tmp/meta_learner_train.csv \
+            --output-dir /tmp/test_meta_weights

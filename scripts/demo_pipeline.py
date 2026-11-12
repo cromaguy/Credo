@@ -8,14 +8,13 @@ import argparse
 import sys
 from pathlib import Path
 
+from credo.banner import print_banner
 from credo.orchestrator import CredoPipeline
 from credo.schemas import CredibilityVerdict
 
 
 def run_pipeline_demo(source: str, output_dir: str | None = None) -> int:
-    print("=" * 70)
-    print("  CREDO: Multimodal Video Credibility Verification Platform")
-    print("=" * 70)
+    print_banner()
     print(f"Target Media: {source}\n")
 
     pipeline = CredoPipeline(reports_dir=output_dir)
@@ -47,14 +46,18 @@ def run_pipeline_demo(source: str, output_dir: str | None = None) -> int:
             print(f"  - {detector:22s}: {metrics}")
 
         print("\nSHAP Attribution Highlights (Positive = Pushes to Manipulated):")
-        for feature, val in sorted(card.shap_attributions.items(), key=lambda x: abs(x[1]), reverse=True):
+        for feature, val in sorted(
+            card.shap_attributions.items(), key=lambda x: abs(x[1]), reverse=True
+        ):
             direction = "-> Pushes Fake" if val > 0 else "-> Corroborates Authentic"
             print(f"  - {feature:22s}: {val:+.4f} ({direction})")
 
         if card.evidence_trail:
             print("\nEvidence Trail:")
             for item in card.evidence_trail:
-                print(f"  [{item.modality.upper()}] (Confidence {item.confidence:.0%}): {item.description}")
+                print(
+                    f"  [{item.modality.upper()}] (Confidence {item.confidence:.0%}): {item.description}"
+                )
 
         target_reports = Path(output_dir or "./reports")
         json_report = target_reports / f"report_{card.video_id}.json"

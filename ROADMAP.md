@@ -1,0 +1,128 @@
+# Credo Roadmap: Audit, Current State and Next Steps
+
+This roadmap replaces the earlier version, which described every trained file as an operational feature and treated synthetic benchmark scores as evidence of accuracy. The audit below was performed on 8 November 2026 against the code, the test suite and the stored reports.
+
+---
+
+## 0. Verification audit (8 November 2026)
+
+**Method.** Read the orchestrator, detectors, fusion, ingestion, API, task and training code; searched for every reference to each trained artefact outside its trainer; ran the full test suite; inspected the 22 stored reports; examined the weight files and their metrics.
+
+**Test result.** `pytest -q` → **190 passed** in 118.12 s (4 FastAPI deprecation warnings). 22 test modules.
+
+### Findings
+
+| # | Finding | Evidence | Severity |
+|---|---|---|---|
+| F1 | The 5,000-sample "empirical" suite is synthetic. Each class is drawn from fixed NumPy ranges; no detector is run on real media. | `scripts/build_roadmap_datasets_5k.py`, `generate_*` functions | High (invalidates reported accuracy) |
+| F2 | The six-class taxonomy classifier is never loaded. | No reference to `taxonomy_classifier` outside `scripts/train_taxonomy_classifier.py` | Medium |
+| F3 | The platform bitrate calibrator is never loaded. | No reference to `platform_calibrator` outside `scripts/train_platform_calibrator.py` | Medium |
+| F4 | SyncNet is trained but not called. `SpliceDetector` uses SSIM and envelope correlation only. | `credo/detectors/splice_detector.py` imports no model | Medium |
+| F5 | ViT and EfficientNet heads are defined but not called. The active visual path uses the HF image classifier. | Only `detectors/models/__init__.py` imports them | Low (dead code) |
+| F6 | `MelResNet34Head` marks a randomly initialised network available when the weight file is missing. | `audio_mel_resnet.py::_initialize` loads weights only if the path exists, then sets `available = True` | High (fabricated score risk) |
+| F7 | The rule combiner reads `ingestion.bitrate`, but the schema field is `bitrate_kbps`, so bitrate-based weighting never fires. | `fusion/rule_combiner.py::_weights_for` | Low |
+| F8 | Auth, database and Celery exist but are not wired. No route uses `get_current_user`; the DB is opened only by `scan_worker`; nothing calls `delay`/`apply_async`. | Grep of `credo/api/app.py`, `credo/tasks/` | High for multi-user deployment |
+| F9 | Release metadata is inconsistent: README says 0.3.0 Beta, `pyproject.toml` says 0.2.8a0, the API health example in the deployment guide says 0.2.8 Alpha. | `README.md`, `pyproject.toml`, `docs/deployment_guide.md` | Low |
+| F10 | Detector scoring in the report of `vid_07c5fccbeb1e` is internally consistent, but the claim transcript is malformed Korean text, which makes the claim verdict unreliable on that sample. | `reports/report_vid_07c5fccbeb1e.md` | Low (data quality) |
+
+### Consequences for the documentation
+
+- `docs/architecture.md` previously claimed a Persistent DB/Auth/Celery "Production Ready" state and, in the same file, "no vector index and no CLIP embedding" while the claim verifier already calls the CLIP/BGE aligner. Both statements are corrected.
+- `docs/deployment_guide.md` said "no authentication" while `credo/api/auth.py` exists. It now says authentication is implemented but not enforced.
+- `docs/training_guide.md` reported 1.0000 accuracy as model performance. It now labels the suite as synthetic and explains what the numbers do and do not measure.
+- The project report no longer claims a 200-clip field benchmark. No such corpus is in the repository.
+
+---
+
+## 1. Corrected capability matrix
+
+| Domain | Implementation | Status |
+|---|---|---|
+| Level 0: ingestion | `yt-dlp`, ffprobe, local files, content lake, download caps, YouTube Data API provenance | **Working** |
+| Level 1: frames/audio | Seek sampling 6–120 frames, 16 kHz + native WAV, STFT, 128-band mel | **Working** |
+| Level 1: transcription | VTT → faster-whisper turbo int8 → OpenAI Whisper → metadata; duration modes; timeouts | **Working** |
+| Level 2: visual | 6 heuristics + optional HF classifier, per-frame records, ELA masks, face crops, format caps | **Working** |
+| Level 2: visual (ViT/EfficientNet) | Model classes only | **Unused** |
+| Level 2: audio heuristics | Native-rate rolloff and flux, band-limit and silence guards | **Working** |
+| Level 2: audio neural | Mel-ResNet34 + AASIST ensemble | **Wired, trained on synthetic data** |
+| Level 2: splice | SSIM cuts, A/V envelope correlation, sparsity handling | **Working** |
+| Level 2: SyncNet | 3D CNN with trained weights | **Unused** |
+| Level 2: claim | LLM clients + offline rules, Fact Check, Wikipedia, optional CLIP/BGE alignment | **Working** |
+| Level 3: binary fusion | XGBoost + RF fallback + saturation/disagreement guards + clamp | **Working** |
+| Level 3: taxonomy | Six-class XGBoost + RF weights | **Unused** |
+| Level 3: platform calibration | Ridge/Huber weights, R² = 0.5239 | **Unused** |
+| Level 3: explanation | TreeSHAP + linear fallback | **Working** |
+| Level 4: API/jobs | FastAPI, SSE, in-memory thread pool | **Working** |
+| Level 4: auth/RBAC | JWT, API keys, role hierarchy, token endpoint | **Not enforced** |
+| Level 4: database | SQLite schema and helpers | **Unused by API** |
+| Level 4: Celery/Redis | App and task defined | **Not dispatched** |
+| Level 4: storage adapter | S3/MinIO adapter | **Optional, untested in deployment** |
+| Level 4: dashboard | React 19, TypeScript, Vite, Tailwind 4 | **Working** |
+| Level 5: datasets | Generated bootstrap suite + harvest scripts | **Bootstrap only** |
+
+---
+
+## 2. What is genuinely complete
+
+- Fail-loud ingestion, conditioning and detector pipeline with typed errors.
+- Per-frame visual evidence and the Markdown/JSON scorecard.
+- Format classification and calibration for creative content, covered by `tests/test_genre_calibration.py`.
+- Rule combiner, guards, clamp and explanation, covered by `tests/test_fusion.py`.
+- Content lake, retention sweep, download caps, settings persistence and credential storage.
+- SSE job lifecycle and the React workbench.
+- 190 passing tests, including an end-to-end scan on a generated clip.
+
+---
+
+## 3. Prioritised next steps
+
+### P0: correctness and honest evaluation
+
+1. **Build a measured evaluation set.** Run the pipeline on labelled real clips (public fact-check datasets, FaceForensics++, DFDC, FakeAVCeleb, or a hand-labelled set), store the six features with labels, and report accuracy, EER and calibration on a held-out split. Acceptance: a CSV of measured features, a train/test split by video, and a metrics file that names the source corpus.
+2. **Guard untrained weights (F6).** `MelResNet34Head` must set `available = False` with an error when the weight file is absent or fails to load. Add a test that removes the weight path and asserts the heuristic fallback. Also label the AASIST heuristic fallback as `heuristic`, not as an AASIST score.
+3. **Fix the bitrate branch (F7).** Read `bitrate_kbps` and extend `tests/test_fusion.py` with a low-bitrate Instagram case.
+4. **Wire or delete the unused models (F2–F5).** Load the taxonomy classifier and calibrator in `MetaLearner` and surface `manipulation_class`; call SyncNet from `SpliceDetector` with a measured fallback; either use ViT/EfficientNet in the visual vote or remove the modules. Acceptance: each artifact has a caller or is deleted.
+
+### P1: deployment correctness
+
+5. **Enforce auth.** Apply `require_role("viewer"/"analyst"/"admin")` to the relevant routes, keep the dev bypass behind `CREDO_ENV=development`, and add tests for 401/403.
+6. **Initialise the database and persist jobs.** Create tables in the application lifespan, write job transitions to the database, and read them on restart. This is a prerequisite for more than one API worker.
+7. **Dispatch or remove Celery (F8).** Either enqueue scans when `REDIS_URL` is reachable or remove the Redis service and the Celery dependency. Two half-implemented queue paths are worse than one.
+8. **Align versions (F9)** and add a release check that compares `pyproject.toml`, `credo/__init__.py` and the README.
+
+### P2: quality improvements
+
+9. **Persistent retrieval.** Index transcripts and frame embeddings so claim verification can retrieve comparable cases; today the CLIP/BGE comparison is one clip in isolation.
+10. **Calibration and abstention.** Report calibrated probabilities and add an explicit `INSUFFICIENT_EVIDENCE` verdict when audio is band-limited, sampling is too sparse, or the claim is unreadable.
+11. **ASR quality signal.** The malformed transcript in `vid_07c5fccbeb1e` shows that language and confidence should be recorded per segment and surfaced in the report; low-confidence transcripts should weaken the claim signal rather than produce a confident refutation.
+12. **Performance measurement.** The earlier draft claimed 14.6 s for a 45-second clip. Measure and publish a small benchmark (cold/warm ASR, 30 vs 120 frames) instead of quoting an unverified figure.
+13. **Frontend types drift.** Keep `frontend/src/types/credo.ts` in sync with `credo/schemas.py`; add a CI check that compares the field lists.
+
+---
+
+## 4. File map
+
+```
+Credo/
+├── credo/
+│   ├── ingestion/          broker, content lake, YouTube API, storage adapter
+│   ├── preprocessing/      frames, audio, STFT, mel filterbank, transcription
+│   ├── detectors/          visual, audio, splice, claim, LLM clients, face extractor
+│   │   ├── models/         Mel-ResNet34, AASIST, SyncNet, ViT, EfficientNet (last three unused)
+│   │   └── rag/            Fact Check client, BGE/CLIP embeddings
+│   ├── fusion/             meta-learner, rule combiner, SHAP explainer
+│   ├── reporting/          TrustScoreCard assembly and Markdown/JSON export
+│   ├── api/                FastAPI app, auth helpers, database schema, jobs
+│   ├── tasks/              Celery app and scan task (not dispatched)
+│   ├── security/           URL/path validation and subprocess sandbox
+│   ├── content_profile.py  format/genre detection and calibration
+│   └── knowledge.py        Wikipedia context lookup
+├── configs/
+│   ├── weights/            audio/, fusion/, syncnet/ artefacts
+│   ├── models_config.yaml  reference model settings
+│   └── pipeline_config.yaml reference pipeline settings
+├── scripts/                dataset builders, trainers, evaluator, harvesters
+├── tests/                  22 modules, 190 tests
+├── docs/                   architecture, deployment, training, dataset, onboarding, report
+└── frontend/               React 19 dashboard
+```

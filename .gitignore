@@ -47,6 +47,11 @@ weights/
 *.mkv
 *.webm
 
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+
 # Testing & Coverage
 .pytest_cache/
 .coverage

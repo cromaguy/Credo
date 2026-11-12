@@ -9,20 +9,9 @@ import scipy.io.wavfile as wavfile
 import scipy.signal as signal
 from PIL import Image
 
+from credo.errors import PipelineToolError
+
 logger = logging.getLogger(__name__)
-
-
-def generate_baseline_spectrogram_signal(
-    sample_rate: int = 16000, duration_s: float = 5.0
-) -> np.ndarray:
-    """
-    Generates synthetic baseline acoustic signal for STFT calibration.
-    Used when audio files are empty or unreadable.
-    """
-    num_samples = int(sample_rate * duration_s)
-    t = np.linspace(0, duration_s, num_samples, endpoint=False)
-    signal_arr = 0.3 * np.sin(2 * np.pi * 440 * t) + 0.1 * np.random.normal(0, 0.1, num_samples)
-    return signal_arr.astype(np.float32)
 
 
 def compute_stft_spectrogram(
@@ -32,27 +21,35 @@ def compute_stft_spectrogram(
     output_npy_path: Optional[str] = None,
     output_img_path: Optional[str] = None,
 ) -> Tuple[np.ndarray, int]:
-    """
-    Computes real STFT power spectrogram from a 16kHz WAV file.
-    Returns: (spectrogram_array, sample_rate)
+    """Computes a real STFT power spectrogram from a 16kHz WAV file.
+
+    Fails instead of analysing a synthetic baseline signal: a spectrogram of
+    invented audio would silently feed the audio detector an unrelated waveform.
     """
     wav_file = Path(wav_path)
     if not wav_file.exists() or wav_file.stat().st_size == 0:
-        sample_rate = 16000
-        audio_data = generate_baseline_spectrogram_signal(sample_rate=sample_rate, duration_s=5.0)
-    else:
-        try:
-            sample_rate, audio_data = wavfile.read(str(wav_file))
-            if audio_data.ndim > 1:
-                audio_data = np.mean(audio_data, axis=1)
-            audio_data = audio_data.astype(np.float32)
-            max_val = np.max(np.abs(audio_data))
-            if max_val > 0:
-                audio_data = audio_data / max_val
-        except Exception as e:
-            logger.warning(f"Failed to read WAV {wav_path}: {e}. Generating baseline audio buffer.")
-            sample_rate = 16000
-            audio_data = generate_baseline_spectrogram_signal(sample_rate=sample_rate, duration_s=3.0)
+        raise PipelineToolError(
+            "spectrogram",
+            f"No audio track available at '{wav_path}'.",
+            stage="level_1_preprocessing",
+        )
+
+    try:
+        sample_rate, audio_data = wavfile.read(str(wav_file))
+        if audio_data.ndim > 1:
+            audio_data = np.mean(audio_data, axis=1)
+        audio_data = audio_data.astype(np.float32)
+        max_val = np.max(np.abs(audio_data)) if audio_data.size else 0.0
+        if max_val > 0:
+            audio_data = audio_data / max_val
+        elif audio_data.size == 0:
+            raise ValueError("the audio track is empty")
+    except Exception as e:
+        raise PipelineToolError(
+            "spectrogram",
+            f"Could not decode '{wav_file.name}' for spectral analysis: {e}",
+            stage="level_1_preprocessing",
+        ) from e
 
     frequencies, times, zxx = signal.stft(
         audio_data, fs=sample_rate, nperseg=n_fft, noverlap=n_fft - hop_length

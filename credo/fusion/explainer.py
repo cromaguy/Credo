@@ -24,9 +24,11 @@ class SHAPExplainer:
                 self.tree_explainer = shap.TreeExplainer(self.model)
                 logger.info("Initialized real SHAP TreeExplainer for Meta-Learner model.")
             except Exception as e:
-                logger.debug(f"Could not initialize TreeExplainer: {e}. Using calibrated attribution.")
+                logger.debug(
+                    f"Could not initialize TreeExplainer: {e}. Using calibrated attribution."
+                )
 
-    def explain(self, features: dict[str, float]) -> dict[str, float]:
+    def explain(self, features: dict[str, float], use_tree: bool = True) -> dict[str, float]:
         """
         Computes marginal contributions toward the manipulation verdict.
         Positive values indicate push toward 'Manipulated/Fake'.
@@ -41,7 +43,7 @@ class SHAPExplainer:
             "compression_rate",
         ]
 
-        if self.tree_explainer is not None:
+        if use_tree and self.tree_explainer is not None:
             try:
                 x = np.array([[features.get(k, 0.0) for k in feature_names]], dtype=np.float32)
                 raw_shap = self.tree_explainer.shap_values(x)

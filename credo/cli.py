@@ -7,22 +7,26 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from credo import __version__
+from credo.banner import print_banner
 from credo.orchestrator import CredoPipeline
 from credo.schemas import CredibilityVerdict
 
 console = Console()
 
 
-@click.group()
-def main():
+@click.group(invoke_without_command=True)
+@click.pass_context
+def main(ctx: click.Context):
     """Credo: Multimodal Social Media Video Credibility Verification Platform."""
+    if ctx.invoked_subcommand is None:
+        print_banner()
+        click.echo(ctx.get_help())
 
 
 @main.command()
 def version():
     """Display Credo version."""
-    console.print(f"[bold green]Credo Platform[/bold green] v{__version__}")
+    print_banner()
 
 
 @main.command()
@@ -31,6 +35,7 @@ def version():
 @click.option("--lake-dir", "-l", default=None, help="Custom Content Lake storage path.")
 def analyze(target: str, output_dir: str, lake_dir: str):
     """Run multimodal forensics on a video URL or local file."""
+    print_banner()
     console.print(
         Panel(f"Ingesting media: [bold cyan]{target}[/bold cyan]", title="Credo Forensic Pipeline")
     )
@@ -88,7 +93,10 @@ def dataset_build(links_file: str, url: str, output_dir: str, label: str):
     """Convert social media links into formatted training datasets."""
     from pathlib import Path
 
+    from credo.banner import print_banner
     from scripts.generate_dataset_from_links import DatasetGenerator
+
+    print_banner()
 
     console.print(
         Panel(
@@ -106,7 +114,9 @@ def dataset_build(links_file: str, url: str, output_dir: str, label: str):
     elif url:
         lbl = int(label) if label is not None else None
         res_item = generator.process_url(url, ground_truth_label=lbl)
-        console.print(f"[green]Successfully processed URL. Video ID: {res_item['video_id']}[/green]")
+        console.print(
+            f"[green]Successfully processed URL. Video ID: {res_item['video_id']}[/green]"
+        )
     else:
         console.print("[yellow]Please specify --links-file or --url.[/yellow]")
 

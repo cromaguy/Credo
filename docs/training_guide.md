@@ -1,168 +1,156 @@
-# Credo Model Training Guide
+# Credo Training and Calibration Guide
 
-This guide details the training methodologies, loss formulations, optimization configurations, and evaluation metrics for Credo's four forensic detectors and the XGBoost meta-learner.
+This guide covers the training scripts, the data they consume, and how the resulting files are (and are not) loaded at runtime.
+
+> **Read this first.** The training data shipped with the repository is a **generated bootstrap suite**, not a measured corpus. Each class is produced by drawing values from fixed NumPy ranges in `scripts/build_roadmap_datasets_5k.py`. A classifier trained on it learns those ranges. Perfect validation scores are therefore expected and say nothing about accuracy on real video. Do not quote them as field performance. Building a measured evaluation set is the first item in [ROADMAP.md](../ROADMAP.md#3-prioritised-next-steps).
 
 ---
 
-## 1. Overview of Verification Architectures
+## 1. What trains, and on what
 
-| Model Component | Primary Architecture | Input Data | Target Objective |
+| Component | Trainer | Input | Output |
 |---|---|---|---|
-| **Claim & Intent Verifier** | Sentence-Transformer + RAG Agent (LLM) | WhisperX text + CLIP frame vectors | Contextual attribution & veracity classification |
-| **Visual Forgeries Detector** | ViT-B/16 + EfficientNet-V2 Ensemble | Super-resolved RGB frames ($3 \times 224 \times 224$) | Pixel-level generative artifact & mask detection |
-| **Audio Forgeries Detector** | AASIST (RawNet) + Mel-ResNet34 | 16kHz WAV + Mel-Spectrogram ($128 \times T$) | Synthetic vocoder & voice clone discrimination |
-| **Temporal Splice Detector** | 3D-ResNet18 / ConvLSTM | 30-frame sequence + aligned audio chunk | Cut identification & A/V desync detection |
-| **Fusion Meta-Learner** | XGBoost / Random Forest Classifier | 8-dim tabular forensic feature vector | Unified credibility score with SHAP attribution |
+| Binary fusion meta-learner | `scripts/train_meta_learner.py` | 6-dimensional feature vector | `configs/weights/fusion/meta_learner.json`, `meta_learner_rf.pkl` |
+| Six-class taxonomy | `scripts/train_taxonomy_classifier.py` | 12 signal columns | `taxonomy_classifier.json`, `taxonomy_classifier_rf.pkl` |
+| Mel-ResNet34 | `scripts/train_audio_mel_resnet.py` | 128-band log-mel tensors | `audio/mel_resnet.pth` |
+| AASIST / RawNet | `scripts/train_audio_aasist.py` | 16 kHz raw waveforms | `audio/aasist.pth` |
+| SyncNet | `scripts/train_syncnet.py` | Paired mouth crops + mel slices | `syncnet/syncnet.pth` |
+| Platform calibrator | `scripts/train_platform_calibrator.py` | Platform, bitrate, resolution, compression | `fusion/platform_calibrator.json` |
 
 ---
 
-## 2. Claim & Intent Verifier Training & Tuning
+## 2. Generating the bootstrap suite
 
-### Architecture
-The Claim Verifier uses a two-stage approach:
-1. **Dense Retrieval Stage**: Fine-tunes a bi-encoder (e.g., `BAAI/bge-large-en-v1.5`) using Multiple Negatives Ranking Loss (MNRL) on news claim pairs to retrieve matching fact-checking debunks.
-2. **Reasoning Agent Stage**: LangChain or LlamaIndex agent prompted with Chain-of-Thought (CoT) instructions to compare the video's multimodal context (CLIP visual embeddings, timestamp, geolocation) against retrieved evidence.
-
-### Prompt & Verification Contract
-The LLM evaluates whether the visual evidence corroborates the textual narrative:
-```text
-Given:
-- Video Claim: "{claim_text}"
-- Video Visual Context: "{clip_summary_tags}"
-- Video Upload Metadata: "{upload_date}, {platform}"
-- Retrieved Evidence Registry: "{retrieved_snippets}"
-
-Task:
-Determine whether the video matches the claimed event or represents historical recycling/misattribution.
-Output strict JSON with: veracity_label (Supported/Refuted/Unrelated), confidence (0.0-1.0), and reasoning_trace.
-```
-
----
-
-## 3. Visual Forgeries Detector Training
-
-### Objective & Loss Formulation
-Social media datasets exhibit severe class imbalance and subtle boundary artifacts. We employ a compound loss combining Binary Cross-Entropy with Focal Loss to prioritize hard boundary examples:
-
-$$\mathcal{L}_{\text{visual}} = \alpha (1 - p_t)^\gamma \text{BCE}(p, y) + \lambda \mathcal{L}_{\text{mask}}$$
-
-where $\gamma = 2.0$, $\alpha = 0.25$, and $\mathcal{L}_{\text{mask}}$ is Dice Loss over the spatial manipulation mask.
-
-### Robust Data Augmentation Pipeline
-To prevent the model from overfitting to camera noise and breaking on compressed reels, the training pipeline applies adversarial social media transformations via Albumentations:
-- **JPEG Compression**: Quality factor randomized between 30 and 85.
-- **Gaussian Blur / Motion Blur**: Simulating mobile camera shaking during protests.
-- **Resize Downsampling / Upsampling**: Bilinear downscale to 480p followed by bicubic upscale.
-- **Color Jitter & Gamma Contrast**: Simulating social media filter presets.
-
-### Training Configuration
-```yaml
-model:
-  backbone: "vit_base_patch16_224"
-  pretrained: true
-  num_classes: 2
-training:
-  batch_size: 64
-  learning_rate: 1.0e-4
-  weight_decay: 1.0e-2
-  optimizer: "AdamW"
-  scheduler: "CosineAnnealingLR"
-  epochs: 30
-  mixed_precision: "fp16"
-```
-
----
-
-## 4. Audio Forgeries Detector Training
-
-### Architecture & Feature Fusion
-The audio verification branch combines two complementary representations:
-1. **Raw Waveform Branch**: Operates directly on the 16kHz time-domain signal using 1D SincNet filters to capture phase incoherencies left by neural vocoders (e.g., HiFi-GAN, WaveGlow).
-2. **Spectral Branch**: 2D ResNet-34 operating on 128-band log mel-spectrograms to identify unnatural high-frequency cutoffs ($>8\text{ kHz}$) common in compressed TTS synthesis.
-
-### Loss Function
-Trained with Additive Angular Margin Loss (ArcFace loss) to maximize intra-class compactness for authentic human voices while pushing cloned voices across a distinct angular boundary:
-
-$$\mathcal{L}_{\text{audio}} = -\log \frac{e^{s(\cos(\theta_{y,i} + m))}}{e^{s(\cos(\theta_{y,i} + m))} + \sum_{j \neq y} e^{s \cos \theta_{j,i}}}$$
-
-### Data Augmentation
-- **Acoustic Noise Mixing**: Additive background noise sampled from protest soundscapes (crowd chanting, traffic, sirens) at signal-to-noise ratios (SNR) from 5 dB to 20 dB.
-- **SpecAugment**: Frequency masking (max 16 bands) and time masking (max 30 frames).
-
----
-
-## 5. Temporal & Spatial Splice Detector Training
-
-### Training Paradigm
-Trained on self-supervised sequences synthesized using `scripts/generate_splice_dataset.py`.
-
-### Loss Formulation
-A multi-task objective that simultaneously predicts:
-1. Frame-cut classification (Binary Cross-Entropy on `ssim_drop_flag`).
-2. Continuous A/V synchronization offset regression (Smooth L1 Loss on `sync_offset_ms`):
-
-$$\mathcal{L}_{\text{splice}} = \mathcal{L}_{\text{cut\_bce}} + \beta \text{SmoothL1}(\hat{\Delta}_{\text{sync}}, \Delta_{\text{sync}})$$
-
----
-
-## 6. Fusion Engine (XGBoost Meta-Learner) Training
-
-### Feature Input Matrix
-The meta-learner trains on tabular arrays representing forensic signals extracted across training validation folds:
-```
-X = [
-    claim_confidence,        # [0.0, 1.0] from Claim Verifier
-    visual_fake_score,       # [0.0, 1.0] from ViT
-    audio_fake_score,        # [0.0, 1.0] from Audio Detector
-    sync_error_rate,         # [0.0, 1.0] from Splice Detector
-    sync_offset_abs_ms,      # Absolute millisecond audio/video drift
-    compression_crf_est,     # Estimated video compression
-    platform_youtube,        # One-hot platform encoding
-    platform_instagram,
-    platform_tiktok,
-    platform_x
-]
-```
-
-### Hyperparameter Search & Objective
-```python
-xgb_params = {
-    "objective": "binary:logistic",
-    "eval_metric": ["logloss", "auc"],
-    "max_depth": 4,
-    "learning_rate": 0.05,
-    "n_estimators": 250,
-    "subsample": 0.8,
-    "colsample_bytree": 0.8,
-    "scale_pos_weight": 1.0  # Kept balanced via stratified sampling
-}
-```
-
-### SHAP Explainer Generation
-After training, generate the tree explainer object:
-```python
-import shap
-import xgboost as xgb
-
-model = xgb.Booster()
-model.load_model("weights/fusion/meta_learner.json")
-explainer = shap.TreeExplainer(model)
-# Save explainer for real-time inference
-```
-
----
-
-## 7. Execution Commands
-
-### Train the Fusion Meta-Learner
 ```bash
-python scripts/train_meta_learner.py \
-  --data-path data/processed/meta_learner/train.csv \
-  --output-dir configs/weights/fusion \
-  --eval-splits 5
+python scripts/build_roadmap_datasets_5k.py
 ```
 
-### Evaluation & Metrics Checklist
-- **AUC-ROC**: Target $\ge 0.93$ on out-of-domain protest reels.
-- **Equal Error Rate (EER)**: Target $\le 6.5\%$ on audio voice cloning.
-- **Latency Budget**: $< 25\text{ seconds}$ per 60-second reel on an NVIDIA RTX 4090 / A10G.
+Defaults: reads `data/dataset_5k/master_manifest.csv` when present, expands the manifest with synthetic rows to the target count, and writes five files to `data/dataset_5k/`:
+
+| File | Shape / rows |
+|---|---|
+| `taxonomy_train_5k.csv` | 5,000 rows, 6 classes (50% Authentic, 10% each of the other five) |
+| `audio_mel_resnet_5k.npz` | `mel_tensors (N, 1, 128, 64)`, `labels (N,)` |
+| `audio_aasist_5k.npz` | `waveforms (N, 1, 24000)`, `labels (N,)` |
+| `syncnet_5k.npz` | `video_crops (N, 1, 5, 32, 32)`, `audio_mels (N, 1, 128, 20)`, `labels (N,)` |
+| `platform_calibration_5k.csv` | 5,000 rows, platform/bitrate/resolution/compression |
+
+Useful flags: `--manifest PATH` and `--target N`. The script also attempts a Google Drive upload through the `gdrive` CLI; a missing CLI only logs a notice.
+
+Two path conventions exist in the docs and scripts. The generator writes to `data/dataset_5k/`; some trainers and older instructions refer to `data/processed/<modality>/`. Point the trainer at the file that actually exists rather than copying files around.
+
+### What each generated class looks like
+
+The generator fixes a plausible feature range per class, for example:
+
+- `FaceSwap`: visual 0.70–0.98, sync error 0.40–0.90, ELA difference 18.5–42.0.
+- `VoiceClone`: audio 0.76–0.99, cutoff 5.8–7.8 kHz, flux variance 0.01–0.12.
+- `Authentic`: claim 0.75–0.99, visual <= 0.40, audio <= 0.35.
+
+These are hand-chosen separations, not measurements. A model can reach 1.0000 ROC-AUC by learning them, which is why the reported scores are a generator check.
+
+---
+
+## 3. Training commands
+
+```bash
+# Binary meta-learner
+python scripts/train_meta_learner.py \
+  --data-path data/processed/meta_learner/meta_learner_train_5k.csv \
+  --output-dir configs/weights/fusion
+
+# Six-class taxonomy
+python scripts/train_taxonomy_classifier.py \
+  --data-path data/dataset_5k/taxonomy_train_5k.csv \
+  --output-dir configs/weights/fusion
+
+# Mel-ResNet34
+python scripts/train_audio_mel_resnet.py \
+  --data-path data/dataset_5k/audio_mel_resnet_5k.npz \
+  --epochs 10 --batch-size 64 --lr 0.001
+
+# AASIST
+python scripts/train_audio_aasist.py \
+  --data-path data/dataset_5k/audio_aasist_5k.npz \
+  --epochs 5 --batch-size 64 --lr 0.0005
+
+# SyncNet
+python scripts/train_syncnet.py \
+  --data-path data/dataset_5k/syncnet_5k.npz \
+  --epochs 10 --batch-size 32 --lr 0.0005
+
+# Platform calibrator
+python scripts/train_platform_calibrator.py \
+  --data-path data/dataset_5k/platform_calibration_5k.csv \
+  --output-dir configs/weights/fusion
+```
+
+Each trainer writes to `configs/weights/` by default and prints fold-level metrics.
+
+---
+
+## 4. Reported metrics and what they mean
+
+From `configs/weights/fusion/meta_learner_metrics.json`:
+
+- XGBoost: ROC-AUC 1.0000, accuracy 1.0000, Brier 0.00016.
+- Random Forest: ROC-AUC 1.0000, accuracy 1.0000, Brier 0.00158.
+- Feature gain is dominated by `claim_confidence`, then `sync_offset_abs_ms` and `sync_error_rate`.
+
+From the other trainers: taxonomy out-of-fold accuracy and macro-F1 1.0000; Mel-ResNet34 and AASIST 1.0000 ROC-AUC; SyncNet 0.9990 accuracy and 1.0000 ROC-AUC; platform calibrator R² = 0.5239.
+
+Read these as follows:
+
+- The first six are separability checks on generated data. They do not survive contact with a real clip.
+- The calibrator's R² of 0.52 is the only metric that is not near-perfect, and it reflects a coarse linear fit on generated platform data. It has not been validated against measured compression.
+- None of these numbers appears in the project report as field accuracy. The report states them as bootstrap values with the caveat.
+
+---
+
+## 5. Runtime loading (verified)
+
+| Artefact | Loaded by | Behaviour |
+|---|---|---|
+| `fusion/meta_learner.json` | `MetaLearner._load_model` | XGBoost inference; guards applied |
+| `fusion/meta_learner_rf.pkl` | `MetaLearner._load_model` | Used only if the booster is missing or fails |
+| `audio/mel_resnet.pth` | `AudioDetector` via `get_mel_resnet_scorer` | Scored when the file exists |
+| `audio/aasist.pth` | `AudioDetector` via `get_aasist_scorer` | Scored when the file exists |
+| `syncnet/syncnet.pth` | Nothing at runtime | `SpliceDetector` does not import it |
+| `fusion/taxonomy_classifier.json` | Nothing at runtime | No caller outside the trainer |
+| `fusion/platform_calibrator.json` | Nothing at runtime | No caller outside the trainer |
+| ViT / EfficientNet heads | Nothing at runtime | Defined but not called |
+
+### Known defect: missing audio weights
+
+`MelResNet34Head._initialize` constructs the network first, loads the state dict only if the path exists, and then sets `available = True` regardless. When the weight file is missing or fails to load, the detector can therefore score with randomly initialised weights instead of falling back to heuristics. This contradicts the fail-loud policy and should be fixed before the audio neural path is trusted. AASIST avoids the worst case by using a heuristic fallback, but that fallback is labelled as an AASIST score, which is also misleading.
+
+---
+
+## 6. Runtime safety guards
+
+- **Saturation:** the booster is bypassed when `P(fake) < 0.05` or `> 0.95`.
+- **Disagreement:** bypassed when `|credibility_model - score_rule| > 0.25`.
+- **Non-compensatory clamp:** any single anomaly at or above 0.85 caps the final credibility at 0.39.
+- **Format calibration:** animation caps the visual score at 0.30 and excludes the still-image classifier; performance formats cap the splice score at 0.30.
+- **Fail-loud:** missing media, a failed decode, or an unavailable required model stops the scan. The exception is the missing-weight case described above.
+
+---
+
+## 7. Building a real training set
+
+The repository already contains the harvesting and feature-extraction pieces:
+
+```bash
+# Harvest manifests and sync with Google Drive
+python scripts/harvest_and_sync_dataset.py --sync-all
+
+# Run the pipeline over a link list and write modality features
+python scripts/generate_dataset_from_links.py --links-file urls.csv --output-dir ./data
+```
+
+Two cautions:
+
+1. A label inferred from detector heuristics (`visual > 0.5 or audio > 0.5 or claim < 0.4 or any cut`) is not ground truth. Training on pseudo-labels teaches the model to reproduce the current rules, and evaluating on them is circular.
+2. Split by video, not by frame or segment. Frames from the same clip in both train and test inflate every metric.
+
+For an evaluation the report can defend, use an existing labelled corpus (FaceForensics++, DFDC, FakeAVCeleb, ASVspoof) or a hand-labelled set, extract features through this pipeline, and report a held-out split with EER and calibration.
