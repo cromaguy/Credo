@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
@@ -79,6 +80,12 @@ class Settings(BaseSettings):
     ollama_timeout: int = 300
     openai_api_key: str | None = None
     anthropic_api_key: str | None = None
+    huggingface_api_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "huggingface_api_key", "hf_token", "hugging_face_hub_token", "huggingface_token"
+        ),
+    )
     fact_check_api_key: str | None = None
     wikipedia_lookup_enabled: bool = True
     wikipedia_timeout_seconds: float = 4.0
@@ -333,10 +340,27 @@ def save_tools_settings(ffmpeg_path: str | None = None) -> Path:
 SECRET_KEY_NAMES = (
     "openai_api_key",
     "anthropic_api_key",
+    "huggingface_api_key",
     "youtube_api_key",
     "fact_check_api_key",
     "google_translate_api_key",
 )
+
+
+def _sync_huggingface_env(token: str | None) -> None:
+    """Syncs the active Hugging Face token into the environment for huggingface_hub."""
+    effective = (token or "").strip()
+    if effective:
+        os.environ["HF_TOKEN"] = effective
+        os.environ["HUGGING_FACE_HUB_TOKEN"] = effective
+    else:
+        init_hf = (_ENV_SECRET_VALUES.get("huggingface_api_key") or "").strip()
+        if init_hf:
+            os.environ["HF_TOKEN"] = init_hf
+            os.environ["HUGGING_FACE_HUB_TOKEN"] = init_hf
+        else:
+            os.environ.pop("HF_TOKEN", None)
+            os.environ.pop("HUGGING_FACE_HUB_TOKEN", None)
 
 
 def secrets_settings_path() -> Path:
@@ -375,6 +399,7 @@ def apply_persisted_secrets() -> dict[str, str]:
     data = load_persisted_secrets()
     for name, value in data.items():
         setattr(settings, name, value)
+    _sync_huggingface_env(getattr(settings, "huggingface_api_key", None))
     return data
 
 
@@ -404,7 +429,10 @@ def save_secret(name: str, value: str | None) -> Path:
         pass
     os.replace(tmp_path, path)
 
-    setattr(settings, name, cleaned or _ENV_SECRET_VALUES.get(name))
+    new_val = cleaned or _ENV_SECRET_VALUES.get(name)
+    setattr(settings, name, new_val)
+    if name == "huggingface_api_key":
+        _sync_huggingface_env(new_val)
     return path
 
 

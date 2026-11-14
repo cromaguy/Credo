@@ -17,33 +17,20 @@ _MODEL_CACHE: dict[tuple[str, str, str], Any] = {}
 MAX_ASR_AUDIO_DURATION_S = 120.0  # Cap speech transcription to the first 2 minutes for speed
 
 
+from credo.system.hardware import resolve_optimal_whisper_config
+
+
 def resolve_auto_asr_model(
     device: str = "cpu", duration_s: float = 30.0, compute_type: str = "int8"
 ) -> str:
     """Determines the optimal Whisper model dynamically based on hardware and audio duration."""
-    import os
-
-    if device == "cuda":
-        try:
-            import torch
-
-            if torch.cuda.is_available():
-                vram_gb = torch.cuda.get_device_properties(0).total_memory / (1024**3)
-                if vram_gb >= 5.5:
-                    return "turbo"
-                elif vram_gb >= 2.5:
-                    return "small"
-                return "base"
-        except Exception as e:
-            logger.debug(f"CUDA VRAM probe failed ({e}); defaulting to turbo.")
-            return "turbo"
-
-    cpu_cores = os.cpu_count() or 4
-    if cpu_cores >= 8 and duration_s <= 180.0:
-        return "turbo"
-    elif cpu_cores >= 4:
-        return "small"
-    return "base"
+    resolved = resolve_optimal_whisper_config(
+        duration_s=duration_s,
+        requested_device=device,
+        requested_model="auto",
+        requested_compute_type=compute_type,
+    )
+    return str(resolved["model_size"])
 
 
 def _describe_error(error: BaseException) -> str:
@@ -155,23 +142,43 @@ def synthesize_transcript(
 
 
 def _load_faster_whisper(model_size: str, compute_type: str, device: str) -> Any:
-    """Loads one CTranslate2 model per process and reuses it across scans."""
-    if model_size == "auto":
-        model_size = resolve_auto_asr_model(device=device, duration_s=60.0, compute_type=compute_type)
+    """Loads one CTranslate2 model per process and reuses it across scans with CUDA-to-CPU fallback."""
+    from faster_whisper import WhisperModel
 
-    # Calibrate heavy models if on CPU, but keep turbo/small/base/tiny
-    if device == "cpu" and model_size in ("large", "large-v1", "large-v2"):
-        logger.warning(
-            f"Model size '{model_size}' is too heavy for CPU execution. Calibrating to 'turbo'."
-        )
-        model_size = "turbo"
+    resolved = resolve_optimal_whisper_config(
+        duration_s=60.0,
+        requested_device=device,
+        requested_model=model_size,
+        requested_compute_type=compute_type,
+    )
+    eff_model = resolved["model_size"]
+    eff_dev = resolved["device"]
+    eff_compute = resolved["compute_type"]
 
-    key = (model_size, compute_type, device)
-    if key not in _MODEL_CACHE:
-        from faster_whisper import WhisperModel
+    key = (eff_model, eff_compute, eff_dev)
+    if key in _MODEL_CACHE:
+        return _MODEL_CACHE[key]
 
-        logger.info(f"Loading faster-whisper model '{model_size}' ({compute_type} on {device})...")
-        _MODEL_CACHE[key] = WhisperModel(model_size, device=device, compute_type=compute_type)
+    if eff_dev == "cuda":
+        try:
+            logger.info(f"Loading faster-whisper model '{eff_model}' ({eff_compute} on {eff_dev})...")
+            _MODEL_CACHE[key] = WhisperModel(eff_model, device="cuda", compute_type=eff_compute)
+            return _MODEL_CACHE[key]
+        except Exception as e:
+            logger.warning(
+                f"Failed to load faster-whisper on CUDA ({e}). Gracefully falling back to CPU execution."
+            )
+            eff_dev = "cpu"
+            eff_compute = "int8"
+            if eff_model in ("large", "large-v1", "large-v2", "large-v3"):
+                eff_model = "turbo"
+            cpu_key = (eff_model, eff_compute, eff_dev)
+            if cpu_key not in _MODEL_CACHE:
+                _MODEL_CACHE[cpu_key] = WhisperModel(eff_model, device="cpu", compute_type=eff_compute)
+            return _MODEL_CACHE[cpu_key]
+
+    logger.info(f"Loading faster-whisper model '{eff_model}' ({eff_compute} on {eff_dev})...")
+    _MODEL_CACHE[key] = WhisperModel(eff_model, device=eff_dev, compute_type=eff_compute)
     return _MODEL_CACHE[key]
 
 
@@ -223,13 +230,26 @@ def transcribe_with_faster_whisper(
         max_samples = int(sample_rate * cap_s)
         audio_chunks.append((0, audio[:max_samples]))
 
-    if model_size == "auto":
-        model_size = resolve_auto_asr_model(
-            device=device, duration_s=total_audio_s, compute_type=compute_type
-        )
-        logger.info(f"Resolved auto Whisper model to '{model_size}' for {total_audio_s:.1f}s audio.")
+    resolved = resolve_optimal_whisper_config(
+        duration_s=total_audio_s,
+        requested_device=device,
+        requested_model=model_size,
+        requested_compute_type=compute_type,
+    )
+    effective_model = resolved["model_size"]
+    effective_device = resolved["device"]
+    effective_compute = resolved["compute_type"]
 
-    model = _load_faster_whisper(model_size, compute_type, device)
+    logger.info(
+        f"Whisper configuration: model='{effective_model}', device='{effective_device}', compute='{effective_compute}' "
+        f"for {total_audio_s:.1f}s audio ({resolved.get('reason', '')})."
+    )
+
+    try:
+        model = _load_faster_whisper(effective_model, effective_compute, effective_device)
+    except Exception as exc:
+        logger.warning(f"Initial model load on {effective_device} failed ({exc}). Retrying on CPU...")
+        model = _load_faster_whisper(effective_model, "int8", "cpu")
 
     lang_param = (
         None if (not language or language.lower() in ("auto", "none")) else language.strip().lower()
@@ -243,21 +263,43 @@ def transcribe_with_faster_whisper(
             continue
         chunk_f32 = chunk.astype(np.float32) / 32768.0
 
-        segment_iter, info = model.transcribe(
-            chunk_f32,
-            beam_size=1,
-            vad_filter=True,
-            word_timestamps=True,
-            language=lang_param,
-            task=task_param,
-        )
+        try:
+            segment_iter, info = model.transcribe(
+                chunk_f32,
+                beam_size=1,
+                vad_filter=True,
+                word_timestamps=True,
+                language=lang_param,
+                task=task_param,
+            )
+            raw_segments = list(segment_iter)
+        except Exception as oom_err:
+            err_str = str(oom_err).lower()
+            if "out of memory" in err_str or "cuda" in err_str:
+                logger.warning(
+                    f"CUDA execution failed during transcription ({oom_err}). Dynamically switching to CPU execution."
+                )
+                model = _load_faster_whisper(
+                    "small" if effective_model == "turbo" else effective_model, "int8", "cpu"
+                )
+                segment_iter, info = model.transcribe(
+                    chunk_f32,
+                    beam_size=1,
+                    vad_filter=True,
+                    word_timestamps=True,
+                    language=lang_param,
+                    task=task_param,
+                )
+                raw_segments = list(segment_iter)
+            else:
+                raise
 
         detected_lang = getattr(info, "language", language)
         logger.info(
             f"faster-whisper transcribed audio (offset={offset_ms}ms, language={detected_lang}, task={task_param})"
         )
 
-        for segment in segment_iter:
+        for segment in raw_segments:
             text = segment.text.strip()
             if not text:
                 continue

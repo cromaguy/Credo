@@ -731,13 +731,18 @@ class OllamaClient(BaseLLMClient):
 
     @staticmethod
     def _is_gpu_available() -> bool:
-        """Checks if a GPU (CUDA) is available for local inference."""
+        """Checks if a GPU (CUDA or Apple Silicon) is available for local inference."""
         try:
-            import torch
+            from credo.system.hardware import get_gpu_info
 
-            return bool(torch.cuda.is_available())
+            return bool(get_gpu_info().get("has_gpu"))
         except Exception:
-            return False
+            try:
+                import torch
+
+                return bool(torch.cuda.is_available())
+            except Exception:
+                return False
 
     def _generate(
         self, prompt: str, repeat_penalty: float, num_predict: int, model: str | None = None

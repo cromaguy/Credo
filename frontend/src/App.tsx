@@ -7,6 +7,7 @@ import { Subheader } from './components/layout/Subheader';
 import { OmniInput } from './components/input/OmniInput';
 import { PipelineTracker } from './components/pipeline/PipelineTracker';
 import { ScanDock } from './components/pipeline/ScanDock';
+import { UpdateNotificationDock } from './components/pipeline/UpdateNotificationDock';
 import { ScorecardHero } from './components/scorecard/ScorecardHero';
 import { ReportReveal } from './components/scorecard/ReportReveal';
 import { VisualRealismCard } from './components/bento/VisualRealismCard';
@@ -91,6 +92,36 @@ export function App() {
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [activeScanUrl, setActiveScanUrl] = useState<string>('');
   const [scanStartedAt, setScanStartedAt] = useState<number | null>(null);
+  const [updatesSummary, setUpdatesSummary] = useState<{ count: number; items: any[] } | null>(null);
+  const [updatesDismissed, setUpdatesDismissed] = useState(false);
+
+  useEffect(() => {
+    let isMounted = true;
+    const checkUpdates = async () => {
+      try {
+        const resp = await fetch('/api/v1/system/updates', { cache: 'no-store' });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (isMounted) {
+          const avail = data?.summary?.updates_available || 0;
+          const updating = (data?.items || []).filter((it: any) => it.status === 'update_available');
+          if (avail > 0) {
+            setUpdatesSummary({ count: avail, items: updating });
+          } else {
+            setUpdatesSummary(null);
+          }
+        }
+      } catch {
+      }
+    };
+
+    void checkUpdates();
+    const interval = window.setInterval(checkUpdates, 5 * 60 * 1000);
+    return () => {
+      isMounted = false;
+      window.clearInterval(interval);
+    };
+  }, []);
 
   const clearRevealTimers = () => {
     revealTimersRef.current.forEach((timer) => window.clearTimeout(timer));
@@ -842,7 +873,7 @@ export function App() {
         />
 
         <main className="flex-1 px-6 sm:px-12 py-6 sm:py-8 max-w-[1500px] w-full mx-auto flex flex-col gap-8">
-          {!(activeTab === 'verify' && mode === 'idle') && (
+          {!(activeTab === 'verify' && (mode === 'idle' || mode === 'report')) && (
             <Subheader
               title={
                 activeTab === 'monitoring'
@@ -1033,7 +1064,7 @@ export function App() {
           </div>
         </main>
 
-        <footer className="mt-auto py-6 px-6 sm:px-12 text-center text-xs text-[var(--text-muted)] flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-[var(--border-subtle)]">
+        <footer className="mt-auto py-6 px-6 sm:px-12 text-center text-xs text-[var(--text-muted)] flex flex-col sm:flex-row items-center justify-between gap-3">
           <p>Credo Forensics Platform | Multimodal Media Credibility Verification</p>
           <div className="flex items-center gap-4 font-mono text-[11px]">
             <span>Hotkeys: Ctrl+K, D, H, R</span>
@@ -1061,6 +1092,22 @@ export function App() {
           developerMode={preferences.developerMode}
           onRestore={handleRestoreScan}
           onCancel={handleCancelScan}
+        />
+      )}
+
+      {updatesSummary && updatesSummary.count > 0 && !updatesDismissed && !isSettingsOpen && !isOnboardingOpen && (
+        <UpdateNotificationDock
+          updatesCount={updatesSummary.count}
+          items={updatesSummary.items}
+          hasActiveScan={
+            Boolean(activeJobId) &&
+            !isHistoryOpen &&
+            !(mode === 'analyzing' && activeTab === 'verify')
+          }
+          onOpenUpdates={() => {
+            openSettings('tools');
+          }}
+          onDismiss={() => setUpdatesDismissed(true)}
         />
       )}
 

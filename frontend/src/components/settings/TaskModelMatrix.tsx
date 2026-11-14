@@ -22,12 +22,14 @@ import {
   SettingsLoader,
   ToggleSwitch,
 } from './SettingsUIComponents';
-import { DropdownSelect } from '../common/DropdownSelect';
+import { DropdownSelect, type DropdownOption } from '../common/DropdownSelect';
 
 interface ModelOption {
   id: string;
   name: string;
   provider: string;
+  installed?: boolean;
+  recommended?: boolean;
 }
 
 interface TaskModelTarget {
@@ -45,12 +47,29 @@ interface TaskFallbackConfig {
   safety_net?: string;
 }
 
+interface HardwareProfile {
+  tier: 'low' | 'mid' | 'high' | 'ultra';
+  summary: string;
+  memory: { total_gb: number; available_gb: number; used_gb: number; percent: number };
+  cpu: { cores: number; threads: number; arch: string; processor: string };
+  gpu: { has_gpu: boolean; type: string; devices: any[]; ctranslate2_cuda_count: number; torch_cuda_available: boolean; mps_available: boolean };
+}
+
+interface HardwareRecommendations {
+  whisper?: { device: string; model_size: string; compute_type: string; reason: string };
+  llm?: { tier: string; recommended_family: string; recommended_models: string[]; note: string };
+}
+
 interface TaskModelsResponse {
   status: string;
   tasks: Record<string, TaskFallbackConfig>;
   execution_mode?: 'sequential' | 'parallel';
   catalog: Record<string, ModelOption[]>;
   available_providers_by_task: Record<string, string[]>;
+  hardware_profile?: HardwareProfile;
+  recommendations?: HardwareRecommendations;
+  has_proper_recommendation?: boolean;
+  installed_models?: Record<string, string[]>;
 }
 
 const TASK_META: Record<
@@ -296,102 +315,167 @@ const readStoredStrategy = (): StrategyId | null => {
   }
 };
 
-/** Reusable Model Selector using Credo's unified DropdownSelect component */
+const LOCAL_PROVIDERS = new Set(['ollama', 'huggingface_local', 'faster_whisper']);
+
 const ModelSelector: React.FC<{
   provider: string;
   modelId: string;
   catalog: ModelOption[];
   providers: string[];
-  onProviderChange: (provider: string, defaultModelId: string) => void;
-  onModelChange: (modelId: string) => void;
+  hasProperRecommendation?: boolean;
+  onSelect: (provider: string, modelId: string) => void;
   disabled?: boolean;
 }> = ({
   provider,
   modelId,
   catalog,
   providers,
-  onProviderChange,
-  onModelChange,
+  hasProperRecommendation = false,
+  onSelect,
   disabled = false,
 }) => {
-  const providerOptions = providers.map((p) => ({
-    id: p,
-    label: PROVIDER_NAMES[p] || p,
-  }));
-
-  const matchingModels = catalog.filter((m) => m.provider === provider);
-  const isCatalogModel = matchingModels.some((m) => m.id === modelId);
+  const isCatalogModel = catalog.some((m) => m.provider === provider && m.id === modelId);
   const [isCustomInput, setIsCustomInput] = useState(!isCatalogModel && Boolean(modelId));
 
   useEffect(() => {
-    if (matchingModels.length === 0) {
-      setIsCustomInput(true);
-    } else if (!matchingModels.some((m) => m.id === modelId)) {
+    const isKnown = catalog.some((m) => m.provider === provider && m.id === modelId);
+    if (!isKnown && modelId) {
       setIsCustomInput(true);
     } else {
       setIsCustomInput(false);
     }
-  }, [modelId, provider, matchingModels]);
+  }, [provider, modelId, catalog]);
 
-  const modelOptions = [
-    ...matchingModels.map((m) => ({
-      id: m.id,
-      label: m.name,
-      hint: m.id !== m.name ? m.id : undefined,
-    })),
-    { id: '__custom__', label: 'Custom Model ID…', hint: 'Specify custom model repository' },
-  ];
+  const modelOptions: DropdownOption[] = [];
+  const handledProviders = new Set<string>();
 
-  const selectedDropdownValue = isCustomInput ? '__custom__' : modelId;
+  const processProviderModels = (p: string) => {
+    handledProviders.add(p);
+    const pModels = catalog.filter((m) => m.provider === p);
+    if (pModels.length === 0) return;
+
+    let available = pModels;
+    if (LOCAL_PROVIDERS.has(p)) {
+      if (hasProperRecommendation) {
+        available = pModels.filter((m) => m.installed || m.recommended || m.id === modelId);
+      } else {
+        available = pModels.filter((m) => m.installed || m.id === modelId);
+      }
+    }
+
+    const sorted = [...available].sort((a, b) => {
+      const aInst = Boolean(a.installed);
+      const bInst = Boolean(b.installed);
+      if (aInst !== bInst) return aInst ? -1 : 1;
+      return 0;
+    });
+
+    const groupLabel = PROVIDER_NAMES[p] || p;
+    sorted.forEach((m) => {
+      const isLocal = LOCAL_PROVIDERS.has(m.provider);
+      const needsDownload = isLocal && !m.installed;
+      modelOptions.push({
+        id: `${m.provider}:::${m.id}`,
+        label: m.name,
+        hint: m.id !== m.name ? m.id : undefined,
+        group: groupLabel,
+        isInstalled: m.installed,
+        needsDownload,
+      });
+    });
+  };
+
+  providers.forEach(processProviderModels);
+
+  catalog.forEach((m) => {
+    if (!handledProviders.has(m.provider)) {
+      processProviderModels(m.provider);
+    }
+  });
+
+  modelOptions.push({
+    id: '__custom__',
+    label: 'Custom Model ID…',
+    hint: 'Specify custom repository or model ID',
+    group: 'Custom',
+  });
+
+  const selectedCompositeValue = isCustomInput ? '__custom__' : `${provider}:::${modelId}`;
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2">
       <DropdownSelect
-        label="Provider"
-        value={provider}
-        options={providerOptions}
+        value={selectedCompositeValue}
+        options={modelOptions}
         disabled={disabled}
-        buttonClassName="bg-[var(--bg-app)] border-transparent hover:border-[var(--border-subtle)]"
-        onChange={(newProv) => {
-          const firstMatching = catalog.find((m) => m.provider === newProv);
-          const defaultModel = firstMatching?.id || 'default';
-          onProviderChange(newProv, defaultModel);
+        buttonClassName="bg-[var(--bg-app)] hover:bg-[var(--bg-pill)] text-[var(--text-primary)]"
+        onChange={(newVal) => {
+          if (newVal === '__custom__') {
+            setIsCustomInput(true);
+          } else {
+            setIsCustomInput(false);
+            const sep = newVal.indexOf(':::');
+            if (sep !== -1) {
+              const newProv = newVal.substring(0, sep);
+              const newModel = newVal.substring(sep + 3);
+              onSelect(newProv, newModel);
+            }
+          }
         }}
       />
 
-      <div>
-        <DropdownSelect
-          label="Model Target"
-          value={selectedDropdownValue}
-          options={modelOptions}
-          disabled={disabled}
-          buttonClassName="bg-[var(--bg-app)] border-transparent hover:border-[var(--border-subtle)]"
-          onChange={(newVal) => {
-            if (newVal === '__custom__') {
-              setIsCustomInput(true);
-            } else {
-              setIsCustomInput(false);
-              onModelChange(newVal);
-            }
-          }}
-        />
-
-        {isCustomInput && (
-          <div className="mt-2 space-y-1">
-            <input
-              type="text"
-              value={modelId}
-              disabled={disabled}
-              onChange={(e) => onModelChange(e.target.value)}
-              placeholder="e.g. meta-llama/Llama-3-8B or custom:latest"
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-app)] text-xs font-mono text-[var(--text-primary)] border border-[var(--border-subtle)] focus:outline-none focus:border-[var(--accent-lime)]"
-            />
-            <span className="text-[10px] text-[var(--text-muted)] font-mono block px-1">
-              Custom model identifier entered directly.
-            </span>
+      {isCustomInput && (
+        <div className="mt-2 p-3.5 rounded-2xl bg-[var(--bg-app)] space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <label className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">
+              Custom Provider & Model
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                const first = catalog[0];
+                if (first) {
+                  setIsCustomInput(false);
+                  onSelect(first.provider, first.id);
+                }
+              }}
+              className="text-[10px] text-[var(--accent-lime)] hover:underline font-mono cursor-pointer"
+            >
+              Back to Presets
+            </button>
           </div>
-        )}
-      </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="sm:col-span-1">
+              <select
+                value={provider}
+                disabled={disabled}
+                onChange={(e) => onSelect(e.target.value, modelId)}
+                className="w-full px-3 py-2.5 rounded-xl bg-[var(--bg-surface)] text-xs font-mono text-[var(--text-primary)] focus:outline-none cursor-pointer"
+              >
+                {providers.map((p) => (
+                  <option key={p} value={p}>
+                    {PROVIDER_NAMES[p] || p}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="sm:col-span-2">
+              <input
+                type="text"
+                value={modelId}
+                disabled={disabled}
+                onChange={(e) => onSelect(provider, e.target.value)}
+                placeholder="e.g. meta-llama/Llama-3.2-3B or custom:latest"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] text-xs font-mono text-[var(--text-primary)] focus:outline-none"
+              />
+            </div>
+          </div>
+          <span className="text-[10px] text-[var(--text-muted)] font-mono block px-0.5">
+            Direct model identifier routed via {PROVIDER_NAMES[provider] || provider}.
+          </span>
+        </div>
+      )}
     </div>
   );
 };
@@ -451,9 +535,7 @@ export const TaskModelMatrix: React.FC<{ onTasksUpdated?: () => void }> = ({ onT
   useEffect(() => {
     try {
       window.localStorage.setItem(STRATEGY_STORAGE_KEY, selectedPreset);
-    } catch {
-      // Storage disabled
-    }
+    } catch {}
   }, [selectedPreset]);
 
   const handleSwap = async (taskKey: string) => {
@@ -733,9 +815,9 @@ export const TaskModelMatrix: React.FC<{ onTasksUpdated?: () => void }> = ({ onT
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="p-3.5 rounded-2xl bg-[var(--bg-app)] space-y-3">
-                  <span className="text-[10px] font-bold uppercase tracking-wider font-mono text-[var(--text-primary)] block">
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider font-mono text-[var(--text-muted)] block">
                     Primary Engine
                   </span>
 
@@ -744,7 +826,8 @@ export const TaskModelMatrix: React.FC<{ onTasksUpdated?: () => void }> = ({ onT
                     modelId={taskCfg.primary.model_id}
                     catalog={taskCatalog}
                     providers={taskProviders}
-                    onProviderChange={(newProv, defaultModelId) => {
+                    hasProperRecommendation={data?.has_proper_recommendation ?? false}
+                    onSelect={(newProv, newModelId) => {
                       setSelectedPreset('custom');
                       setDirty(true);
                       setTasks({
@@ -754,28 +837,17 @@ export const TaskModelMatrix: React.FC<{ onTasksUpdated?: () => void }> = ({ onT
                           primary: {
                             ...taskCfg.primary,
                             provider: newProv,
-                            model_id: defaultModelId,
+                            model_id: newModelId,
                           },
-                        },
-                      });
-                    }}
-                    onModelChange={(newModelId) => {
-                      setSelectedPreset('custom');
-                      setDirty(true);
-                      setTasks({
-                        ...tasks,
-                        [taskKey]: {
-                          ...taskCfg,
-                          primary: { ...taskCfg.primary, model_id: newModelId },
                         },
                       });
                     }}
                   />
                 </div>
 
-                <div className="p-3.5 rounded-2xl bg-[var(--bg-app)] space-y-3">
+                <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-bold uppercase tracking-wider font-mono text-[var(--text-primary)]">
+                    <span className="text-[10px] font-bold uppercase tracking-wider font-mono text-[var(--text-muted)]">
                       Fallback Engine
                     </span>
                     <ToggleSwitch
@@ -790,7 +862,8 @@ export const TaskModelMatrix: React.FC<{ onTasksUpdated?: () => void }> = ({ onT
                       modelId={taskCfg.fallback?.model_id || 'default'}
                       catalog={taskCatalog}
                       providers={taskProviders}
-                      onProviderChange={(newProv, defaultModelId) => {
+                      hasProperRecommendation={data?.has_proper_recommendation ?? false}
+                      onSelect={(newProv, newModelId) => {
                         setSelectedPreset('custom');
                         setDirty(true);
                         setTasks({
@@ -799,20 +872,6 @@ export const TaskModelMatrix: React.FC<{ onTasksUpdated?: () => void }> = ({ onT
                             ...taskCfg,
                             fallback: {
                               provider: newProv,
-                              model_id: defaultModelId,
-                            },
-                          },
-                        });
-                      }}
-                      onModelChange={(newModelId) => {
-                        setSelectedPreset('custom');
-                        setDirty(true);
-                        setTasks({
-                          ...tasks,
-                          [taskKey]: {
-                            ...taskCfg,
-                            fallback: {
-                              provider: taskCfg.fallback?.provider || 'offline',
                               model_id: newModelId,
                             },
                           },
@@ -820,16 +879,14 @@ export const TaskModelMatrix: React.FC<{ onTasksUpdated?: () => void }> = ({ onT
                       }}
                     />
                   ) : (
-                    <div className="py-7 text-center">
-                      <p className="text-xs text-[var(--text-muted)]">
-                        No automatic failover configured for this task.
-                      </p>
+                    <div className="h-10 px-3.5 rounded-xl bg-[var(--bg-app)] text-xs text-[var(--text-muted)] flex items-center justify-between">
+                      <span>No automatic failover configured</span>
                       <button
                         type="button"
                         onClick={() => handleToggleFallback(taskKey, true)}
-                        className="mt-2 text-[11px] font-bold text-[var(--accent-lime)] hover:underline cursor-pointer"
+                        className="text-xs font-semibold text-[var(--accent-lime)] hover:underline cursor-pointer shrink-0"
                       >
-                        + Enable Failover Fallback
+                        + Enable Fallback
                       </button>
                     </div>
                   )}

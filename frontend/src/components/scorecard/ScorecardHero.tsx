@@ -5,8 +5,6 @@ import {
   AlertTriangle,
   Copy,
   ExternalLink,
-  RotateCcw,
-  RotateCw,
   Check,
   FileCode,
   FileText,
@@ -149,15 +147,20 @@ Source: ${source_url}`;
 
   return (
     <div className="space-y-6 select-none">
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-2">
-        <div className="flex flex-wrap items-center gap-3">
-          <PlatformBadge urlOrPath={source_url} platform={scorecard.platform} size="md" />
-          <span className="font-mono text-xs text-[var(--text-primary)] font-semibold">
-            {video_id}
-          </span>
-          <span className="text-xs text-[var(--text-muted)]">
-            {new Date(generated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, {new Date(generated_at).toLocaleDateString()}
-          </span>
+      <div className="flex flex-wrap items-center justify-between gap-4 pb-2">
+        <div className="flex flex-wrap items-center gap-3.5">
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight font-display uppercase text-[var(--text-primary)]">
+            {developerMode ? 'FORENSIC AUDIT' : 'VERIFICATION'}
+          </h1>
+          <div className="flex items-center gap-2.5">
+            <PlatformBadge urlOrPath={source_url} platform={scorecard.platform} size="md" />
+            <span className="font-mono text-xs text-[var(--text-primary)] font-semibold">
+              {video_id}
+            </span>
+            <span className="text-xs text-[var(--text-muted)]">
+              {new Date(generated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, {new Date(generated_at).toLocaleDateString()}
+            </span>
+          </div>
         </div>
 
         <div className="flex items-center gap-2">
@@ -206,18 +209,16 @@ Source: ${source_url}`;
           {onRerun && (
             <button
               onClick={() => onRerun(video_id)}
-              className="flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-bold font-display uppercase tracking-wider bg-[var(--accent-lime)] text-on-accent hover:opacity-90 transition-opacity cursor-pointer"
+              className="px-4 py-1.5 rounded-full text-xs font-bold font-display uppercase tracking-wider bg-[var(--accent-lime)] text-on-accent hover:opacity-90 transition-opacity cursor-pointer"
             >
-              <RotateCw className="w-3.5 h-3.5" />
               <span>Run Again</span>
             </button>
           )}
 
           <button
             onClick={onReset}
-            className="flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-bold font-display uppercase tracking-wider bg-[var(--bg-pill)] text-[var(--text-primary)] hover:bg-[var(--bg-pill-hover)] transition-colors cursor-pointer"
+            className="px-4 py-1.5 rounded-full text-xs font-bold font-display uppercase tracking-wider bg-[var(--bg-pill)] text-[var(--text-primary)] hover:bg-[var(--bg-pill-hover)] transition-colors cursor-pointer"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
             <span>New Scan</span>
           </button>
         </div>

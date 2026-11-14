@@ -8,16 +8,33 @@ download and deleting a cached repository.
 from __future__ import annotations
 
 import importlib.util
+import logging
+import os
 import re
 import threading
 import time
 from typing import Any, Dict, List
+
+logger = logging.getLogger(__name__)
 
 REPO_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$")
 PROGRESS_POLL_SECONDS = 1.5
 
 _lock = threading.Lock()
 _pulls: Dict[str, Dict[str, Any]] = {}
+
+
+def get_hf_token() -> str | None:
+    """Returns the effective Hugging Face access token if configured."""
+    try:
+        from credo.config import settings
+
+        configured = getattr(settings, "huggingface_api_key", None)
+        if configured:
+            return configured.strip()
+    except Exception:
+        pass
+    return os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN")
 
 
 def runtime_ready() -> bool:
@@ -82,7 +99,8 @@ def _remote_bytes(model: str) -> int | None:
     try:
         from huggingface_hub import HfApi
 
-        info = HfApi().model_info(model, files_metadata=True)
+        token = get_hf_token()
+        info = HfApi(token=token).model_info(model, files_metadata=True)
         total = sum(sibling.size or 0 for sibling in (info.siblings or []))
         return total or None
     except Exception:
@@ -109,6 +127,7 @@ def _cancelled(model: str) -> bool:
 
 
 def _run_pull(model: str) -> None:
+    token = get_hf_token()
     total = _remote_bytes(model)
     _update(model, total=total, message="Contacting Hugging Face…")
     threading.Thread(target=_monitor, args=(model, total), daemon=True).start()
@@ -116,7 +135,10 @@ def _run_pull(model: str) -> None:
     try:
         from huggingface_hub import snapshot_download
 
-        snapshot_download(repo_id=model)
+        kwargs: Dict[str, Any] = {"repo_id": model}
+        if token:
+            kwargs["token"] = token
+        snapshot_download(**kwargs)
     except Exception as exc:  # network failure, gated repo, unknown id
         if _cancelled(model):
             _update(model, state="cancelled", message="Download cancelled.")
@@ -223,4 +245,104 @@ def hf_models_snapshot() -> Dict[str, Any]:
         "pulls": pulls[:10],
         "active": sum(1 for pull in pulls if pull.get("state") == "pulling"),
         "runtime_ready": runtime_ready(),
+        "has_token": bool(get_hf_token()),
     }
+
+
+def search_hf_hub(
+    query: str = "",
+    category: str = "all",
+    sort: str = "downloads",
+    limit: int = 24,
+) -> List[Dict[str, Any]]:
+    """Live search and browse of Hugging Face Hub models with local cache enrichment."""
+    import requests
+
+    token = get_hf_token()
+    params: Dict[str, Any] = {
+        "limit": min(max(1, limit), 60),
+        "direction": "-1",
+    }
+    q = (query or "").strip()
+    if q:
+        params["search"] = q
+
+    cat = (category or "all").lower().strip()
+    cat_map = {
+        "llm": "text-generation",
+        "text-generation": "text-generation",
+        "speech": "automatic-speech-recognition",
+        "asr": "automatic-speech-recognition",
+        "automatic-speech-recognition": "automatic-speech-recognition",
+        "vision": "image-classification",
+        "image-classification": "image-classification",
+        "embeddings": "feature-extraction",
+        "feature-extraction": "feature-extraction",
+    }
+    if cat in cat_map:
+        params["filter"] = cat_map[cat]
+
+    sort_map = {
+        "downloads": "downloads",
+        "likes": "likes",
+        "trending": "trendingScore",
+        "updated": "lastModified",
+    }
+    params["sort"] = sort_map.get(sort.lower().strip(), "downloads")
+
+    headers = {
+        "User-Agent": "Credo-Forensics/0.3.1 (https://github.com/credo-platform)",
+    }
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
+    installed_ids = {m["id"] for m in _installed()}
+    with _lock:
+        pull_states = {k: v.get("state") for k, v in _pulls.items()}
+
+    results: List[Dict[str, Any]] = []
+    try:
+        resp = requests.get(
+            "https://huggingface.co/api/models", params=params, headers=headers, timeout=8
+        )
+        if resp.ok:
+            for item in resp.json():
+                mid = item.get("id") or item.get("modelId")
+                if not mid:
+                    continue
+                results.append(
+                    {
+                        "id": mid,
+                        "name": mid.split("/")[-1],
+                        "author": mid.split("/")[0] if "/" in mid else "",
+                        "downloads": item.get("downloads", 0),
+                        "likes": item.get("likes", 0),
+                        "pipeline_tag": item.get("pipeline_tag") or "other",
+                        "tags": item.get("tags", [])[:8],
+                        "gated": bool(item.get("gated")),
+                        "is_downloaded": mid in installed_ids,
+                        "pull_state": pull_states.get(mid),
+                    }
+                )
+    except Exception as exc:
+        logger.debug(f"HF Hub search failed ({exc}); checking local cache.")
+
+    if not results and q:
+        for m in _installed():
+            if q.lower() in m["id"].lower():
+                results.append(
+                    {
+                        "id": m["id"],
+                        "name": m["id"].split("/")[-1],
+                        "author": m["id"].split("/")[0] if "/" in m["id"] else "",
+                        "downloads": 0,
+                        "likes": 0,
+                        "pipeline_tag": "local-cache",
+                        "tags": ["cached"],
+                        "gated": False,
+                        "is_downloaded": True,
+                        "pull_state": pull_states.get(m["id"]),
+                    }
+                )
+
+    return results

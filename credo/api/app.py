@@ -68,6 +68,7 @@ from credo.api.hf_models import (
     cancel_hf_pull,
     delete_hf_model,
     hf_models_snapshot,
+    search_hf_hub,
     start_hf_pull,
 )
 from credo.schemas import TrustScoreCard
@@ -859,13 +860,46 @@ class TaskSwapRequest(BaseModel):
     task: str = "claim_verification"
 
 
+@app.get("/api/v1/system/hardware")
+def get_system_hardware_telemetry():
+    """Returns detected system hardware profile, memory, CPU, GPU, and model recommendations."""
+    from credo.system.hardware import (
+        get_hardware_profile,
+        recommend_llm_for_hardware,
+        resolve_optimal_whisper_config,
+    )
+
+    profile = get_hardware_profile()
+    whisper_rec = resolve_optimal_whisper_config(duration_s=60.0)
+    llm_rec = recommend_llm_for_hardware()
+
+    return {
+        "status": "ok",
+        "profile": profile,
+        "recommendations": {
+            "whisper": whisper_rec,
+            "llm": llm_rec,
+        },
+    }
+
+
 @app.get("/api/v1/settings/models/tasks")
 def get_task_models():
     """Returns active per-task primary and fallback model routing, catalogs, and providers."""
+    from credo.system.hardware import (
+        get_hardware_profile,
+        recommend_llm_for_hardware,
+        resolve_optimal_whisper_config,
+    )
+
     routing = load_persisted_task_routing()
     execution_mode = "sequential"
     if isinstance(routing, dict) and "execution_mode" in routing:
         execution_mode = routing.pop("execution_mode") or "sequential"
+
+    hw_profile = get_hardware_profile()
+    whisper_rec = resolve_optimal_whisper_config(duration_s=60.0)
+    llm_rec = recommend_llm_for_hardware()
 
     catalog = {
         "claim_verification": [
@@ -914,10 +948,101 @@ def get_task_models():
             {"id": "openai/clip-vit-base-patch32", "name": "CLIP ViT-B/32 Multimodal", "provider": "huggingface"},
         ],
     }
+
+    installed_ollama = []
+    try:
+        clean_url = (getattr(settings, "ollama_url", None) or "http://localhost:11434").rstrip("/")
+        resp = requests.get(f"{clean_url}/api/tags", timeout=1.5)
+        if resp.status_code == 200:
+            installed_ollama = [m.get("name") for m in resp.json().get("models", []) if m.get("name")]
+    except Exception:
+        pass
+
+    installed_hf = []
+    try:
+        from credo.api.hf_models import hf_models_snapshot
+        snapshot = hf_models_snapshot()
+        installed_hf = [m["id"] for m in snapshot.get("installed", []) if "id" in m]
+    except Exception:
+        pass
+
+    installed_whisper = ["auto"]
+    try:
+        import glob
+        import os
+        hf_cache = os.path.expanduser("~/.cache/huggingface/hub")
+        if os.path.exists(hf_cache):
+            for p in glob.glob(os.path.join(hf_cache, "models--*faster-whisper*")):
+                base_name = os.path.basename(p).lower()
+                for size in ["tiny", "base", "small", "medium", "large-v3-turbo", "turbo", "large-v3", "large"]:
+                    if size in base_name:
+                        key = "turbo" if "turbo" in size else size
+                        if key not in installed_whisper:
+                            installed_whisper.append(key)
+    except Exception:
+        pass
+
+    for tag in installed_ollama:
+        tag_clean = tag.strip()
+        if not any(m["id"] == tag_clean and m["provider"] == "ollama" for m in catalog["claim_verification"]):
+            catalog["claim_verification"].insert(0, {
+                "id": tag_clean,
+                "name": f"{tag_clean} (Installed)",
+                "provider": "ollama",
+                "installed": True,
+                "recommended": True,
+            })
+
+    rec_llm_names = (llm_rec or {}).get("recommended_names", [])
+    rec_whisper_size = (whisper_rec or {}).get("model_size", "turbo")
+
+    for task_name, model_list in catalog.items():
+        for m in model_list:
+            prov = m.get("provider")
+            mid = m.get("id")
+            if prov == "ollama":
+                is_inst = (mid in installed_ollama) or any(mid.split(":")[0] == tag.split(":")[0] for tag in installed_ollama)
+                is_rec = any(rec.split(":")[0] in mid for rec in rec_llm_names)
+                m["installed"] = is_inst
+                m["recommended"] = is_rec or is_inst
+            elif prov == "huggingface_local":
+                is_inst = mid in installed_hf
+                m["installed"] = is_inst
+                m["recommended"] = is_inst or any(rec in mid for rec in rec_llm_names)
+            elif prov == "faster_whisper":
+                is_inst = (mid in installed_whisper) or (mid == "auto")
+                is_rec = (mid == "auto") or (mid == rec_whisper_size)
+                m["installed"] = is_inst
+                m["recommended"] = is_rec
+            elif prov in ("huggingface", "openai", "anthropic", "google-translate"):
+                m["installed"] = True
+                m["recommended"] = True
+            else:
+                m["installed"] = True
+                m["recommended"] = True
+
+    has_proper_recommendation = bool(
+        hw_profile
+        and hw_profile.get("tier") in ("low", "mid", "high", "ultra")
+        and whisper_rec
+        and llm_rec
+    )
+
     return {
         "status": "ok",
         "tasks": routing,
         "execution_mode": execution_mode,
+        "hardware_profile": hw_profile,
+        "recommendations": {
+            "whisper": whisper_rec,
+            "llm": llm_rec,
+        },
+        "has_proper_recommendation": has_proper_recommendation,
+        "installed_models": {
+            "ollama": installed_ollama,
+            "huggingface_local": installed_hf,
+            "faster_whisper": installed_whisper,
+        },
         "catalog": catalog,
         "available_providers_by_task": {
             "claim_verification": ["ollama", "huggingface", "huggingface_local", "openai", "anthropic", "offline"],
@@ -1032,6 +1157,25 @@ def get_hf_catalog():
                 {"id": "openbmb/MiniCPM4-0.5B", "name": "MiniCPM4 0.5B", "size": "0.5B", "vendor": "OpenBMB"},
             ],
         },
+    }
+
+
+@app.get("/api/v1/settings/hf/browse")
+def browse_hf_models(
+    q: str = Query("", description="Search term for model name or organization"),
+    category: str = Query("all", description="Category: all, llm, speech, vision, embeddings"),
+    sort: str = Query("downloads", description="Sort by: downloads, likes, trending, updated"),
+    limit: int = Query(24, ge=1, le=60, description="Max models to return"),
+):
+    """Searches and browses the live Hugging Face Hub catalog."""
+    models = search_hf_hub(query=q, category=category, sort=sort, limit=limit)
+    return {
+        "status": "ok",
+        "query": q,
+        "category": category,
+        "sort": sort,
+        "models": models,
+        "total": len(models),
     }
 
 
@@ -1486,6 +1630,11 @@ SECRET_KEY_META: dict[str, dict[str, str]] = {
         "used_by": "Cloud LLM verification and model listing.",
         "docs_url": "https://console.anthropic.com/settings/keys",
     },
+    "huggingface_api_key": {
+        "label": "Hugging Face Access Token",
+        "used_by": "Accessing gated models (e.g. Llama, Gemma), private repositories, and higher Hugging Face Hub download & search rate limits.",
+        "docs_url": "https://huggingface.co/settings/tokens",
+    },
     "youtube_api_key": {
         "label": "YouTube Data API v3",
         "used_by": "Optional published timestamp, view counts, category and channel identity for YouTube ingestion.",
@@ -1612,6 +1761,7 @@ def get_llm_settings():
         "ollama_model": getattr(settings, "ollama_model", "auto"),
         "has_openai_key": bool(getattr(settings, "openai_api_key", None)),
         "has_anthropic_key": bool(getattr(settings, "anthropic_api_key", None)),
+        "has_huggingface_token": bool(getattr(settings, "huggingface_api_key", None)),
         "available_providers": [
             {"id": "ollama", "name": "Ollama (Local LLM)", "type": "local"},
             {"id": "offline", "name": "Offline Rule Heuristics", "type": "offline"},

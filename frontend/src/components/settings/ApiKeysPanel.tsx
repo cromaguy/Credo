@@ -4,7 +4,6 @@ import {
   Check,
   Eye,
   EyeOff,
-  KeyRound,
   Loader2,
   RefreshCw,
   Trash2,
@@ -47,7 +46,6 @@ const STATUS_CLASS: Record<SecretEntry['source'], string> = {
  */
 export const ApiKeysPanel: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
   const [keys, setKeys] = useState<SecretEntry[]>([]);
-  const [storage, setStorage] = useState('');
   const [loading, setLoading] = useState(true);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [visible, setVisible] = useState<Record<string, boolean>>({});
@@ -61,7 +59,6 @@ export const ApiKeysPanel: React.FC<{ compact?: boolean }> = ({ compact = false 
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const data = (await resp.json()) as SecretsResponse;
       setKeys(data.keys ?? []);
-      setStorage(data.storage ?? '');
     } catch {
       setFeedback({ ok: false, text: 'Could not read credential status from the backend.' });
     } finally {
@@ -217,26 +214,11 @@ export const ApiKeysPanel: React.FC<{ compact?: boolean }> = ({ compact = false 
 
   return (
     <div className="space-y-3">
-      <div className="p-4 rounded-2xl bg-[var(--bg-app)]">
-        <span className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)]">
-          <KeyRound className="w-4 h-4 text-[var(--accent-lime)] stroke-[2.2]" />
-          Provider credentials
-        </span>
-        <p className="text-[11px] text-[var(--text-muted)] mt-1 leading-snug">
-          Saved keys are written to <span className="font-mono">{storage || 'data/settings/secrets.json'}</span>{' '}
-          with owner-only permissions and are never sent back to the browser. A saved key
-          overrides <span className="font-mono">.env</span>; Forget restores the .env value.
-          Every provider here is optional — local Ollama and the offline engine need no key.
-        </p>
-        <div className="flex items-center gap-2 mt-3">
-          <button
-            onClick={() => void load()}
-            disabled={loading}
-            className="px-3 py-1.5 rounded-full text-[10px] font-bold bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-          >
-            <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
-          </button>
+      <div className="flex items-center justify-between gap-2 pb-1">
+        <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
+          API Keys
+        </h4>
+        <div className="flex items-center gap-2.5">
           {feedback && (
             <span
               className={`flex items-center gap-1.5 text-[11px] font-semibold ${
@@ -251,6 +233,15 @@ export const ApiKeysPanel: React.FC<{ compact?: boolean }> = ({ compact = false 
               {feedback.text}
             </span>
           )}
+          <button
+            type="button"
+            onClick={() => void load()}
+            disabled={loading}
+            className="flex items-center gap-1.5 text-[10px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
         </div>
       </div>
 

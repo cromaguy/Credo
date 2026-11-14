@@ -63,6 +63,7 @@ import { RuntimeLogsPanel } from './RuntimeLogsPanel';
 import { ApiKeysPanel } from './ApiKeysPanel';
 import { UpdatesManager } from './UpdatesManager';
 import { CredoLogo } from '../common/CredoLogo';
+import { OllamaLogo } from '../common/Logos';
 import { EngineRecoveryPanel } from '../system/EngineRecoveryPanel';
 
 interface SettingsModalProps {
@@ -1277,13 +1278,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         );
       }
 
+      const isLocalLLMRoot = currentNode.id === 'engine.llm';
+
       return (
-        <div className="space-y-7">
+        <div className="space-y-8">
           {leavesOf(currentNode).map((leaf) => (
             <section key={leaf.id} className="space-y-3">
-              <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
-                {leaf.label}
-              </h4>
+              {!isLocalLLMRoot && (
+                <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
+                  {leaf.label}
+                </h4>
+              )}
               <div key={leaf.id} className={direction === 'forward' ? 'animate-settings-forward' : 'animate-settings-back'}>
                 {renderLeaf(leaf.id)}
               </div>
@@ -1656,6 +1661,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               setLocalConfig(next);
               onSaveConfig(next);
             }}
+            onOpenKeys={() => goToNode('engine.keys')}
           />
         );
 
@@ -1664,18 +1670,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="space-y-4">
             <div className="space-y-3 pb-1">
               <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <HardDrive className="w-4 h-4 text-[var(--accent-lime)] stroke-[2.2]" />
-                    <h3 className="text-sm font-bold text-[var(--text-primary)]">
-                      Ollama Local Daemon
-                    </h3>
+                <div className="flex items-center gap-3 min-w-0">
+                  <OllamaLogo className="w-9 h-9 text-[var(--text-primary)] shrink-0 drop-shadow-sm" />
+                  <div>
+                    <h2 className="text-xl font-extrabold font-display tracking-tight text-[var(--text-primary)]">
+                      Ollama
+                    </h2>
+                    <p className="text-xs text-[var(--text-muted)] mt-0.5 leading-snug">
+                      {ollamaStatus?.running
+                        ? `Version ${ollamaStatus.version ?? 'unknown'} · ${ollamaStatus.models?.length ?? 0} model(s) installed`
+                        : (ollamaStatus?.message ?? 'Checking the local daemon...')}
+                    </p>
                   </div>
-                  <p className="text-xs text-[var(--text-muted)] mt-1 leading-snug">
-                    {ollamaStatus?.running
-                      ? `Version ${ollamaStatus.version ?? 'unknown'} · ${ollamaStatus.models?.length ?? 0} model(s) installed`
-                      : (ollamaStatus?.message ?? 'Checking the local daemon...')}
-                  </p>
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
