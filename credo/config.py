@@ -12,11 +12,13 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
 
-ASR_MODELS = ["tiny", "base", "small", "medium", "turbo", "large-v3-turbo"]
+ASR_MODELS = ["auto", "tiny", "base", "small", "medium", "turbo", "large-v3-turbo"]
 ASR_PROVIDERS = ["faster-whisper", "openai", "subtitles"]
 ASR_TASKS = ["transcribe", "translate"]
 ASR_FALLBACK_PROVIDERS = ["subtitles", "openai", "metadata", "none"]
 ASR_DURATION_MODES = ["capped", "smart_sample", "full"]
+TRANSLATION_PROVIDERS = ["google-translate", "local-model", "whisper", "none"]
+TRANSLATION_FALLBACK_PROVIDERS = ["whisper", "google-translate", "none"]
 FRAME_SAMPLE_MIN = 6
 FRAME_SAMPLE_MAX = 120
 LLM_PROVIDERS = ["ollama", "offline", "openai", "anthropic", "custom_openai"]
@@ -59,6 +61,15 @@ class Settings(BaseSettings):
     asr_duration_mode: str = "capped"
     asr_max_duration_seconds: int = 120
     frame_sample_count: int = 30
+
+    translation_enabled: bool = True
+    translation_provider: str = "google-translate"
+    translation_source_language: str = "auto"
+    translation_target_language: str = "en"
+    translation_auto_fallback: bool = True
+    translation_fallback_provider: str = "whisper"
+    translation_timeout_seconds: float = 12.0
+    google_translate_api_key: str | None = None
 
     llm_provider: str = "ollama"
     ollama_base_url: str = "http://localhost:11434"
@@ -324,6 +335,7 @@ SECRET_KEY_NAMES = (
     "anthropic_api_key",
     "youtube_api_key",
     "fact_check_api_key",
+    "google_translate_api_key",
 )
 
 
@@ -401,6 +413,89 @@ apply_persisted_llm_settings()
 apply_persisted_tools_settings()
 apply_persisted_secrets()
 apply_persisted_ingestion_settings()
+
+
+DEFAULT_TASK_ROUTING: dict[str, Any] = {
+    "claim_verification": {
+        "task": "claim_verification",
+        "primary": {"provider": "ollama", "model_id": "llama3"},
+        "fallback": {"provider": "offline", "model_id": "rule_engine"},
+        "enable_auto_fallback": True,
+        "safety_net": "offline",
+    },
+    "speech_transcription": {
+        "task": "speech_transcription",
+        "primary": {"provider": "faster_whisper", "model_id": "auto"},
+        "fallback": {"provider": "subtitles", "model_id": "vtt"},
+        "enable_auto_fallback": True,
+        "safety_net": "metadata",
+    },
+    "text_translation": {
+        "task": "text_translation",
+        "primary": {"provider": "google-translate", "model_id": "google-translate"},
+        "fallback": {"provider": "whisper", "model_id": "whisper_translate"},
+        "enable_auto_fallback": True,
+        "safety_net": "passthrough",
+    },
+    "visual_detection": {
+        "task": "visual_detection",
+        "primary": {"provider": "algorithmic", "model_id": "fft_ela_laplacian"},
+        "fallback": None,
+        "enable_auto_fallback": True,
+        "safety_net": "algorithmic",
+    },
+    "audio_detection": {
+        "task": "audio_detection",
+        "primary": {"provider": "algorithmic", "model_id": "spectral_cutoff_flux"},
+        "fallback": None,
+        "enable_auto_fallback": True,
+        "safety_net": "algorithmic",
+    },
+    "semantic_embeddings": {
+        "task": "semantic_embeddings",
+        "primary": {"provider": "offline", "model_id": "lexical_bm25"},
+        "fallback": None,
+        "enable_auto_fallback": True,
+        "safety_net": "offline",
+    },
+}
+
+
+def task_routing_settings_path() -> Path:
+    """Location of the per-task model and fallback routing configuration."""
+    return Path(settings.credo_data_dir) / "settings" / "model_tasks.json"
+
+
+def load_persisted_task_routing() -> dict[str, Any]:
+    """Reads persisted task routing, returning default setup if missing or corrupt."""
+    path = task_routing_settings_path()
+    if not path.exists():
+        res = json.loads(json.dumps(DEFAULT_TASK_ROUTING))
+        res["claim_verification"]["primary"]["provider"] = settings.llm_provider
+        res["claim_verification"]["primary"]["model_id"] = settings.ollama_model
+        res["speech_transcription"]["primary"]["model_id"] = settings.asr_model
+        return res
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            merged = json.loads(json.dumps(DEFAULT_TASK_ROUTING))
+            merged.update(data)
+            return merged
+    except (OSError, json.JSONDecodeError) as e:
+        logger.warning(f"Ignoring unreadable task routing settings at {path}: {e}")
+    return json.loads(json.dumps(DEFAULT_TASK_ROUTING))
+
+
+def save_task_routing(tasks_config: dict[str, Any]) -> Path:
+    """Persists per-task primary and fallback routing."""
+    path = task_routing_settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_suffix(".json.tmp")
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(tasks_config, f, indent=2)
+    os.replace(tmp_path, path)
+    return path
 
 
 @dataclass(frozen=True)
@@ -543,3 +638,107 @@ def save_transcription_settings(
 
 
 apply_persisted_transcription_settings()
+
+
+@dataclass(frozen=True)
+class TranslationRuntimeConfig:
+    """Immutable translation settings captured when a job starts."""
+
+    enabled: bool
+    provider: str
+    source_language: str
+    target_language: str
+    auto_fallback: bool
+    fallback_provider: str
+    timeout_seconds: float = 12.0
+
+
+def snapshot_translation_config() -> TranslationRuntimeConfig:
+    """Freezes the current translation settings for one job."""
+    return TranslationRuntimeConfig(
+        enabled=bool(settings.translation_enabled),
+        provider=(settings.translation_provider or "google-translate").lower(),
+        source_language=(settings.translation_source_language or "auto").strip().lower(),
+        target_language=(settings.translation_target_language or "en").strip().lower(),
+        auto_fallback=bool(settings.translation_auto_fallback),
+        fallback_provider=(settings.translation_fallback_provider or "whisper").lower(),
+        timeout_seconds=float(settings.translation_timeout_seconds or 12.0),
+    )
+
+
+def translation_settings_path() -> Path:
+    """Location of the translation settings written by the UI."""
+    return Path(settings.credo_data_dir) / "settings" / "translation.json"
+
+
+def load_persisted_translation_settings() -> dict[str, Any]:
+    """Reads persisted translation settings, ignoring missing or corrupt files."""
+    path = translation_settings_path()
+    if not path.exists():
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError) as e:
+        logger.warning(f"Ignoring unreadable translation settings at {path}: {e}")
+        return {}
+
+
+def apply_persisted_translation_settings() -> dict[str, Any]:
+    """Overrides translation defaults with saved settings from the UI."""
+    data = load_persisted_translation_settings()
+    if isinstance(data.get("enabled"), bool):
+        settings.translation_enabled = data["enabled"]
+    if data.get("provider") in TRANSLATION_PROVIDERS:
+        settings.translation_provider = data["provider"]
+    if isinstance(data.get("source_language"), str) and data["source_language"].strip():
+        settings.translation_source_language = data["source_language"].strip().lower()
+    if isinstance(data.get("target_language"), str) and data["target_language"].strip():
+        settings.translation_target_language = data["target_language"].strip().lower()
+    if isinstance(data.get("auto_fallback"), bool):
+        settings.translation_auto_fallback = data["auto_fallback"]
+    if data.get("fallback_provider") in TRANSLATION_FALLBACK_PROVIDERS:
+        settings.translation_fallback_provider = data["fallback_provider"]
+    return data
+
+
+def save_translation_settings(
+    enabled: bool,
+    provider: str,
+    source_language: str = "auto",
+    target_language: str = "en",
+    auto_fallback: bool = True,
+    fallback_provider: str = "whisper",
+) -> Path:
+    """Persists translation settings and updates in-memory configuration."""
+    if provider not in TRANSLATION_PROVIDERS:
+        raise ValueError(f"Unsupported translation provider '{provider}'.")
+    if fallback_provider not in TRANSLATION_FALLBACK_PROVIDERS:
+        raise ValueError(f"Unsupported translation fallback provider '{fallback_provider}'.")
+
+    payload: dict[str, Any] = {
+        "enabled": bool(enabled),
+        "provider": provider,
+        "source_language": (source_language or "auto").strip().lower(),
+        "target_language": (target_language or "en").strip().lower(),
+        "auto_fallback": bool(auto_fallback),
+        "fallback_provider": fallback_provider,
+    }
+    path = translation_settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_suffix(".json.tmp")
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2)
+    os.replace(tmp_path, path)
+
+    settings.translation_enabled = payload["enabled"]
+    settings.translation_provider = payload["provider"]
+    settings.translation_source_language = payload["source_language"]
+    settings.translation_target_language = payload["target_language"]
+    settings.translation_auto_fallback = payload["auto_fallback"]
+    settings.translation_fallback_provider = payload["fallback_provider"]
+    return path
+
+
+apply_persisted_translation_settings()

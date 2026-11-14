@@ -179,6 +179,8 @@ export interface LLMConfig {
   cloud_api_keys?: Partial<Record<'openai' | 'anthropic', string>>;
   /** Per-provider model choice, kept separately for the same reason. */
   cloud_models?: Partial<Record<'openai' | 'anthropic', string>>;
+  /** Hugging Face Local on-device model target */
+  hf_model?: string;
   auto_fallback?: boolean;
 }
 
@@ -289,6 +291,18 @@ export interface TranscriptionConfig {
   supported_languages?: SupportedLanguageItem[];
 }
 
+export interface TranslationConfig {
+  enabled: boolean;
+  provider: 'google-translate' | 'local-model' | 'whisper' | 'none' | string;
+  source_language: string;
+  target_language: string;
+  auto_fallback: boolean;
+  fallback_provider: 'whisper' | 'google-translate' | 'none' | string;
+  available_providers?: string[];
+  available_fallback_providers?: string[];
+  supported_languages?: SupportedLanguageItem[];
+}
+
 export interface WhisperToolTelemetry {
   name: string;
   available: boolean;
@@ -363,4 +377,45 @@ export interface RuntimeLogsResponse {
   matched: number;
   latest_id: number;
   counts: Record<string, number>;
+}
+
+export type DependencyStatus =
+  | 'up_to_date'
+  | 'update_available'
+  | 'missing'
+  | 'queued'
+  | 'downloading'
+  | 'installing'
+  | 'failed'
+  | 'success';
+
+export interface DependencyItem {
+  id: string;
+  name: string;
+  category: string;
+  category_label: string;
+  origin: string;
+  importance: 'critical' | 'recommended' | 'optional';
+  description: string;
+  homepage: string;
+  installed_version: string | null;
+  latest_version: string;
+  status: DependencyStatus;
+  status_message: string;
+  can_update: boolean;
+}
+
+export interface UpdatesSummary {
+  total: number;
+  up_to_date: number;
+  updates_available: number;
+  missing: number;
+  in_progress: number;
+}
+
+export interface UpdatesResponse {
+  status: string;
+  last_checked: string;
+  summary: UpdatesSummary;
+  items: DependencyItem[];
 }

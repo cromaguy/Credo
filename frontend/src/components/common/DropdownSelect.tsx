@@ -62,7 +62,7 @@ export function DropdownSelect<T extends string = string>({
   }, [isOpen]);
 
   return (
-    <div className={`relative ${className}`} ref={containerRef}>
+    <div className={`relative ${isOpen ? 'z-40' : ''} ${className}`} ref={containerRef}>
       {label && (
         <label className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono block mb-2">
           {label}

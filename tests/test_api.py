@@ -219,14 +219,16 @@ def test_system_tools_endpoint():
     data = resp.json()
 
     # Tools report executable pipeline dependencies only; AI engines live under AI Engine.
-    assert set(data) == {"ffmpeg", "ytdlp", "whisper", "cv_forensics"}
+    assert set(data) == {"ffmpeg", "ytdlp", "whisper", "cv_forensics", "translation"}
     assert "FFmpeg" in data["ffmpeg"]["name"]
     assert data["ffmpeg"]["status"] in ("ready", "misconfigured", "missing")
     assert data["ytdlp"]["status"] in ("ready", "missing")
     assert data["whisper"]["status"] in ("ready", "disabled", "missing", "misconfigured")
+    assert data["translation"]["status"] in ("ready", "disabled", "missing", "misconfigured")
     assert "last_run" in data["ffmpeg"]
     assert "last_run" in data["ytdlp"]
     assert "last_run" in data["whisper"]
+    assert "last_run" in data["translation"]
     assert isinstance(data["cv_forensics"]["capabilities"], list)
 
 

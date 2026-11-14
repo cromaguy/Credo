@@ -17,6 +17,35 @@ _MODEL_CACHE: dict[tuple[str, str, str], Any] = {}
 MAX_ASR_AUDIO_DURATION_S = 120.0  # Cap speech transcription to the first 2 minutes for speed
 
 
+def resolve_auto_asr_model(
+    device: str = "cpu", duration_s: float = 30.0, compute_type: str = "int8"
+) -> str:
+    """Determines the optimal Whisper model dynamically based on hardware and audio duration."""
+    import os
+
+    if device == "cuda":
+        try:
+            import torch
+
+            if torch.cuda.is_available():
+                vram_gb = torch.cuda.get_device_properties(0).total_memory / (1024**3)
+                if vram_gb >= 5.5:
+                    return "turbo"
+                elif vram_gb >= 2.5:
+                    return "small"
+                return "base"
+        except Exception as e:
+            logger.debug(f"CUDA VRAM probe failed ({e}); defaulting to turbo.")
+            return "turbo"
+
+    cpu_cores = os.cpu_count() or 4
+    if cpu_cores >= 8 and duration_s <= 180.0:
+        return "turbo"
+    elif cpu_cores >= 4:
+        return "small"
+    return "base"
+
+
 def _describe_error(error: BaseException) -> str:
     """Returns a non-empty reason, since TimeoutError and friends stringify to ''."""
     message = str(error).strip()
@@ -127,6 +156,9 @@ def synthesize_transcript(
 
 def _load_faster_whisper(model_size: str, compute_type: str, device: str) -> Any:
     """Loads one CTranslate2 model per process and reuses it across scans."""
+    if model_size == "auto":
+        model_size = resolve_auto_asr_model(device=device, duration_s=60.0, compute_type=compute_type)
+
     # Calibrate heavy models if on CPU, but keep turbo/small/base/tiny
     if device == "cpu" and model_size in ("large", "large-v1", "large-v2"):
         logger.warning(
@@ -190,6 +222,12 @@ def transcribe_with_faster_whisper(
         cap_s = max(10.0, float(max_duration_seconds or MAX_ASR_AUDIO_DURATION_S))
         max_samples = int(sample_rate * cap_s)
         audio_chunks.append((0, audio[:max_samples]))
+
+    if model_size == "auto":
+        model_size = resolve_auto_asr_model(
+            device=device, duration_s=total_audio_s, compute_type=compute_type
+        )
+        logger.info(f"Resolved auto Whisper model to '{model_size}' for {total_audio_s:.1f}s audio.")
 
     model = _load_faster_whisper(model_size, compute_type, device)
 
@@ -449,8 +487,13 @@ def extract_transcript(
             # Default: faster-whisper
             duration_mode = getattr(config, "duration_mode", "capped")
             max_duration_seconds = getattr(config, "max_duration_seconds", 120) or 120
+            resolved_for_log = (
+                resolve_auto_asr_model(device=config.device, duration_s=duration_s, compute_type=config.compute_type)
+                if model_name == "auto"
+                else model_name
+            )
             logger.info(
-                f"Running local faster-whisper on {wav_path} (model={model_name}, lang={language}, "
+                f"Running local faster-whisper on {wav_path} (model={model_name} -> {resolved_for_log}, lang={language}, "
                 f"task={task}, mode={duration_mode}, cap={max_duration_seconds}s)..."
             )
             asr_timeout_s = config.timeout_seconds

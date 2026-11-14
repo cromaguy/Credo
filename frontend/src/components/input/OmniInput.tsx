@@ -97,7 +97,7 @@ export const OmniInput: React.FC<OmniInputProps> = ({
             onChange={(e) => setInputVal(e.target.value)}
             onPaste={handlePaste}
             disabled={isAnalyzing}
-            placeholder="Paste video URL (YouTube, Instagram, TikTok, X) or drop video..."
+            placeholder="Paste video URL (YouTube, Instagram, X) or drop video..."
             className="w-full py-3.5 bg-transparent text-sm sm:text-base text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none pr-36 font-medium"
           />
 
@@ -152,25 +152,31 @@ export const OmniInput: React.FC<OmniInputProps> = ({
         </form>
       </div>
 
-      <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-        <span className="text-[11px] font-mono font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+      <div className="flex flex-col items-center justify-center gap-2 pt-2">
+        <span className="text-[10px] sm:text-[11px] font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">
           Supported
         </span>
-        {[
-          { key: 'youtube', label: 'YouTube', sample: 'https://youtube.com/watch?v=0' },
-          { key: 'instagram', label: 'Instagram Reels', sample: 'https://instagram.com/reel/0' },
-          { key: 'tiktok', label: 'TikTok', sample: 'https://tiktok.com/@0/video/0' },
-          { key: 'x', label: 'X', sample: 'https://x.com/0/status/0' },
-          { key: 'local', label: 'MP4 & WebM', sample: 'clip.mp4' },
-        ].map((platform) => (
-          <span
-            key={platform.key}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--bg-pill)] text-xs font-semibold text-[var(--text-secondary)]"
-          >
-            <PlatformBadge urlOrPath={platform.sample} size="sm" />
-            <span>{platform.label}</span>
-          </span>
-        ))}
+        <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-sm font-semibold text-[var(--text-secondary)]">
+          {[
+            { key: 'youtube', label: 'YouTube', sample: 'https://youtube.com/watch?v=0' },
+            { key: 'instagram', label: 'Instagram Reels', sample: 'https://instagram.com/reel/0' },
+            { key: 'x', label: 'X', sample: 'https://x.com/0/status/0' },
+            { key: 'local', label: 'MP4 & WebM', sample: 'clip.mp4' },
+          ].map((platform, index) => (
+            <React.Fragment key={platform.key}>
+              {index > 0 && (
+                <span
+                  className="hidden sm:inline-block h-4 w-px bg-[var(--border-subtle)]"
+                  aria-hidden="true"
+                />
+              )}
+              <span className="flex items-center gap-2 hover:text-[var(--text-primary)] transition-colors">
+                <PlatformBadge urlOrPath={platform.sample} size="md" />
+                <span>{platform.label}</span>
+              </span>
+            </React.Fragment>
+          ))}
+        </div>
       </div>
     </div>
   );

@@ -34,6 +34,9 @@ import {
   FolderOpen,
   Download,
   RotateCw,
+  Languages,
+  Sliders,
+  ArrowDownCircle,
 } from 'lucide-react';
 import { AUTO_OLLAMA_MODEL, isAutoModel, isModelInstalled } from '../../utils/ollama';
 import type { SystemToolsTelemetry, ToolRunStatus } from '../../types/credo';
@@ -45,15 +48,20 @@ import {
   restartOllama,
   fetchTranscriptionSettings,
   saveTranscriptionSettings,
+  fetchTranslationSettings,
+  saveTranslationSettings,
   saveIngestionSettings,
 } from '../../utils/system';
 import { DropdownSelect } from '../common/DropdownSelect';
-import type { LLMConfig, OllamaStatus, VerificationJob, TranscriptionConfig } from '../../types/credo';
+import type { LLMConfig, OllamaStatus, VerificationJob, TranscriptionConfig, TranslationConfig } from '../../types/credo';
 import { ACCENTS, type AccentId, type ThemeMode } from '../../hooks/useTheme';
 import type { UserPreferences } from '../../hooks/usePreferences';
 import { OllamaModelManager } from './OllamaModelManager';
+import { HuggingFaceModelManager } from './HuggingFaceModelManager';
+import { TaskModelMatrix } from './TaskModelMatrix';
 import { RuntimeLogsPanel } from './RuntimeLogsPanel';
 import { ApiKeysPanel } from './ApiKeysPanel';
+import { UpdatesManager } from './UpdatesManager';
 import { CredoLogo } from '../common/CredoLogo';
 import { EngineRecoveryPanel } from '../system/EngineRecoveryPanel';
 
@@ -230,6 +238,7 @@ export type SettingsTab =
   | 'engine'
   | 'data'
   | 'tools'
+  | 'updates'
   | 'logs';
 
 type IconType = React.ComponentType<{ className?: string }>;
@@ -288,16 +297,28 @@ const NAV: NavNode[] = [
     nested: true,
     children: [
       {
+        id: 'engine.tasks',
+        label: 'Task Routing',
+        keywords: 'task model routing primary fallback swap task model matrix strategy waterfall parallel',
+        description: 'Configure Primary and Fallback AI models for each forensic task.',
+      },
+      {
         id: 'engine.llm',
         label: 'Local LLMs',
-        keywords: 'ollama llama local models',
-        description: 'On-device models served by a local Ollama daemon.',
+        keywords: 'ollama llama local models hugging face on-device',
+        description: 'On-device models served locally.',
         children: [
           {
             id: 'engine.llm.ollama',
             label: 'Ollama',
             keywords: 'base url host port daemon models pull tags',
             description: 'Daemon address, status and installed models.',
+          },
+          {
+            id: 'engine.hf_local',
+            label: 'Hugging Face Local',
+            keywords: 'hugging face transformers local models download cache repo',
+            description: 'On-device Hugging Face transformer models cache and manager.',
           },
         ],
       },
@@ -340,6 +361,12 @@ const NAV: NavNode[] = [
         label: 'Transcription',
         keywords: 'speech asr whisper hindi language subtitles transcription fallbacks models translate',
         description: 'Multi-language speech-to-text, translation, and Whisper fallback chain.',
+      },
+      {
+        id: 'tools.translation',
+        label: 'Translation',
+        keywords: 'translation google translate languages multilingual fallback english hindi indic',
+        description: 'Text translation engine, Google Translate API fallback, and English normalization for Ollama.',
       },
       {
         id: 'tools.ffmpeg',
@@ -402,6 +429,13 @@ const NAV: NavNode[] = [
     ],
   },
   {
+    id: 'updates',
+    label: 'Updates',
+    icon: ArrowDownCircle,
+    keywords: 'updates update download dependencies install packages windows store upgrade ffmpeg yt-dlp whisper torch pypi binary',
+    description: 'Check and install updates for tools, libraries, and core dependencies.',
+  },
+  {
     id: 'about',
     label: 'About',
     icon: Info,
@@ -435,6 +469,7 @@ const LEGACY_LEAF: Record<SettingsTab, string> = {
   data: 'data.history',
   developer: 'developer.mode',
   tools: 'tools',
+  updates: 'updates',
   logs: 'developer.logs',
 };
 
@@ -585,6 +620,93 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   });
   const [transcriptionNotice, setTranscriptionNotice] = useState<string | null>(null);
   const [transcriptionLoading, setTranscriptionLoading] = useState(false);
+  const [translation, setTranslation] = useState<TranslationConfig>({
+    enabled: true,
+    provider: 'google-translate',
+    source_language: 'auto',
+    target_language: 'en',
+    auto_fallback: true,
+    fallback_provider: 'whisper',
+    available_providers: ['google-translate', 'local-model', 'whisper', 'none'],
+    available_fallback_providers: ['whisper', 'google-translate', 'none'],
+    supported_languages: [
+      { code: 'auto', name: 'Auto-Detect Source Language' },
+      { code: 'hi', name: 'Hindi (हिन्दी)' },
+      { code: 'en', name: 'English' },
+      { code: 'bn', name: 'Bengali (বাংলা)' },
+      { code: 'ta', name: 'Tamil (தமிழ்)' },
+      { code: 'te', name: 'Telugu (తెలుగు)' },
+      { code: 'mr', name: 'Marathi (मराठी)' },
+      { code: 'gu', name: 'Gujarati (ગુજરાતી)' },
+      { code: 'ur', name: 'Urdu (اردو)' },
+      { code: 'pa', name: 'Punjabi (ਪੰਜਾਬੀ)' },
+      { code: 'es', name: 'Spanish (Español)' },
+      { code: 'fr', name: 'French (Français)' },
+      { code: 'de', name: 'German (Deutsch)' },
+      { code: 'ar', name: 'Arabic (العربية)' },
+      { code: 'zh', name: 'Chinese (中文)' },
+      { code: 'ja', name: 'Japanese (日本語)' },
+    ],
+  });
+  const [translationNotice, setTranslationNotice] = useState<string | null>(null);
+  const [translationLoading, setTranslationLoading] = useState(false);
+  const [rootStrategy, setRootStrategy] = useState<'local' | 'cloud' | 'ensemble' | 'custom'>(() => {
+    try {
+      const stored = localStorage.getItem('credo.taskRouting.strategy');
+      return (stored as any) || 'local';
+    } catch {
+      return 'local';
+    }
+  });
+  const [rootStrategyNotice, setRootStrategyNotice] = useState<string | null>(null);
+
+  const applyRootStrategy = async (strat: 'local' | 'cloud' | 'ensemble' | 'custom') => {
+    setRootStrategy(strat);
+    try {
+      localStorage.setItem('credo.taskRouting.strategy', strat);
+      const res = await fetch('/api/v1/settings/models/tasks');
+      if (res.ok) {
+        const data = await res.json();
+        const base = data.tasks || {};
+        const presets: Record<string, any> = {
+          local: {
+            claim_verification: { primary: { provider: 'ollama', model_id: 'llama3' }, fallback: { provider: 'offline', model_id: 'rule_engine' }, enable_auto_fallback: true },
+            speech_transcription: { primary: { provider: 'faster_whisper', model_id: 'auto' }, fallback: { provider: 'subtitles', model_id: 'vtt' }, enable_auto_fallback: true },
+            text_translation: { primary: { provider: 'whisper', model_id: 'whisper_translate' }, fallback: { provider: 'passthrough', model_id: 'passthrough' }, enable_auto_fallback: true },
+            visual_detection: { primary: { provider: 'algorithmic', model_id: 'fft_ela_laplacian' }, fallback: null, enable_auto_fallback: false },
+            audio_detection: { primary: { provider: 'algorithmic', model_id: 'spectral_cutoff_flux' }, fallback: null, enable_auto_fallback: false },
+            semantic_embeddings: { primary: { provider: 'offline', model_id: 'lexical_bm25' }, fallback: null, enable_auto_fallback: false },
+          },
+          cloud: {
+            claim_verification: { primary: { provider: 'huggingface', model_id: 'meta-llama/Meta-Llama-3.1-8B-Instruct' }, fallback: { provider: 'ollama', model_id: 'llama3' }, enable_auto_fallback: true },
+            speech_transcription: { primary: { provider: 'huggingface', model_id: 'openai/whisper-large-v3-turbo' }, fallback: { provider: 'faster_whisper', model_id: 'auto' }, enable_auto_fallback: true },
+            text_translation: { primary: { provider: 'google-translate', model_id: 'google-translate' }, fallback: { provider: 'whisper', model_id: 'whisper_translate' }, enable_auto_fallback: true },
+            visual_detection: { primary: { provider: 'huggingface', model_id: 'dima806/deepfake_vs_real_image_detection' }, fallback: { provider: 'algorithmic', model_id: 'fft_ela_laplacian' }, enable_auto_fallback: true },
+            audio_detection: { primary: { provider: 'huggingface', model_id: 'facebook/wav2vec2-base' }, fallback: { provider: 'algorithmic', model_id: 'spectral_cutoff_flux' }, enable_auto_fallback: true },
+            semantic_embeddings: { primary: { provider: 'huggingface', model_id: 'openai/clip-vit-base-patch32' }, fallback: { provider: 'offline', model_id: 'lexical_bm25' }, enable_auto_fallback: true },
+          },
+          ensemble: {
+            claim_verification: { primary: { provider: 'ollama', model_id: 'llama3' }, fallback: { provider: 'huggingface', model_id: 'meta-llama/Meta-Llama-3.1-8B-Instruct' }, enable_auto_fallback: true },
+            speech_transcription: { primary: { provider: 'faster_whisper', model_id: 'auto' }, fallback: { provider: 'subtitles', model_id: 'vtt' }, enable_auto_fallback: true },
+            text_translation: { primary: { provider: 'google-translate', model_id: 'google-translate' }, fallback: { provider: 'whisper', model_id: 'whisper_translate' }, enable_auto_fallback: true },
+            visual_detection: { primary: { provider: 'hybrid_ensemble', model_id: 'hybrid_ensemble' }, fallback: { provider: 'algorithmic', model_id: 'fft_ela_laplacian' }, enable_auto_fallback: true },
+            audio_detection: { primary: { provider: 'hybrid_ensemble', model_id: 'hybrid_ensemble' }, fallback: { provider: 'algorithmic', model_id: 'spectral_cutoff_flux' }, enable_auto_fallback: true },
+            semantic_embeddings: { primary: { provider: 'offline', model_id: 'lexical_bm25' }, fallback: { provider: 'huggingface', model_id: 'openai/clip-vit-base-patch32' }, enable_auto_fallback: true },
+          },
+        };
+        const updated = { ...base, ...(presets[strat] || {}) };
+        await fetch('/api/v1/settings/models/tasks', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tasks: updated }),
+        });
+      }
+      const label = strat === 'local' ? 'All Local' : strat === 'cloud' ? 'Cloud Boosted' : 'Signal Ensemble';
+      setRootStrategyNotice(`Applied ${label} strategy.`);
+      setTimeout(() => setRootStrategyNotice(null), 3500);
+    } catch {
+    }
+  };
 
   const loadTools = useCallback(async () => {
     setToolsLoading(true);
@@ -626,11 +748,36 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   }, [loadTools]);
 
+  const loadTranslation = useCallback(async () => {
+    setTranslationLoading(true);
+    try {
+      const data = await fetchTranslationSettings();
+      setTranslation((prev) => ({ ...prev, ...data }));
+    } catch {
+    } finally {
+      setTranslationLoading(false);
+    }
+  }, []);
+
+  const saveTranslation = useCallback(async (newConfig: TranslationConfig) => {
+    setTranslation(newConfig);
+    try {
+      const saved = await saveTranslationSettings(newConfig);
+      setTranslation((prev) => ({ ...prev, ...saved }));
+      setTranslationNotice('Saved.');
+      setTimeout(() => setTranslationNotice(null), 2500);
+      void loadTools();
+    } catch (e: any) {
+      setTranslationNotice(e?.message || 'Failed to save translation settings.');
+    }
+  }, [loadTools]);
+
   useEffect(() => {
     if (!isOpen) return;
     void loadTools();
     void loadTranscription();
-  }, [isOpen, loadTools, loadTranscription]);
+    void loadTranslation();
+  }, [isOpen, loadTools, loadTranscription, loadTranslation]);
 
   const handleSaveFFmpeg = async () => {
     if (!ffmpegInput.trim()) {
@@ -1010,7 +1157,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     config.provider === 'offline'
       ? 'Offline heuristics'
       : config.provider === 'ollama'
-        ? `Ollama · ${isAutoModel(config.model) ? 'Auto (installed models)' : config.model}`
+        ? `Ollama · ${
+            isAutoModel(config.model) ||
+            (config.model && (config.model.includes('/') || config.model.toLowerCase().includes('whisper')))
+              ? 'Auto (installed models)'
+              : config.model
+          }`
         : `${config.provider} · ${config.model || 'default'}`;
 
   const origin = typeof window === 'undefined' ? '' : window.location.origin;
@@ -1307,13 +1459,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         );
 
+      case 'updates':
+        return <UpdatesManager />;
+
       case 'about':
         return (
           <div className="space-y-3">
             <div className="flex flex-col items-center justify-center text-center gap-3 py-8">
               <CredoLogo size="xl" />
               <span className="px-2.5 py-1 rounded-full bg-[var(--bg-pill)] text-[11px] font-mono font-semibold text-[var(--text-secondary)]">
-                v{appInfo?.version ? appInfo.version.replace(/^v/i, '') : '0.2.8 Alpha'}
+                v{appInfo?.version ? appInfo.version.replace(/^v/i, '') : '0.3.1 Alpha'}
               </span>
             </div>
 
@@ -1407,46 +1562,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         );
 
       case 'engine.provider': {
-        const cloudProvider: LLMConfig['provider'] =
-          localConfig.provider === 'anthropic' ? 'anthropic' : 'openai';
-        const cloudReady =
-          Boolean(engineInfo?.has_openai_key) || Boolean(engineInfo?.has_anthropic_key);
-
-        const providers: Array<{
-          key: 'offline' | 'local' | 'cloud';
-          label: string;
+        const rootStrategies: Array<{
+          id: 'local' | 'cloud' | 'ensemble' | 'custom';
+          title: string;
+          hint: string;
           icon: IconType;
-          provider: LLMConfig['provider'];
-          ready: boolean;
-          detail: string;
         }> = [
           {
-            key: 'offline',
-            label: 'Offline Heuristics',
-            icon: ShieldCheck,
-            provider: 'offline',
-            ready: true,
-            detail: 'Always available',
-          },
-          {
-            key: 'local',
-            label: 'Local LLMs',
+            id: 'local',
+            title: 'All Local',
+            hint: 'Ollama + faster-whisper only',
             icon: HardDrive,
-            provider: 'ollama',
-            ready: Boolean(ollamaStatus?.running),
-            detail: ollamaStatus?.running
-              ? `Running · ${ollamaStatus.models?.[0] ?? 'no models'}`
-              : ollamaStatus
-                ? 'Daemon stopped'
-                : 'Status unknown',
           },
           {
-            key: 'cloud',
-            label: 'Cloud LLMs',
+            id: 'cloud',
+            title: 'Cloud Boosted',
+            hint: 'Hugging Face API, local failover',
             icon: Cloud,
-            provider: cloudProvider,
-            ready: cloudReady,
-            detail: cloudReady ? 'API key configured' : 'API key missing',
+          },
+          {
+            id: 'ensemble',
+            title: 'Signal Ensemble',
+            hint: 'Neural models + forensic signals',
+            icon: Cpu,
+          },
+          {
+            id: 'custom',
+            title: 'Per-Task Custom',
+            hint: 'Configure individual task targets',
+            icon: Sliders,
           },
         ];
 
@@ -1454,41 +1598,45 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
-                Provider & testing
+                Routing Strategy
               </h4>
               <button
-                onClick={() => void probeEngine()}
-                disabled={statusProbing}
-                aria-label="Refresh provider status"
-                className="flex items-center gap-1.5 text-[10px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer disabled:opacity-60"
+                type="button"
+                onClick={() => goToNode('engine.tasks')}
+                className="flex items-center gap-1.5 text-[10px] font-semibold text-[var(--accent-lime)] hover:underline cursor-pointer"
               >
-                <RefreshCw className={`w-3 h-3 ${statusProbing ? 'animate-spin' : ''}`} />
-                Refresh
+                <span>Task Model Routing →</span>
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              {providers.map((prov) => {
-                const Icon = prov.icon;
-                const isSelected =
-                  prov.key === 'cloud'
-                    ? localConfig.provider === 'openai' || localConfig.provider === 'anthropic'
-                    : localConfig.provider === prov.provider;
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              {rootStrategies.map((strategy) => {
+                const Icon = strategy.icon;
+                const isSelected = rootStrategy === strategy.id;
                 return (
                   <ChoiceCard
-                    key={prov.key}
+                    key={strategy.id}
                     icon={<Icon className="w-5 h-5 stroke-[2]" />}
-                    title={prov.label}
-                    status={prov.detail}
-                    tone={prov.ready ? 'ok' : 'warn'}
+                    title={strategy.title}
+                    hint={strategy.hint}
                     selected={isSelected}
-                    onClick={() => activateProvider(prov.provider)}
+                    onClick={() => {
+                      if (strategy.id === 'custom') {
+                        goToNode('engine.tasks');
+                      } else {
+                        void applyRootStrategy(strategy.id);
+                      }
+                    }}
                   />
                 );
               })}
             </div>
-            {testPanel}
-            {engineActions}
+
+            {rootStrategyNotice && (
+              <span className="text-[11px] font-mono text-[var(--accent-lime)] block">
+                {rootStrategyNotice}
+              </span>
+            )}
           </div>
         );
       }
@@ -1496,20 +1644,43 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       case 'engine.keys':
         return <ApiKeysPanel />;
 
+      case 'engine.tasks':
+        return <TaskModelMatrix />;
+
+      case 'engine.hf_local':
+        return (
+          <HuggingFaceModelManager
+            selectedModel={localConfig.hf_model || ''}
+            onSelectModel={(hfModel) => {
+              const next: LLMConfig = { ...localConfig, hf_model: hfModel };
+              setLocalConfig(next);
+              onSaveConfig(next);
+            }}
+          />
+        );
+
       case 'engine.llm.ollama':
         return (
-          <div className="space-y-3">
-            <SettingCard
-              icon={<HardDrive className="w-4 h-4 text-[var(--accent-lime)] stroke-[2.2]" />}
-              title="Ollama"
-              description={
-                ollamaStatus?.running
-                  ? `Version ${ollamaStatus.version ?? 'unknown'} · ${ollamaStatus.models?.length ?? 0} model(s) installed`
-                  : (ollamaStatus?.message ?? 'Checking the local daemon...')
-              }
-              right={
-                <div className="flex items-center gap-2">
+          <div className="space-y-4">
+            <div className="space-y-3 pb-1">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <HardDrive className="w-4 h-4 text-[var(--accent-lime)] stroke-[2.2]" />
+                    <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                      Ollama Local Daemon
+                    </h3>
+                  </div>
+                  <p className="text-xs text-[var(--text-muted)] mt-1 leading-snug">
+                    {ollamaStatus?.running
+                      ? `Version ${ollamaStatus.version ?? 'unknown'} · ${ollamaStatus.models?.length ?? 0} model(s) installed`
+                      : (ollamaStatus?.message ?? 'Checking the local daemon...')}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
                   <button
+                    type="button"
                     onClick={async () => {
                       setStatusProbing(true);
                       await restartOllama(localConfig.base_url || 'http://localhost:11434');
@@ -1524,6 +1695,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <span>Restart</span>
                   </button>
                   <button
+                    type="button"
                     onClick={() => void probeEngine()}
                     disabled={statusProbing}
                     aria-label="Refresh Ollama status"
@@ -1533,37 +1705,47 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <RefreshCw className={`w-3.5 h-3.5 ${statusProbing ? 'animate-spin' : ''}`} />
                   </button>
                 </div>
-              }
-            >
-              <div className="space-y-2">
-                <CardPill
-                  text={ollamaStatus?.running ? 'Daemon running' : 'Daemon not reachable'}
-                  tone={ollamaStatus?.running ? 'ok' : 'warn'}
-                />
+              </div>
+
+              <div className="flex items-center gap-2.5">
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono font-semibold ${
+                    ollamaStatus?.running
+                      ? 'bg-[var(--accent-lime-bg)] text-[var(--accent-lime)]'
+                      : 'bg-[var(--accent-orange-bg)] text-[var(--accent-orange)]'
+                  }`}
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" />
+                  <span>{ollamaStatus?.running ? 'Daemon running' : 'Daemon not reachable'}</span>
+                </span>
                 {!ollamaStatus?.running && (
-                  <p className="text-[11px] text-[var(--text-muted)] leading-snug">
-                    Start it from General → Processes, or run “ollama serve”.
-                  </p>
+                  <span className="text-[11px] text-[var(--text-muted)] font-mono">
+                    Start it via “ollama serve” or General → Processes
+                  </span>
                 )}
               </div>
-            </SettingCard>
 
-            <SettingCard
-              icon={<Server className="w-4 h-4 text-[var(--text-muted)] stroke-[2]" />}
-              title="Base URL"
-              description="Where the daemon listens. Model listing, pulls and audits all use this address."
-            >
-              <input
-                type="text"
-                value={localConfig.base_url || 'http://localhost:11434'}
-                onChange={(e) => setLocalConfig({ ...localConfig, base_url: e.target.value })}
-                className="w-full px-4 py-3 rounded-2xl bg-[var(--bg-surface)] text-xs font-mono text-[var(--text-primary)] focus:outline-none"
-              />
-            </SettingCard>
+              <div className="pt-1">
+                <label className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono block mb-1.5">
+                  Daemon Base URL
+                </label>
+                <input
+                  type="text"
+                  value={localConfig.base_url || 'http://localhost:11434'}
+                  onChange={(e) => setLocalConfig({ ...localConfig, base_url: e.target.value })}
+                  placeholder="http://localhost:11434"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-app)] text-xs font-mono text-[var(--text-primary)] border border-[var(--border-subtle)] focus:outline-none focus:border-[var(--accent-lime)]"
+                />
+              </div>
+            </div>
 
             <OllamaModelManager
               baseUrl={localConfig.base_url || 'http://localhost:11434'}
-              selectedModel={localConfig.model || AUTO_OLLAMA_MODEL}
+              selectedModel={
+                localConfig.model && !localConfig.model.includes('/') && !localConfig.model.toLowerCase().includes('whisper')
+                  ? localConfig.model
+                  : AUTO_OLLAMA_MODEL
+              }
               onSelectModel={(model) => setLocalConfig({ ...localConfig, model })}
             />
 
@@ -1582,7 +1764,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         const defaultModel = isAnthropic ? 'claude-3-5-sonnet-20241022' : 'gpt-4o-mini';
 
         return (
-          <div className="space-y-3">
+          <div className="space-y-4">
             <SettingCard
               icon={<Cloud className="w-4 h-4 text-[var(--accent-lime)] stroke-[2.2]" />}
               title={isAnthropic ? 'Anthropic account' : 'OpenAI account'}
@@ -1601,13 +1783,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               }
             />
 
-            <SettingCard
-              icon={<KeyRound className="w-4 h-4 text-[var(--text-muted)] stroke-[2]" />}
-              title="Credentials"
-            >
-              <div className="space-y-3">
+            <div className="space-y-3 pt-1">
+              <div className="flex items-center justify-between gap-2 pb-1">
+                <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
+                  Provider Credentials
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => void loadCloudModels(provider)}
+                  disabled={cloudModels.status === 'loading'}
+                  className="flex items-center gap-1.5 text-[10px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw
+                    className={`w-3 h-3 ${cloudModels.status === 'loading' ? 'animate-spin' : ''}`}
+                  />
+                  Refresh
+                </button>
+              </div>
+
               <div>
-                <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-2">
+                <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-1.5">
                   Model
                 </label>
                 <input
@@ -1615,32 +1810,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   value={cloudModel(provider)}
                   onChange={(e) => setCloudModel(provider, e.target.value)}
                   placeholder={defaultModel}
-                  className="w-full px-4 py-3 rounded-2xl bg-[var(--bg-surface)] text-xs font-mono text-[var(--text-primary)] focus:outline-none"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] text-xs font-mono text-[var(--text-primary)] border border-[var(--border-subtle)] focus:outline-none focus:border-[var(--accent-lime)]"
                 />
-                <div className="mt-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] uppercase tracking-wider font-mono text-[var(--text-muted)]">
-                      {isAnthropic ? 'From Anthropic' : 'From OpenAI'}
-                    </span>
-                    <button
-                      onClick={() => void loadCloudModels(provider)}
-                      disabled={cloudModels.status === 'loading'}
-                      className="flex items-center gap-1.5 text-[10px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer disabled:opacity-60"
-                    >
-                      <RefreshCw
-                        className={`w-3 h-3 ${cloudModels.status === 'loading' ? 'animate-spin' : ''}`}
-                      />
-                      Refresh
-                    </button>
-                  </div>
+
+                <div className="mt-2.5">
+                  <span className="text-[10px] uppercase tracking-wider font-mono text-[var(--text-muted)] block mb-1.5">
+                    {isAnthropic ? 'Available from Anthropic' : 'Available from OpenAI'}
+                  </span>
 
                   {cloudModels.status === 'loading' ? (
-                    <span className="flex items-center gap-1.5 text-[10px] font-mono text-[var(--text-muted)] mt-2">
+                    <span className="flex items-center gap-1.5 text-[10px] font-mono text-[var(--text-muted)] mt-1">
                       <Loader2 className="w-3 h-3 animate-spin" />
                       Loading models...
                     </span>
                   ) : cloudModels.provider === provider && cloudModels.models.length ? (
-                    <div className="flex flex-wrap gap-1.5 mt-2 max-h-24 overflow-y-auto">
+                    <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto pt-0.5">
                       {cloudModels.models.map((model) => (
                         <button
                           key={model}
@@ -1664,8 +1848,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   )}
                 </div>
               </div>
-              </div>
-            </SettingCard>
+            </div>
 
             {testPanel}
             {engineActions}
@@ -1995,6 +2178,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             onClick: () => goToNode('tools.transcription'),
           },
           {
+            id: 'translation',
+            name: 'Translation',
+            icon: Languages,
+            status: translation.enabled ? 'Ready (Google API)' : 'Disabled',
+            tone: translation.enabled ? 'ok' : 'neutral',
+            onClick: () => goToNode('tools.translation'),
+          },
+          {
             id: 'ffmpeg',
             name: 'Media Demuxing',
             icon: Film,
@@ -2019,6 +2210,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             onClick: () => goToNode('tools.vision'),
           },
           {
+            id: 'tasks',
+            name: 'Task Model Routing',
+            icon: Sliders,
+            status: 'Failover matrix',
+            tone: 'ok',
+            onClick: () => goToNode('engine.tasks'),
+          },
+          {
             id: 'health',
             name: 'Runtime Health',
             icon: ShieldCheck,
@@ -2035,13 +2234,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             onClick: () => {
               void loadTools();
               void loadTranscription();
+              void loadTranslation();
             },
           },
         ];
 
         return (
           <div className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               {toolTypesList.map((tool) => {
                 const Icon = tool.icon;
                 const isSpinning = tool.id === 'refresh' && isRefreshing;
@@ -2097,6 +2297,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         ];
 
         const modelsList: Array<{ id: string; label: string; hint: string }> = [
+          { id: 'auto', label: 'Auto (Hardware Optimized)', hint: 'Selects turbo on GPU, small/base on CPU' },
           { id: 'turbo', label: 'Turbo (Large-v3-Turbo)', hint: 'Best for Hindi & 99+ languages · Fast' },
           { id: 'small', label: 'Small', hint: 'Fast multilingual' },
           { id: 'base', label: 'Base', hint: 'Lightweight CPU' },
@@ -2280,6 +2481,158 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             {transcriptionNotice && (
               <span className="text-[11px] font-mono text-[var(--accent-lime)]">{transcriptionNotice}</span>
+            )}
+          </div>
+        );
+      }
+
+      case 'tools.translation': {
+        const providers: Array<{
+          id: TranslationConfig['provider'];
+          label: string;
+          icon: IconType;
+          detail: string;
+          ready: boolean;
+        }> = [
+          {
+            id: 'google-translate',
+            label: 'Google Translate API',
+            icon: Cloud,
+            detail: 'Zero-config HTTP fallback active',
+            ready: true,
+          },
+          {
+            id: 'local-model',
+            label: 'Local Neural Model',
+            icon: Cpu,
+            detail: 'Offline transformer slot (MarianMT)',
+            ready: false,
+          },
+          {
+            id: 'whisper',
+            label: 'Whisper Translate',
+            icon: Activity,
+            detail: 'CTranslate2 Built-in Translate Task',
+            ready: true,
+          },
+        ];
+
+        const fallbackEngines: Array<{ id: TranslationConfig['fallback_provider']; label: string }> = [
+          { id: 'whisper', label: 'Whisper Native Translate' },
+          { id: 'google-translate', label: 'Google Translate API' },
+          { id: 'none', label: 'Passthrough / Fail Loudly' },
+        ];
+
+        return (
+          <div className="space-y-4">
+            {translationLoading && (
+              <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)] px-1">
+                <Loader2 className="w-3 h-3 animate-spin" />
+                Loading translation settings...
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-2 pb-1">
+              <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
+                Translation Engine
+              </h4>
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                  {translation.enabled ? 'Enabled' : 'Disabled'}
+                </span>
+                <ToggleSwitch
+                  checked={translation.enabled}
+                  onChange={(val) => void saveTranslation({ ...translation, enabled: val })}
+                />
+              </div>
+            </div>
+
+            <p className="text-xs text-[var(--text-secondary)]">
+              Normalizes non-English speech transcripts (such as Hindi) into English before reaching Ollama and forensic detectors.
+            </p>
+
+            <div>
+              <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono mb-2">
+                Translation Provider
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {providers.map((prov) => {
+                  const Icon = prov.icon;
+                  return (
+                    <ChoiceCard
+                      key={prov.id}
+                      icon={<Icon className="w-5 h-5 stroke-[2]" />}
+                      title={prov.label}
+                      status={prov.detail}
+                      tone={prov.ready ? 'ok' : 'neutral'}
+                      selected={translation.provider === prov.id}
+                      onClick={() => void saveTranslation({ ...translation, provider: prov.id })}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <DropdownSelect
+                label="Source Language"
+                value={translation.source_language || 'auto'}
+                options={(translation.supported_languages ?? []).map((lang) => ({
+                  id: lang.code,
+                  label: lang.name,
+                }))}
+                onChange={(val) => void saveTranslation({ ...translation, source_language: val })}
+              />
+
+              <DropdownSelect
+                label="Target Language (for Ollama & Detectors)"
+                value={translation.target_language || 'en'}
+                options={[
+                  { id: 'en', label: 'English (Default / Recommended)' },
+                  { id: 'hi', label: 'Hindi (हिन्दी)' },
+                  { id: 'es', label: 'Spanish (Español)' },
+                  { id: 'fr', label: 'French (Français)' },
+                  { id: 'de', label: 'German (Deutsch)' },
+                ]}
+                onChange={(val) => void saveTranslation({ ...translation, target_language: val })}
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between pb-1 mb-2">
+                <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
+                  Fallback Chain
+                </h4>
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-mono text-[var(--text-muted)]">Auto-fallback:</span>
+                  <ToggleSwitch
+                    checked={translation.auto_fallback}
+                    onChange={(val) => void saveTranslation({ ...translation, auto_fallback: val })}
+                  />
+                </div>
+              </div>
+
+              <div
+                className={
+                  translation.auto_fallback
+                    ? 'grid grid-cols-1 sm:grid-cols-3 gap-2.5'
+                    : 'grid grid-cols-1 sm:grid-cols-3 gap-2.5 opacity-40 pointer-events-none'
+                }
+              >
+                {fallbackEngines.map((fb) => (
+                  <ChoiceCard
+                    key={fb.id}
+                    icon={<ShieldCheck className="w-5 h-5 stroke-[2]" />}
+                    title={fb.label}
+                    selected={translation.fallback_provider === fb.id}
+                    onClick={() => void saveTranslation({ ...translation, fallback_provider: fb.id })}
+                  />
+                ))}
+              </div>
+            </div>
+
+            {translationNotice && (
+              <span className="text-[11px] font-mono text-[var(--accent-lime)]">{translationNotice}</span>
             )}
           </div>
         );
@@ -2568,7 +2921,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
 
             <div className="relative w-52 sm:w-80 shrink-0">
-              <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] stroke-[2.2]" />
+              <div className="absolute left-3.5 top-1/2 -translate-y-1/2 flex items-center justify-center pointer-events-none text-[var(--accent-lime)]">
+                <Search className="w-4 h-4 stroke-[2.5]" />
+              </div>
               <input
                 type="text"
                 value={query}
@@ -2581,7 +2936,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   }
                 }}
                 placeholder="Search settings"
-                className="w-full pl-10 pr-9 py-2.5 rounded-full bg-[var(--bg-pill)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                className="w-full pl-10 pr-9 py-2.5 rounded-full bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] focus:border-[var(--accent-lime)] focus:ring-1 focus:ring-[var(--accent-lime-bg)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none transition-all shadow-sm"
               />
               {query && (
                 <button

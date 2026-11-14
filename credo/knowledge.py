@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 WIKIPEDIA_API = "https://en.wikipedia.org/w/api.php"
 WIKIPEDIA_SUMMARY = "https://en.wikipedia.org/api/rest_v1/page/summary/"
-USER_AGENT = "Credo/0.2.8 (local video forensics; attributed reference lookup)"
+USER_AGENT = "Credo/0.3.1 (local video forensics; attributed reference lookup)"
 MAX_ARTICLES = 2
 MAX_EXTRACT_CHARS = 600
 

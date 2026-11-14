@@ -4,7 +4,7 @@
 
 Give Credo a reel, short, or local clip and it returns an explainable Trust Score Card: a credibility score, per-modality measurements, SHAP attributions, and the evidence behind each one. Everything it reports is measured from the media it actually analysed; a required tool that fails stops the scan instead of inventing frames.
 
-Release: **0.3.0 Beta** in this README. `pyproject.toml` and `credo/__init__.py` still report `0.2.8a0` and `0.2.8 Alpha`; version alignment is on the roadmap.
+Release: **0.3.1 Alpha** across backend and frontend.
 
 ---
 

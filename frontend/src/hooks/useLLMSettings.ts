@@ -17,8 +17,17 @@ export const DEFAULT_LLM_CONFIG: LLMConfig = {
 const normalizeConfig = (config: LLMConfig): LLMConfig => {
   if (config.provider !== 'ollama') return config;
   const model = (config.model || '').trim();
-  if (!model || STALE_OLLAMA_DEFAULTS.has(model.toLowerCase())) {
-    return { ...config, model: AUTO_OLLAMA_MODEL };
+  if (
+    !model ||
+    STALE_OLLAMA_DEFAULTS.has(model.toLowerCase()) ||
+    model.includes('/') ||
+    model.toLowerCase().includes('whisper')
+  ) {
+    return {
+      ...config,
+      model: AUTO_OLLAMA_MODEL,
+      hf_model: config.hf_model || (model.includes('/') ? model : undefined),
+    };
   }
   return config;
 };

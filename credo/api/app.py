@@ -54,11 +54,22 @@ from credo.config import (
     save_secret,
     save_tools_settings,
     save_transcription_settings,
+    save_translation_settings,
+    load_persisted_task_routing,
+    save_task_routing,
+    TRANSLATION_PROVIDERS,
+    TRANSLATION_FALLBACK_PROVIDERS,
     secrets_settings_path,
     settings,
 )
 from credo.detectors.llm_client import create_llm_client
 from credo.orchestrator import CredoPipeline
+from credo.api.hf_models import (
+    cancel_hf_pull,
+    delete_hf_model,
+    hf_models_snapshot,
+    start_hf_pull,
+)
 from credo.schemas import TrustScoreCard
 from credo.utils.ffmpeg import (
     find_ffmpeg,
@@ -142,6 +153,15 @@ class TranscriptionSettingsRequest(BaseModel):
     fallback_provider: str = "subtitles"
     duration_mode: str = "capped"
     max_duration_seconds: int = 120
+
+
+class TranslationSettingsRequest(BaseModel):
+    enabled: bool = True
+    provider: str = "google-translate"
+    source_language: str = "auto"
+    target_language: str = "en"
+    auto_fallback: bool = True
+    fallback_provider: str = "whisper"
 
 
 class OllamaPullRequest(BaseModel):
@@ -772,6 +792,302 @@ def update_transcription_settings(req: TranscriptionSettingsRequest):
     return get_transcription_settings()
 
 
+@app.get("/api/v1/settings/translation")
+def get_translation_settings():
+    """Returns current translation configuration and supported multilingual options."""
+    return {
+        "enabled": bool(settings.translation_enabled),
+        "provider": getattr(settings, "translation_provider", "google-translate"),
+        "source_language": getattr(settings, "translation_source_language", "auto"),
+        "target_language": getattr(settings, "translation_target_language", "en"),
+        "auto_fallback": bool(getattr(settings, "translation_auto_fallback", True)),
+        "fallback_provider": getattr(settings, "translation_fallback_provider", "whisper"),
+        "available_providers": TRANSLATION_PROVIDERS,
+        "available_fallback_providers": TRANSLATION_FALLBACK_PROVIDERS,
+        "supported_languages": [
+            {"code": "auto", "name": "Auto-Detect Source Language"},
+            {"code": "hi", "name": "Hindi (हिन्दी)"},
+            {"code": "en", "name": "English"},
+            {"code": "bn", "name": "Bengali (বাংলা)"},
+            {"code": "ta", "name": "Tamil (தமிழ்)"},
+            {"code": "te", "name": "Telugu (తెలుగు)"},
+            {"code": "mr", "name": "Marathi (मराठी)"},
+            {"code": "gu", "name": "Gujarati (ગુજરાતી)"},
+            {"code": "ur", "name": "Urdu (اردو)"},
+            {"code": "pa", "name": "Punjabi (ਪੰਜਾਬੀ)"},
+            {"code": "es", "name": "Spanish (Español)"},
+            {"code": "fr", "name": "French (Français)"},
+            {"code": "de", "name": "German (Deutsch)"},
+            {"code": "ar", "name": "Arabic (العربية)"},
+            {"code": "zh", "name": "Chinese (中文)"},
+            {"code": "ja", "name": "Japanese (日本語)"},
+        ],
+    }
+
+
+@app.post("/api/v1/settings/translation")
+@app.put("/api/v1/settings/translation")
+def update_translation_settings(req: TranslationSettingsRequest):
+    """Saves translation configuration and updates in-memory defaults."""
+    if req.provider not in TRANSLATION_PROVIDERS:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Unsupported translation provider '{req.provider}'.",
+        )
+    if req.fallback_provider not in TRANSLATION_FALLBACK_PROVIDERS:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Unsupported translation fallback provider '{req.fallback_provider}'.",
+        )
+    save_translation_settings(
+        enabled=req.enabled,
+        provider=req.provider,
+        source_language=req.source_language,
+        target_language=req.target_language,
+        auto_fallback=req.auto_fallback,
+        fallback_provider=req.fallback_provider,
+    )
+    return get_translation_settings()
+
+
+class TaskRoutingUpdateRequest(BaseModel):
+    tasks: Dict[str, Any]
+    execution_mode: Optional[str] = "sequential"
+
+
+class TaskSwapRequest(BaseModel):
+    task: str = "claim_verification"
+
+
+@app.get("/api/v1/settings/models/tasks")
+def get_task_models():
+    """Returns active per-task primary and fallback model routing, catalogs, and providers."""
+    routing = load_persisted_task_routing()
+    execution_mode = "sequential"
+    if isinstance(routing, dict) and "execution_mode" in routing:
+        execution_mode = routing.pop("execution_mode") or "sequential"
+
+    catalog = {
+        "claim_verification": [
+            {"id": "meta-llama/Meta-Llama-3.1-8B-Instruct", "name": "Llama 3.1 8B Instruct", "provider": "huggingface"},
+            {"id": "mistralai/Mistral-7B-Instruct-v0.3", "name": "Mistral 7B Instruct v0.3", "provider": "huggingface"},
+            {"id": "Qwen/Qwen2.5-7B-Instruct", "name": "Qwen 2.5 7B Instruct", "provider": "huggingface"},
+            {"id": "microsoft/Phi-3.5-mini-instruct", "name": "Phi 3.5 Mini Instruct", "provider": "huggingface"},
+            {"id": "google/gemma-2-9b-it", "name": "Gemma 2 9B IT", "provider": "huggingface"},
+            {"id": "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B", "name": "DeepSeek R1 Distill Qwen 7B", "provider": "huggingface"},
+            {"id": "llama3:latest", "name": "Llama 3 (Ollama)", "provider": "ollama"},
+            {"id": "mistral:latest", "name": "Mistral (Ollama)", "provider": "ollama"},
+            {"id": "gpt-4o-mini", "name": "GPT-4o Mini", "provider": "openai"},
+            {"id": "claude-3-5-sonnet-20241022", "name": "Claude 3.5 Sonnet", "provider": "anthropic"},
+            {"id": "rule_engine", "name": "Offline Rule Heuristics", "provider": "offline"},
+        ],
+        "speech_transcription": [
+            {"id": "auto", "name": "Auto (Hardware-Optimized)", "provider": "faster_whisper"},
+            {"id": "turbo", "name": "Whisper Turbo (Large-v3-Turbo)", "provider": "faster_whisper"},
+            {"id": "small", "name": "Whisper Small (CTranslate2)", "provider": "faster_whisper"},
+            {"id": "base", "name": "Whisper Base (CTranslate2)", "provider": "faster_whisper"},
+            {"id": "tiny", "name": "Whisper Tiny (CTranslate2)", "provider": "faster_whisper"},
+            {"id": "medium", "name": "Whisper Medium (CTranslate2)", "provider": "faster_whisper"},
+            {"id": "openai/whisper-large-v3-turbo", "name": "Whisper Large v3 Turbo (Hugging Face)", "provider": "huggingface"},
+            {"id": "vtt", "name": "Embedded Captions / VTT", "provider": "subtitles"},
+            {"id": "metadata", "name": "Metadata Title & Description", "provider": "metadata_only"},
+        ],
+        "text_translation": [
+            {"id": "google-translate", "name": "Google Translate API", "provider": "google-translate"},
+            {"id": "Helsinki-NLP/opus-mt-hi-en", "name": "MarianMT Indic-English (Local)", "provider": "huggingface_local"},
+            {"id": "whisper_translate", "name": "Whisper CTranslate2 Translate", "provider": "whisper"},
+            {"id": "passthrough", "name": "English Passthrough", "provider": "passthrough"},
+        ],
+        "visual_detection": [
+            {"id": "fft_ela_laplacian", "name": "2D FFT + Error Level Analysis", "provider": "algorithmic"},
+            {"id": "dima806/deepfake_vs_real_image_detection", "name": "ViT Deepfake Classifier (HF)", "provider": "huggingface"},
+            {"id": "umm-maybe/AI-image-detector", "name": "AI Image Detector (HF)", "provider": "huggingface"},
+            {"id": "hybrid_ensemble", "name": "Hybrid Ensemble (HF Vision + FFT/ELA)", "provider": "hybrid_ensemble"},
+        ],
+        "audio_detection": [
+            {"id": "spectral_cutoff_flux", "name": "STFT Spectral Cutoff & Rolloff", "provider": "algorithmic"},
+            {"id": "facebook/wav2vec2-base", "name": "Wav2Vec2 Voice Feature Classifier (HF)", "provider": "huggingface"},
+            {"id": "hybrid_ensemble", "name": "Hybrid Ensemble (HF Audio + STFT)", "provider": "hybrid_ensemble"},
+        ],
+        "semantic_embeddings": [
+            {"id": "lexical_bm25", "name": "Offline Lexical Similarity", "provider": "offline"},
+            {"id": "openai/clip-vit-base-patch32", "name": "CLIP ViT-B/32 Multimodal", "provider": "huggingface"},
+        ],
+    }
+    return {
+        "status": "ok",
+        "tasks": routing,
+        "execution_mode": execution_mode,
+        "catalog": catalog,
+        "available_providers_by_task": {
+            "claim_verification": ["ollama", "huggingface", "huggingface_local", "openai", "anthropic", "offline"],
+            "speech_transcription": ["faster_whisper", "huggingface", "subtitles", "metadata_only"],
+            "text_translation": ["google-translate", "huggingface_local", "whisper", "passthrough"],
+            "visual_detection": ["algorithmic", "huggingface", "hybrid_ensemble"],
+            "audio_detection": ["algorithmic", "huggingface", "hybrid_ensemble"],
+            "semantic_embeddings": ["offline", "huggingface"],
+        },
+    }
+
+
+@app.post("/api/v1/settings/models/tasks")
+def update_task_models(req: TaskRoutingUpdateRequest):
+    """Saves per-task primary and fallback configuration."""
+    if not isinstance(req.tasks, dict):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Payload must contain a tasks dictionary.",
+        )
+    payload = dict(req.tasks)
+    if req.execution_mode:
+        payload["execution_mode"] = req.execution_mode
+    save_task_routing(payload)
+
+    claim_cfg = req.tasks.get("claim_verification", {})
+    primary = claim_cfg.get("primary", {})
+    if primary.get("provider") in LLM_PROVIDERS:
+        settings.llm_provider = primary["provider"]
+        if primary.get("model_id"):
+            settings.ollama_model = primary["model_id"]
+
+    return {
+        "status": "ok",
+        "message": "Task model routing saved successfully.",
+        "tasks": load_persisted_task_routing(),
+    }
+
+
+@app.post("/api/v1/settings/models/tasks/swap")
+def swap_task_primary_fallback(req: TaskSwapRequest):
+    """Atomically swaps Primary and Fallback engines for the specified task."""
+    routing = load_persisted_task_routing()
+    task_key = req.task
+    if task_key not in routing:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Task '{task_key}' not found in task routing configuration.",
+        )
+
+    task_data = routing[task_key]
+    primary = task_data.get("primary")
+    fallback = task_data.get("fallback")
+
+    if not fallback:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Cannot swap: Task '{task_key}' does not have a fallback configured.",
+        )
+
+    task_data["primary"] = fallback
+    task_data["fallback"] = primary
+
+    save_task_routing(routing)
+
+    if task_key == "claim_verification" and task_data["primary"].get("provider") in LLM_PROVIDERS:
+        settings.llm_provider = task_data["primary"]["provider"]
+        if task_data["primary"].get("model_id"):
+            settings.ollama_model = task_data["primary"]["model_id"]
+
+    return {
+        "status": "ok",
+        "message": f"Swapped primary and fallback for {task_key}.",
+        "task": task_key,
+        "new_primary": task_data["primary"],
+        "new_fallback": task_data["fallback"],
+        "tasks": routing,
+    }
+
+
+@app.get("/api/v1/settings/hf/catalog")
+def get_hf_catalog():
+    """Returns verified Hugging Face models by task."""
+    return {
+        "status": "ok",
+        "models": {
+            "claim_verification": [
+                {"id": "meta-llama/Meta-Llama-3.1-8B-Instruct", "name": "Llama 3.1 8B Instruct", "family": "Llama", "context": "128k"},
+                {"id": "mistralai/Mistral-7B-Instruct-v0.3", "name": "Mistral 7B Instruct v0.3", "family": "Mistral", "context": "32k"},
+                {"id": "Qwen/Qwen2.5-7B-Instruct", "name": "Qwen 2.5 7B Instruct", "family": "Qwen", "context": "128k"},
+                {"id": "microsoft/Phi-3.5-mini-instruct", "name": "Phi 3.5 Mini Instruct", "family": "Phi", "context": "128k"},
+                {"id": "google/gemma-2-9b-it", "name": "Gemma 2 9B IT", "family": "Gemma", "context": "8k"},
+                {"id": "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B", "name": "DeepSeek R1 Distill Qwen 7B", "family": "DeepSeek", "context": "64k"},
+                {"id": "HuggingFaceTB/SmolLM3-3B", "name": "SmolLM3 3B", "family": "SmolLM", "vendor": "Hugging Face"},
+            ],
+            "speech_transcription": [
+                {"id": "openai/whisper-base", "name": "Whisper Base", "size": "145MB"},
+                {"id": "openai/whisper-small", "name": "Whisper Small", "size": "483MB"},
+                {"id": "openai/whisper-large-v3-turbo", "name": "Whisper Large v3 Turbo", "size": "1.6GB"},
+            ],
+            "visual_detection": [
+                {"id": "dima806/deepfake_vs_real_image_detection", "name": "ViT Deepfake Detector", "type": "ViT"},
+                {"id": "umm-maybe/AI-image-detector", "name": "AI Image Detector", "type": "ResNet/ViT"},
+                {"id": "google/vit-base-patch16-224", "name": "Google ViT Base", "type": "ViT"},
+            ],
+            "audio_detection": [
+                {"id": "facebook/wav2vec2-base", "name": "Wav2Vec2 Base", "type": "Transformer"},
+            ],
+            "local": [
+                {"id": "HuggingFaceTB/SmolLM3-3B", "name": "SmolLM3 3B", "size": "3B", "vendor": "Hugging Face"},
+                {"id": "Zyphra/Zamba2-1.2B-instruct", "name": "Zamba2 1.2B Instruct", "size": "1.2B", "vendor": "Zyphra"},
+                {"id": "openbmb/MiniCPM4-0.5B", "name": "MiniCPM4 0.5B", "size": "0.5B", "vendor": "OpenBMB"},
+            ],
+        },
+    }
+
+
+class HfPullRequest(BaseModel):
+    model: str
+
+
+@app.get("/api/v1/settings/hf/models")
+def list_hf_models():
+    """Downloaded models, tracked downloads and local runtime readiness."""
+    return hf_models_snapshot()
+
+
+@app.post("/api/v1/settings/hf/pull", status_code=status.HTTP_202_ACCEPTED)
+def pull_hf_model(req: HfPullRequest):
+    """Starts a background download into the Hugging Face cache."""
+    try:
+        return {"status": "started", "pull": start_hf_pull(req.model)}
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+        ) from exc
+
+
+@app.post("/api/v1/settings/hf/pulls/cancel")
+def cancel_hf_model_pull(req: HfPullRequest):
+    """Marks a download cancelled; files already fetched stay cached."""
+    try:
+        return {"status": "cancelled", "pull": cancel_hf_pull(req.model)}
+    except KeyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No download known for model '{req.model}'.",
+        ) from exc
+
+
+@app.delete("/api/v1/settings/hf/models")
+def delete_hf_cached_model(model: str = Query(..., description="Repository id to remove")):
+    """Deletes a downloaded repository from the local Hugging Face cache."""
+    try:
+        return {"status": "ok", **delete_hf_model(model)}
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+        ) from exc
+    except KeyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"{model} is not in the local cache.",
+        ) from exc
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)
+        ) from exc
+
+
 def get_all_tools_telemetry() -> dict[str, Any]:
     """Real, run-backed status of the tools the pipeline executes.
 
@@ -844,6 +1160,9 @@ def get_all_tools_telemetry() -> dict[str, Any]:
     elif not model_valid:
         whisper_status = "misconfigured"
         whisper_message = f"ASR model '{settings.asr_model}' is not supported."
+    elif settings.asr_model == "auto":
+        whisper_status = "ready"
+        whisper_message = "faster-whisper ready (Auto: hardware-optimized)."
     else:
         whisper_status = "ready"
         whisper_message = f"faster-whisper ready with the {settings.asr_model} model."
@@ -964,6 +1283,25 @@ def get_all_tools_telemetry() -> dict[str, Any]:
                 "FFT Periodic-Peak and Oversmoothing Detection",
                 "Structural Similarity (SSIM) Frame Splicing Detection",
                 "16kHz Mel-Frequency STFT Spectral Inversion",
+            ],
+        },
+        "translation": {
+            "name": "Multilingual Text Translator",
+            "available": True,
+            "configured": bool(settings.translation_enabled),
+            "status": "ready" if settings.translation_enabled else "disabled",
+            "version": "Google Translate API",
+            "message": f"Translation active ({settings.translation_provider} -> {settings.translation_target_language})",
+            "provider": settings.translation_provider,
+            "target_language": settings.translation_target_language,
+            "auto_fallback": settings.translation_auto_fallback,
+            "fallback_provider": settings.translation_fallback_provider,
+            "last_run": get_tool_health("translation"),
+            "capabilities": [
+                "Real-time Multilingual Speech Normalization",
+                "Google Translate API Fallback Bridge",
+                "English-Standardized Claim Verification Context",
+                "Indic Language Translation (Hindi, Bengali, Tamil, etc.)",
             ],
         },
     }
@@ -1094,6 +1432,49 @@ def install_ffmpeg_route():
         )
 
 
+class DependencyUpdateRequest(BaseModel):
+    id: str = "all"
+
+
+@app.get("/api/v1/system/updates")
+def get_system_updates(refresh: bool = False):
+    """Returns the multi-origin dependency audit and available updates."""
+    from credo.system.updates import check_dependencies
+    return check_dependencies(force_refresh=refresh)
+
+
+@app.post("/api/v1/system/updates/check")
+def check_system_updates_fresh():
+    """Forces a fresh online check against PyPI, binary sources, and daemons."""
+    from credo.system.updates import check_dependencies
+    return check_dependencies(force_refresh=True)
+
+
+@app.post("/api/v1/system/updates/apply", status_code=status.HTTP_202_ACCEPTED)
+def apply_system_update(req: DependencyUpdateRequest):
+    """Queues a user-selected component update or full system upgrade."""
+    from credo.system.updates import apply_dependency_update
+    try:
+        return apply_dependency_update(req.id)
+    except KeyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Update failed to start: {exc}",
+        )
+
+
+@app.get("/api/v1/system/updates/tasks")
+def get_system_update_tasks():
+    """Returns the live progress and logs of background component installations."""
+    from credo.system.updates import get_update_tasks
+    return get_update_tasks()
+
+
 SECRET_KEY_META: dict[str, dict[str, str]] = {
     "openai_api_key": {
         "label": "OpenAI",
@@ -1115,6 +1496,11 @@ SECRET_KEY_META: dict[str, dict[str, str]] = {
         "used_by": "Optional ClaimReview evidence prepended to claim verification.",
         "docs_url": "https://developers.google.com/fact-check/tools/api",
     },
+    "google_translate_api_key": {
+        "label": "Google Cloud Translation API",
+        "used_by": "Optional Google Cloud Translation API key for multilingual speech transcript normalization.",
+        "docs_url": "https://cloud.google.com/translate/docs/setup",
+    },
 }
 
 
@@ -1126,7 +1512,14 @@ def _secret_entry(name: str) -> dict[str, Any]:
     """Reports configured state without ever returning the credential itself."""
     saved = load_persisted_secrets()
     effective = getattr(settings, name, None) or ""
-    meta = SECRET_KEY_META[name]
+    meta = SECRET_KEY_META.get(
+        name,
+        {
+            "label": name.replace("_", " ").title(),
+            "used_by": "External service integration.",
+            "docs_url": "",
+        },
+    )
 
     if name in saved:
         source = "settings"

@@ -284,6 +284,27 @@ export const saveTranscriptionSettings = async (
   return await resp.json();
 };
 
+export const fetchTranslationSettings = async (): Promise<any> => {
+  const resp = await fetch('/api/v1/settings/translation');
+  if (!resp.ok) throw new Error(`Failed to load translation settings (${resp.status})`);
+  return await resp.json();
+};
+
+export const saveTranslationSettings = async (
+  config: any
+): Promise<any> => {
+  const resp = await fetch('/api/v1/settings/translation', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(config),
+  });
+  if (!resp.ok) {
+    const data = await resp.json().catch(() => ({}));
+    throw new Error(data.detail || `Failed to save translation settings (${resp.status})`);
+  }
+  return await resp.json();
+};
+
 
 export interface IngestionSettings {
   max_video_duration_seconds: number;

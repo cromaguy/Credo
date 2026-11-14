@@ -153,6 +153,36 @@ class PreprocessingPipeline:
         if is_cancelled and is_cancelled():
             raise ScanCancelledException("Verification job cancelled during transcription.")
 
+        # Level 1.5: Multilingual Normalization & Translation to English
+        if getattr(settings, "translation_enabled", True) and full_text.strip():
+            if notify_fn:
+                notify_fn(1, "preprocessing", "Translating transcript to English...", 38)
+            try:
+                from credo.preprocessing.translator import TranslationDispatcher
+
+                dispatcher = TranslationDispatcher(
+                    provider=getattr(settings, "translation_provider", "google-translate"),
+                    source_lang=getattr(settings, "translation_source_language", "auto"),
+                    target_lang=getattr(settings, "translation_target_language", "en"),
+                    auto_fallback=bool(getattr(settings, "translation_auto_fallback", True)),
+                    fallback_provider=getattr(settings, "translation_fallback_provider", "whisper"),
+                )
+                detected_lang = getattr(asr_cfg, "language", "auto")
+                trans_segments, trans_text, trans_source = dispatcher.translate(
+                    segments=transcript_segments,
+                    full_text=full_text,
+                    detected_language=detected_lang,
+                )
+                if trans_text and trans_source not in ("none", "degraded_passthrough"):
+                    full_text = trans_text
+                    transcript_segments = trans_segments
+                    transcript_source = f"{transcript_source}+{trans_source}"
+            except Exception as trans_err:
+                logger.warning(f"Translation stage encountered error: {trans_err}; keeping original text.")
+
+        if is_cancelled and is_cancelled():
+            raise ScanCancelledException("Verification job cancelled after translation.")
+
         try:
             (video_dir / "transcript.json").write_text(
                 json.dumps(

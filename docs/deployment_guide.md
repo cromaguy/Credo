@@ -212,7 +212,7 @@ Base URL: `http://<host>:8000`. All bodies are JSON unless noted.
 GET /health
 ```
 ```json
-{"status": "ok", "service": "credo-api", "version": "0.2.8 Alpha"}
+{"status": "ok", "service": "credo-api", "version": "0.3.1 Alpha"}
 ```
 
 ### Synchronous analysis

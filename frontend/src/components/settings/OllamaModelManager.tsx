@@ -215,8 +215,13 @@ export const OllamaModelManager: React.FC<OllamaModelManagerProps> = ({
   };
 
   const installed = status?.models ?? [];
+  const isValidOllamaName =
+    selectedModel &&
+    !isAutoModel(selectedModel) &&
+    !selectedModel.includes('/') &&
+    !selectedModel.toLowerCase().includes('whisper');
   const modelOptions =
-    selectedModel && !isAutoModel(selectedModel) && !installed.includes(selectedModel)
+    isValidOllamaName && !installed.includes(selectedModel)
       ? [selectedModel, ...installed]
       : installed;
   const isRunning = Boolean(status?.running);
@@ -236,83 +241,84 @@ export const OllamaModelManager: React.FC<OllamaModelManagerProps> = ({
           Installed models
         </span>
 
-        <button
-          onClick={() => onSelectModel(AUTO_OLLAMA_MODEL)}
-          disabled={!isRunning || installed.length === 0}
-          aria-pressed={isAutoModel(selectedModel)}
-          className={`w-full p-3 rounded-2xl text-left transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed flex flex-col ${
-            isAutoModel(selectedModel)
-              ? 'bg-accent-active font-bold'
-              : 'bg-[var(--bg-app)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill)]'
-          }`}
-        >
-          <span className="flex items-start justify-between w-full">
-            <span className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 stroke-[2]" />
-              <span className="text-xs font-bold">Auto (recommended)</span>
-            </span>
-            {isAutoModel(selectedModel) && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
-          </span>
-          <span className="text-[10px] opacity-75 block mt-1 leading-snug">
-            {installed.length > 0
-              ? `Uses the largest of ${installed.length} installed model(s) and switches automatically.`
-              : 'Install a model first; Auto then uses whatever is installed.'}
-          </span>
-        </button>
-
-        {modelOptions.length === 0 ? (
-          <div className="p-4 rounded-2xl bg-[var(--bg-app)] text-[11px] text-[var(--text-muted)] leading-relaxed">
-            Nothing installed yet — pick a model from the library below, or enter a tag to download.
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+          <div className="relative group">
+            <button
+              type="button"
+              onClick={() => onSelectModel(AUTO_OLLAMA_MODEL)}
+              disabled={!isRunning || installed.length === 0}
+              aria-pressed={isAutoModel(selectedModel)}
+              className={`w-full p-3 rounded-2xl text-left transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed flex flex-col justify-between min-h-[92px] ${
+                isAutoModel(selectedModel)
+                  ? 'bg-accent-active font-bold'
+                  : 'bg-[var(--bg-app)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill)]'
+              }`}
+            >
+              <span className="flex items-start justify-between w-full">
+                <Sparkles className="w-4 h-4 stroke-[2]" />
+                {isAutoModel(selectedModel) && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+              </span>
+              <div>
+                <span className="text-xs font-mono font-bold block mt-2 pr-6 truncate">
+                  auto
+                </span>
+                <span className="text-[10px] opacity-70 block mt-0.5 truncate">
+                  Auto (Hardware Optimized)
+                </span>
+              </div>
+            </button>
           </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {modelOptions.map((modelName) => {
-              const isSelected = selectedModel === modelName;
-              const isInstalled = installed.includes(modelName);
-              return (
-                <div key={modelName} className="relative group">
-                  <button
-                    onClick={() => onSelectModel(modelName)}
-                    disabled={!isRunning}
-                    aria-pressed={isSelected}
-                    className={`w-full p-3 rounded-2xl text-left transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed flex flex-col ${
-                      isSelected
-                        ? 'bg-accent-active font-bold'
-                        : 'bg-[var(--bg-app)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill)]'
-                    }`}
-                  >
-                    <span className="flex items-start justify-between w-full">
-                      <Cpu className="w-4 h-4 stroke-[2]" />
-                      {isSelected && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
-                    </span>
+
+          {modelOptions.map((modelName) => {
+            const isSelected = selectedModel === modelName;
+            const isInstalled = installed.includes(modelName);
+            return (
+              <div key={modelName} className="relative group">
+                <button
+                  type="button"
+                  onClick={() => onSelectModel(modelName)}
+                  disabled={!isRunning}
+                  aria-pressed={isSelected}
+                  className={`w-full p-3 rounded-2xl text-left transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed flex flex-col justify-between min-h-[92px] ${
+                    isSelected
+                      ? 'bg-accent-active font-bold'
+                      : 'bg-[var(--bg-app)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill)]'
+                  }`}
+                >
+                  <span className="flex items-start justify-between w-full">
+                    <Cpu className="w-4 h-4 stroke-[2]" />
+                    {isSelected && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+                  </span>
+                  <div>
                     <span className="text-xs font-mono font-bold block mt-2 pr-6 truncate">
                       {modelName}
                     </span>
-                    {!isInstalled && (
-                      <span className="text-[10px] opacity-70 block mt-0.5">not installed</span>
+                    <span className="text-[10px] opacity-70 block mt-0.5 truncate">
+                      {isInstalled ? 'Ready on localhost' : 'Configured remotely'}
+                    </span>
+                  </div>
+                </button>
+
+                {isInstalled && isRunning && (
+                  <button
+                    type="button"
+                    onClick={() => setPendingDelete(modelName)}
+                    aria-label={`Remove ${modelName} from disk`}
+                    title={`Remove ${modelName} from disk`}
+                    disabled={deletingModel === modelName}
+                    className="absolute bottom-2 right-2 w-6 h-6 rounded-full flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--accent-danger)] hover:bg-[var(--bg-pill)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-all cursor-pointer disabled:opacity-50"
+                  >
+                    {deletingModel === modelName ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Trash2 className="w-3.5 h-3.5" />
                     )}
                   </button>
-
-                  {isInstalled && isRunning && (
-                    <button
-                      onClick={() => setPendingDelete(modelName)}
-                      aria-label={`Remove ${modelName} from disk`}
-                      title={`Remove ${modelName} from disk`}
-                      disabled={deletingModel === modelName}
-                      className="absolute bottom-2 right-2 w-6 h-6 rounded-full flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--accent-danger)] hover:bg-[var(--bg-pill)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-all cursor-pointer disabled:opacity-50"
-                    >
-                      {deletingModel === modelName ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Trash2 className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
+                )}
+              </div>
+            );
+          })}
+        </div>
 
         {pendingDelete && (
           <div className="flex items-center gap-2 p-3 rounded-2xl bg-[var(--accent-danger)]/10 text-[11px] text-[var(--accent-danger)]">
@@ -343,14 +349,14 @@ export const OllamaModelManager: React.FC<OllamaModelManagerProps> = ({
               Search the Ollama Library
             </label>
             <div className="relative">
-              <Search className="w-3.5 h-3.5 absolute left-4 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
+              <Search className="w-3.5 h-3.5 absolute left-4 top-1/2 -translate-y-1/2 text-[var(--accent-lime)] stroke-[2.2]" />
               <input
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="e.g. llama, qwen, mistral, gemma"
                 disabled={!isRunning}
-                className="w-full pl-10 pr-4 py-3 rounded-2xl bg-[var(--bg-app)] text-xs font-mono text-[var(--text-primary)] focus:outline-none disabled:opacity-60"
+                className="w-full pl-10 pr-4 py-3 rounded-2xl bg-[var(--bg-app)] text-xs font-mono text-[var(--text-primary)] border border-[var(--border-subtle)] focus:outline-none focus:border-[var(--accent-lime)] disabled:opacity-60 transition-all shadow-sm"
               />
               {isSearching && (
                 <Loader2 className="w-3.5 h-3.5 absolute right-4 top-1/2 -translate-y-1/2 animate-spin text-[var(--text-muted)]" />
