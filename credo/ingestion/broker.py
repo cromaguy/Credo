@@ -17,15 +17,18 @@ from .youtube_api import fetch_youtube_metadata
 
 logger = logging.getLogger(__name__)
 
-DOWNLOAD_FORMAT = "bestvideo[height<=1080]+bestaudio/best[height<=1080]/best"
+DOWNLOAD_FORMAT = (
+    "bestvideo[height<=1080][height>=720]+bestaudio/best[height<=1080][height>=720]/"
+    "bestvideo[height<=1080]+bestaudio/best[height<=1080]/best"
+)
 
 
 def _get_base_ytdlp_opts(ffmpeg_bin: str | None = None) -> dict[str, Any]:
     """Base options for yt-dlp to maximize extraction reliability across platforms.
 
-    Circumvents bot detection and 'This video is not available' errors (common on YouTube
-    Made-for-Kids, music, and age-gated videos) by configuring client rotation (android, ios, mweb, web),
-    realistic browser headers, and Node.js JavaScript runtime for challenge solving.
+    Uses default player clients to obtain full-resolution (up to 1080p, min 720p) streams,
+    falling back to android/ios/mweb rotation if standard web extraction fails (e.g. for
+    Made-for-Kids or restricted content).
     """
     import shutil
 
@@ -33,7 +36,6 @@ def _get_base_ytdlp_opts(ffmpeg_bin: str | None = None) -> dict[str, Any]:
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
-        "extractor_args": {"youtube": {"player_client": ["android", "ios", "mweb", "web"]}},
         "http_headers": {
             "User-Agent": (
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -273,7 +275,15 @@ class IngestionBroker:
                     with yt_dlp.YoutubeDL(sub_opts) as ydl:
                         ydl.download([url_or_path])
                 except Exception as e:
-                    logger.debug(f"Subtitle backfill failed for cached media {video_id}: {e}")
+                    try:
+                        fallback_sub_opts = dict(sub_opts)
+                        fallback_sub_opts["extractor_args"] = {
+                            "youtube": {"player_client": ["android", "ios", "mweb", "web"]}
+                        }
+                        with yt_dlp.YoutubeDL(fallback_sub_opts) as ydl:
+                            ydl.download([url_or_path])
+                    except Exception as e2:
+                        logger.debug(f"Subtitle backfill failed for cached media {video_id}: {e2}")
 
             meta = self.content_lake.load_metadata(video_id) or {}
             return IngestionResult(
@@ -328,7 +338,9 @@ class IngestionBroker:
             )
             try:
                 fallback_opts = dict(info_opts)
-                fallback_opts["extractor_args"] = {"youtube": {"player_client": ["android"]}}
+                fallback_opts["extractor_args"] = {
+                    "youtube": {"player_client": ["android", "ios", "mweb", "web"]}
+                }
                 with yt_dlp.YoutubeDL(fallback_opts) as ydl:
                     extracted = ydl.extract_info(url_or_path, download=False)
                 extract_error = None
@@ -412,7 +424,9 @@ class IngestionBroker:
             )
             try:
                 fallback_opts = dict(download_opts)
-                fallback_opts["extractor_args"] = {"youtube": {"player_client": ["android"]}}
+                fallback_opts["extractor_args"] = {
+                    "youtube": {"player_client": ["android", "ios", "mweb", "web"]}
+                }
                 with yt_dlp.YoutubeDL(fallback_opts) as ydl:
                     ydl.download([url_or_path])
                 download_error = None
@@ -459,7 +473,15 @@ class IngestionBroker:
                 with yt_dlp.YoutubeDL(sub_opts) as ydl:
                     ydl.download([url_or_path])
             except Exception as subtitle_error:
-                logger.debug("Subtitle backfill skipped for %s: %s", video_id, subtitle_error)
+                try:
+                    fallback_sub_opts = dict(sub_opts)
+                    fallback_sub_opts["extractor_args"] = {
+                        "youtube": {"player_client": ["android", "ios", "mweb", "web"]}
+                    }
+                    with yt_dlp.YoutubeDL(fallback_sub_opts) as ydl:
+                        ydl.download([url_or_path])
+                except Exception as sub_err2:
+                    logger.debug("Subtitle backfill skipped for %s: %s", video_id, sub_err2)
 
         probed = probe_media_metadata(str(resolved_video_path))
         probed_duration = float(probed.get("duration") or 0.0)

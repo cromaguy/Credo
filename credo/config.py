@@ -49,7 +49,7 @@ class Settings(BaseSettings):
 
     asr_enabled: bool = True
     asr_provider: str = "faster-whisper"
-    asr_model: str = "turbo"
+    asr_model: str = "auto"
     asr_language: str = "auto"
     asr_task: str = "transcribe"
     asr_auto_fallback: bool = True

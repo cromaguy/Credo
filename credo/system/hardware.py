@@ -280,9 +280,9 @@ def resolve_optimal_whisper_config(
 
             if total_ram < 4.0 or avail_ram < 1.0 or cores <= 2:
                 model_size = "base" if duration_s <= 90.0 else "tiny"
-            elif cores >= 8 and avail_ram >= 4.0 and duration_s <= 180.0:
-                model_size = "turbo"
-            elif cores >= 4:
+            elif duration_s > 180.0:
+                model_size = "base"
+            elif cores >= 8 and avail_ram >= 4.0 and duration_s <= 60.0:
                 model_size = "small"
             else:
                 model_size = "base"

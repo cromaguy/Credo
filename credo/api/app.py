@@ -719,7 +719,7 @@ def get_transcription_settings():
     return {
         "enabled": bool(settings.asr_enabled),
         "provider": getattr(settings, "asr_provider", "faster-whisper"),
-        "model": getattr(settings, "asr_model", "turbo"),
+        "model": getattr(settings, "asr_model", "auto"),
         "language": getattr(settings, "asr_language", "auto"),
         "task": getattr(settings, "asr_task", "transcribe"),
         "auto_fallback": bool(getattr(settings, "asr_auto_fallback", True)),

@@ -261,14 +261,16 @@ CONTENT_TYPE_CHOICES = " | ".join(
 )
 
 
-def _source_context(context: str) -> str:
+def _source_context(context: Any) -> str:
     """Drops the attributed Wikipedia block before inferring the video format.
 
     A biography can mention "films" or "series"; that identifies the person, not
     the format of this upload. Wikipedia stays in the LLM prompt as identity
     context, but format detection only sees the title, channel and description.
     """
-    return re.split(r"\s*Reference context\s*\(", context or "", maxsplit=1)[0].strip()
+    if isinstance(context, list):
+        context = " ".join(str(c) for c in context)
+    return re.split(r"\s*Reference context\s*\(", str(context or ""), maxsplit=1)[0].strip()
 
 
 def _has_explicit_satire_cue(text: str) -> bool:
@@ -336,11 +338,13 @@ def detect_content_genre(
     return "general_video", False
 
 
-def clean_metadata_context(text: str) -> str:
+def clean_metadata_context(text: Any) -> str:
     """Strips sponsor promo URLs, affiliate codes, and app referral links from video descriptions."""
+    if isinstance(text, list):
+        text = " ".join(str(t) for t in text)
     if not text:
         return ""
-    cleaned = re.sub(r"https?://\S+", "", text)
+    cleaned = re.sub(r"https?://\S+", "", str(text))
     cleaned_lines = []
     for line in cleaned.splitlines():
         lower = line.lower()
@@ -369,6 +373,10 @@ def post_process_verification(
     from credo.content_profile import detect_content_profile
 
     uploader = str(upload_metadata.get("uploader", ""))
+    if isinstance(context, list):
+        context = " ".join(str(c) for c in context)
+    else:
+        context = str(context or "")
     source_context = _source_context(context)
     profile = detect_content_profile(
         title=source_context,
