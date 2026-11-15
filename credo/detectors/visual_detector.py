@@ -582,16 +582,23 @@ class VisualDetector(BaseDetector):
         means["animated_medium"] = 1.0 if (profile.is_animated or is_animated_medium) else 0.0
 
         mask_paths: list[str] = []
-        target_indices = (
-            suspicious[:3] if suspicious else ([inspections[0].index] if inspections else [])
+        masks_dir = (
+            Path(usable_paths[0]).parent.parent / "masks" if usable_paths else None
         )
-        for idx in target_indices:
-            if idx < len(usable_paths):
-                frame_p = usable_paths[idx]
-                mask_file = Path(frame_p).parent / f"mask_{idx:03d}.png"
+        if masks_dir:
+            masks_dir.mkdir(parents=True, exist_ok=True)
+            for idx, frame_p in enumerate(usable_paths):
+                frame_name = Path(frame_p).name
+                mask_file = masks_dir / f"mask_{frame_name}"
                 saved = generate_manipulation_mask(frame_p, mask_file)
                 if saved:
                     mask_paths.append(saved)
+                    legacy_file = masks_dir / f"mask_f{idx:03d}.png"
+                    if not legacy_file.exists():
+                        try:
+                            shutil.copy2(saved, legacy_file)
+                        except Exception:
+                            pass
 
         from credo.detectors.face_extractor import get_face_extractor
 

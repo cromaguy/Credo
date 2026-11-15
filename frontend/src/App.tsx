@@ -1094,7 +1094,7 @@ export function App() {
             !(mode === 'analyzing' && activeTab === 'verify')
           }
           onOpenUpdates={() => {
-            openSettings('tools');
+            openSettings('updates');
           }}
           onDismiss={() => setUpdatesDismissed(true)}
         />

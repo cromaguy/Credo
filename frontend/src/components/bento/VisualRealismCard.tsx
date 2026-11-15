@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import { Eye, ArrowUp, ArrowDown, Activity } from 'lucide-react';
 import type { TrustScoreCard } from '../../types/credo';
 
@@ -11,6 +11,8 @@ export const VisualRealismCard: React.FC<VisualRealismCardProps> = ({
   scorecard,
   developerMode,
 }) => {
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+
   const hasData = scorecard !== null;
   const visualDetector = scorecard?.detector_breakdown?.visual_detector;
   const visualScore = visualDetector?.visual_fake_score ?? 0;
@@ -20,16 +22,45 @@ export const VisualRealismCard: React.FC<VisualRealismCardProps> = ({
   const isAnomalous = visualScore > 0.45;
   const modelActive = (visualDetector?.mode ?? 'heuristic') === 'hybrid_model';
 
-  const limeY1 = Math.max(20, Math.min(80, 80 - (naturalRate * 0.5)));
-  const limeY2 = Math.max(15, Math.min(85, limeY1 - 25));
-  const limeY3 = Math.max(25, Math.min(90, limeY1 + 10));
+  const inspections = useMemo(
+    () => visualDetector?.frame_inspections ?? [],
+    [visualDetector?.frame_inspections]
+  );
 
-  const orangeY1 = Math.max(15, Math.min(85, 85 - (anomalyRate * 0.6)));
-  const orangeY2 = Math.max(10, Math.min(90, orangeY1 - (isAnomalous ? 35 : 10)));
-  const orangeY3 = Math.max(20, Math.min(85, orangeY1 + 15));
+  const { points, linePath, areaPath, flaggedDots } = useMemo(() => {
+    if (inspections.length === 0) {
+      const y1 = Math.max(20, Math.min(80, 80 - naturalRate * 0.5));
+      const y2 = Math.max(15, Math.min(85, y1 - 25));
+      const y3 = Math.max(25, Math.min(90, y1 + 10));
+      return {
+        points: [],
+        linePath: `M 0 ${y1} Q 60 ${y2}, 120 ${y1} T 240 ${y3} T 300 ${y2}`,
+        areaPath: '',
+        flaggedDots: [],
+      };
+    }
 
-  const limePath = `M 0 ${limeY1} Q 60 ${limeY2}, 120 ${limeY1} T 240 ${limeY3} T 300 ${limeY2}`;
-  const orangePath = `M 0 ${orangeY1} Q 50 ${orangeY2}, 140 ${orangeY1} T 230 ${orangeY3} T 300 ${orangeY1}`;
+    const n = inspections.length;
+    const pts = inspections.map((insp, i) => {
+      const x = (i / Math.max(1, n - 1)) * 300;
+      const y = Math.max(10, Math.min(90, 90 - (1 - insp.fake_probability) * 75));
+      const anomY = Math.max(10, Math.min(90, 90 - insp.fake_probability * 75));
+      return { x, y, anomY, insp };
+    });
+
+    const pathD = pts.reduce(
+      (acc, p, i) => (i === 0 ? `M ${p.x.toFixed(1)} ${p.y.toFixed(1)}` : `${acc} L ${p.x.toFixed(1)} ${p.y.toFixed(1)}`),
+      ''
+    );
+
+    const areaD = `${pathD} L 300 95 L 0 95 Z`;
+
+    const flagged = pts.filter((p) => p.insp.fake_probability >= 0.5);
+
+    return { points: pts, linePath: pathD, areaPath: areaD, flaggedDots: flagged };
+  }, [inspections, naturalRate]);
+
+  const activeHover = hoveredIdx !== null && points[hoveredIdx] ? points[hoveredIdx] : null;
 
   return (
     <div className="flex flex-col justify-between flex-1 select-none">
@@ -76,7 +107,19 @@ export const VisualRealismCard: React.FC<VisualRealismCardProps> = ({
           viewBox="0 0 300 100"
           preserveAspectRatio="none"
           className="w-full h-full overflow-visible"
+          onMouseLeave={() => setHoveredIdx(null)}
         >
+          <defs>
+            <linearGradient id="visualGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--accent-lime)" stopOpacity="0.30" />
+              <stop offset="100%" stopColor="var(--accent-lime)" stopOpacity="0.0" />
+            </linearGradient>
+            <linearGradient id="visualLineGrad" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="var(--accent-lime)" />
+              <stop offset="100%" stopColor={isAnomalous ? 'var(--accent-orange)' : 'var(--accent-lime)'} />
+            </linearGradient>
+          </defs>
+
           <line x1="0" y1="25" x2="300" y2="25" stroke="var(--border-subtle)" strokeDasharray="3 3" />
           <line x1="0" y1="50" x2="300" y2="50" stroke="var(--border-subtle)" strokeDasharray="3 3" />
           <line x1="0" y1="75" x2="300" y2="75" stroke="var(--border-subtle)" strokeDasharray="3 3" />
@@ -94,33 +137,108 @@ export const VisualRealismCard: React.FC<VisualRealismCardProps> = ({
             />
           ) : (
             <>
+              {areaPath && (
+                <path d={areaPath} fill="url(#visualGrad)" className="transition-all duration-300" />
+              )}
+
               <path
-                d={orangePath}
+                d={linePath}
                 fill="none"
-                stroke="var(--accent-orange)"
-                strokeWidth={isAnomalous ? '3' : '1.5'}
-                strokeOpacity={isAnomalous ? '1' : '0.4'}
+                stroke="url(#visualLineGrad)"
+                strokeWidth="2.5"
                 strokeLinecap="round"
+                strokeLinejoin="round"
                 className="transition-all duration-300"
               />
 
-              <path
-                d={limePath}
-                fill="none"
-                stroke="var(--accent-lime)"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                className="transition-all duration-300"
-              />
+              {flaggedDots.map((pt, i) => (
+                <circle
+                  key={i}
+                  cx={pt.x}
+                  cy={pt.y}
+                  r="3.5"
+                  className="fill-[var(--accent-orange)] stroke-[var(--bg-surface)] stroke-1 animate-pulse"
+                />
+              ))}
+
+              {points.map((pt, idx) => (
+                <rect
+                  key={idx}
+                  x={Math.max(0, pt.x - 5)}
+                  y="0"
+                  width="10"
+                  height="100"
+                  fill="transparent"
+                  className="cursor-pointer"
+                  onMouseEnter={() => setHoveredIdx(idx)}
+                />
+              ))}
+
+              {activeHover && (
+                <g className="transition-all duration-100">
+                  <line
+                    x1={activeHover.x}
+                    y1="0"
+                    x2={activeHover.x}
+                    y2="95"
+                    stroke="var(--text-muted)"
+                    strokeWidth="1"
+                    strokeDasharray="2 2"
+                  />
+                  <circle
+                    cx={activeHover.x}
+                    cy={activeHover.y}
+                    r="4"
+                    fill={activeHover.insp.fake_probability >= 0.5 ? 'var(--accent-orange)' : 'var(--accent-lime)'}
+                    stroke="var(--bg-app)"
+                    strokeWidth="1.5"
+                  />
+                </g>
+              )}
             </>
           )}
         </svg>
+
+        {activeHover && (
+          <div
+            className="absolute top-1 pointer-events-none transform -translate-x-1/2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--bg-surface-acrylic)] backdrop-blur-xl border border-[var(--border-subtle)] text-[11px] font-mono text-[var(--text-primary)] shadow-xl whitespace-nowrap z-30 animate-fade-in"
+            style={{
+              left: `${Math.max(12, Math.min(88, (activeHover.x / 300) * 100))}%`,
+            }}
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                activeHover.insp.fake_probability >= 0.5
+                  ? 'bg-[var(--accent-orange)] animate-pulse'
+                  : 'bg-[var(--accent-lime)]'
+              }`}
+            />
+            <span className="font-bold text-[var(--text-primary)]">
+              #{activeHover.insp.index}
+            </span>
+            {activeHover.insp.timestamp_s != null && (
+              <span className="text-[var(--text-muted)] font-sans">
+                {activeHover.insp.timestamp_s.toFixed(1)}s
+              </span>
+            )}
+            <span className="text-[var(--text-muted)] opacity-40">·</span>
+            <span
+              className={`font-semibold ${
+                activeHover.insp.fake_probability >= 0.5
+                  ? 'text-[var(--accent-orange)]'
+                  : 'text-[var(--accent-lime)]'
+              }`}
+            >
+              {(activeHover.insp.fake_probability * 100).toFixed(0)}% fake
+            </span>
+          </div>
+        )}
 
         <div className="absolute top-2 right-2 flex items-center gap-1.5 text-[11px] font-mono text-[var(--text-muted)]">
           <Activity className={`w-3 h-3 ${hasData ? 'text-[var(--accent-lime)]' : 'text-[var(--text-muted)]'}`} />
           <span>
             {hasData
-              ? `Radial FFT: ${forgeryType} · ${modelActive ? 'HF model' : 'heuristic only'}`
+              ? `Radial FFT: ${forgeryType} · ${inspections.length > 0 ? `${inspections.length} frames plotted` : modelActive ? 'HF model' : 'heuristic'}`
               : 'Standby'}
           </span>
         </div>

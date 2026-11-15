@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Activity } from 'lucide-react';
 import type { TrustScoreCard } from '../../types/credo';
 
@@ -11,6 +11,8 @@ export const CapsuleEqualizerCard: React.FC<CapsuleEqualizerCardProps> = ({
   scorecard,
   developerMode,
 }) => {
+  const [hoveredCol, setHoveredCol] = useState<number | null>(null);
+
   const hasData = scorecard !== null;
 
   let columns: Array<{
@@ -45,6 +47,22 @@ export const CapsuleEqualizerCard: React.FC<CapsuleEqualizerCardProps> = ({
     const overallScore = Math.max(1, Math.min(99, Math.round(scorecard.credibility_score * 100)));
     const syncLagMs = splice?.sync_offset_ms || 0;
 
+    const cutoffVal = audio?.spectral_anomaly_freq_khz != null
+      ? `${audio.spectral_anomaly_freq_khz.toFixed(1)}k`
+      : typeof audio?.metrics?.cutoff_khz === 'number'
+      ? `${audio.metrics.cutoff_khz.toFixed(0)}k`
+      : 'Nominal';
+
+    const vocoderVal = audio?.vocoder_type || (audio?.voice_clone_label ? 'Synth' : 'Human');
+
+    const claimConfVal = claim?.claim_confidence != null
+      ? `${Math.round(claim.claim_confidence * 100)}%`
+      : `${claimTruth}%`;
+
+    const overallConfVal = scorecard.confidence_level != null
+      ? `${Math.round(scorecard.confidence_level * 100)}%`
+      : `${overallScore}%`;
+
     columns = [
       {
         label: 'Visual Realism',
@@ -63,8 +81,8 @@ export const CapsuleEqualizerCard: React.FC<CapsuleEqualizerCardProps> = ({
       },
       {
         label: 'Vocoder Cutoff',
-        top: { val: audio?.spectral_anomaly_freq_khz ? `${audio.spectral_anomaly_freq_khz}k` : '15k', color: audio?.voice_clone_label ? 'orange' : 'green' },
-        bottom: { val: audio?.voice_clone_label ? 'Synth' : 'Human', color: audio?.voice_clone_label ? 'orange' : 'green' },
+        top: { val: cutoffVal, color: audio?.voice_clone_label ? 'orange' : 'green' },
+        bottom: { val: vocoderVal, color: audio?.voice_clone_label ? 'orange' : 'green' },
       },
       {
         label: 'Detected Cuts',
@@ -82,12 +100,12 @@ export const CapsuleEqualizerCard: React.FC<CapsuleEqualizerCardProps> = ({
       {
         label: 'Fact Veracity',
         top: { val: claimTruth, color: claimTruth > 60 ? 'green' : 'orange', tall: true },
-        bottom: { val: Math.round((1 - (claim?.claim_confidence ?? 0.5)) * 100), color: 'neutral' },
+        bottom: { val: claimConfVal, color: 'neutral' },
       },
       {
         label: 'Overall Trust',
         top: { val: overallScore, color: overallScore > 50 ? 'green' : 'orange', tall: true },
-        bottom: { val: Math.round((scorecard.confidence_level || 0.9) * 100), color: 'neutral' },
+        bottom: { val: overallConfVal, color: 'neutral' },
       },
     ];
 
@@ -95,6 +113,8 @@ export const CapsuleEqualizerCard: React.FC<CapsuleEqualizerCardProps> = ({
     validCount = columns.filter((c) => c.top.color === 'green').length + columns.filter((c) => c.bottom.color === 'green').length;
     anomalyCount = columns.filter((c) => c.top.color === 'orange').length + columns.filter((c) => c.bottom.color === 'orange').length;
   }
+
+  const activeCol = hoveredCol !== null && columns[hoveredCol] ? columns[hoveredCol] : null;
 
   return (
     <div className="flex flex-col justify-between flex-1 select-none">
@@ -123,17 +143,18 @@ export const CapsuleEqualizerCard: React.FC<CapsuleEqualizerCardProps> = ({
       ) : (
         <div className="relative flex items-center justify-between gap-2 h-44">
           {columns.map((col, idx) => {
+            const isHovered = hoveredCol === idx;
             const getPillStyle = (item: { color: string; tall?: boolean }) => {
               const isGreen = item.color === 'green';
               const isOrange = item.color === 'orange';
 
               return {
                 bg: isGreen
-                  ? 'bg-[var(--accent-lime)] text-on-accent'
+                  ? 'bg-[var(--accent-lime)] text-on-accent shadow-xs'
                   : isOrange
-                  ? 'bg-[var(--accent-orange)] text-on-accent'
-                  : 'bg-[var(--bg-pill)] text-[var(--text-primary)]',
-                height: item.tall ? 'h-16' : 'h-11',
+                  ? 'bg-[var(--accent-orange)] text-on-accent shadow-xs'
+                  : 'bg-[var(--bg-pill)] text-[var(--text-primary)] border border-[var(--border-subtle)]',
+                height: item.tall ? 'h-14 sm:h-16' : 'h-10 sm:h-11',
               };
             };
 
@@ -143,25 +164,64 @@ export const CapsuleEqualizerCard: React.FC<CapsuleEqualizerCardProps> = ({
             return (
               <div
                 key={idx}
-                className="relative flex-1 flex flex-col items-center justify-between h-full group/stem"
-                title={`${col.label}: Top ${col.top.val} / Bottom ${col.bottom.val}`}
+                className="relative flex-1 flex flex-col items-center justify-between h-full group/stem cursor-pointer"
+                onMouseEnter={() => setHoveredCol(idx)}
+                onMouseLeave={() => setHoveredCol(null)}
               >
-                <div className="absolute inset-y-0 w-[1px] bg-[var(--border-subtle)]" />
+                <div
+                  className={`absolute inset-y-0 w-[1.5px] transition-colors duration-150 ${
+                    isHovered ? 'bg-[var(--accent-lime)]' : 'bg-[var(--border-subtle)]'
+                  }`}
+                />
 
                 <div
-                  className={`relative z-10 w-7 sm:w-8 ${topStyle.height} rounded-full ${topStyle.bg} flex items-center justify-center font-bold text-[10px] sm:text-[11px] font-display hover:scale-105 transition-transform duration-150 cursor-pointer`}
+                  className={`relative z-10 w-7 sm:w-8 ${topStyle.height} rounded-full ${topStyle.bg} flex items-center justify-center font-bold text-[10px] sm:text-[11px] font-display transition-transform duration-150 ${
+                    isHovered ? 'scale-110 shadow-md ring-2 ring-[var(--accent-lime)]/30' : ''
+                  }`}
                 >
                   {col.top.val}
                 </div>
 
                 <div
-                  className={`relative z-10 w-7 sm:w-8 ${bottomStyle.height} rounded-full ${bottomStyle.bg} flex items-center justify-center font-bold text-[10px] sm:text-[11px] font-display hover:scale-105 transition-transform duration-150 cursor-pointer`}
+                  className={`relative z-10 w-7 sm:w-8 ${bottomStyle.height} rounded-full ${bottomStyle.bg} flex items-center justify-center font-bold text-[10px] sm:text-[11px] font-display transition-transform duration-150 ${
+                    isHovered ? 'scale-110 shadow-md ring-2 ring-[var(--accent-orange)]/30' : ''
+                  }`}
                 >
                   {col.bottom.val}
                 </div>
               </div>
             );
           })}
+
+          {activeCol && (
+            <div
+              className="absolute -top-7 pointer-events-none transform -translate-x-1/2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--bg-surface-acrylic)] backdrop-blur-xl border border-[var(--border-subtle)] text-[11px] font-mono text-[var(--text-primary)] shadow-xl whitespace-nowrap z-30 animate-fade-in"
+              style={{
+                left: `${Math.max(15, Math.min(85, ((hoveredCol! + 0.5) / columns.length) * 100))}%`,
+              }}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  activeCol.top.color === 'orange'
+                    ? 'bg-[var(--accent-orange)] animate-pulse'
+                    : 'bg-[var(--accent-lime)]'
+                }`}
+              />
+              <span className="font-bold text-[var(--text-primary)]">{activeCol.label}</span>
+              <span className="text-[var(--text-muted)] opacity-40">·</span>
+              <span
+                className={`font-semibold ${
+                  activeCol.top.color === 'orange'
+                    ? 'text-[var(--accent-orange)]'
+                    : 'text-[var(--accent-lime)]'
+                }`}
+              >
+                Top: {activeCol.top.val}
+              </span>
+              <span className="text-[var(--text-muted)] opacity-40">/</span>
+              <span className="text-[var(--text-secondary)] font-sans">Base: {activeCol.bottom.val}</span>
+            </div>
+          )}
         </div>
       )}
 

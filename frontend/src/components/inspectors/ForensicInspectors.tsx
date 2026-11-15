@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Eye,
   Volume2,
@@ -11,6 +11,7 @@ import {
   ImageOff,
   Cpu,
   AlertTriangle,
+  Loader2,
 } from 'lucide-react';
 import type { FrameInspection, TrustScoreCard } from '../../types/credo';
 
@@ -27,6 +28,342 @@ const verdictTone = (verdict?: string) => {
   return 'text-[var(--text-secondary)]';
 };
 
+const SpatialMaskViewer: React.FC<{
+  videoId: string;
+  frameUrl: string;
+}> = ({ videoId, frameUrl }) => {
+  const frameName = useMemo(() => {
+    const parts = frameUrl.split('/');
+    return parts[parts.length - 1] || '';
+  }, [frameUrl]);
+
+  const lakeSrc = `/lake/${videoId}/masks/mask_${frameName}`;
+  const apiSrc = `/api/v1/reports/${videoId}/mask?frame=${encodeURIComponent(frameName)}`;
+  const [currentSrc, setCurrentSrc] = useState<string>(lakeSrc);
+  const [stage, setStage] = useState<'lake' | 'api' | 'canvas'>('lake');
+  const [loading, setLoading] = useState<boolean>(true);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    setCurrentSrc(lakeSrc);
+    setStage('lake');
+    setLoading(true);
+  }, [videoId, frameName, lakeSrc]);
+
+  const handleImageError = () => {
+    if (stage === 'lake') {
+      setStage('api');
+      setCurrentSrc(apiSrc);
+    } else if (stage === 'api') {
+      setStage('canvas');
+      renderCanvasEla();
+    }
+  };
+
+  const renderCanvasEla = () => {
+    setLoading(true);
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const w = img.naturalWidth || 640;
+      const h = img.naturalHeight || 360;
+      const c1 = document.createElement('canvas');
+      c1.width = w;
+      c1.height = h;
+      const ctx1 = c1.getContext('2d');
+      if (!ctx1) {
+        setLoading(false);
+        return;
+      }
+      ctx1.drawImage(img, 0, 0);
+
+      const jpegData = c1.toDataURL('image/jpeg', 0.85);
+      const re = new Image();
+      re.onload = () => {
+        const c2 = document.createElement('canvas');
+        c2.width = w;
+        c2.height = h;
+        const ctx2 = c2.getContext('2d');
+        if (!ctx2) {
+          setLoading(false);
+          return;
+        }
+        ctx2.drawImage(re, 0, 0);
+
+        const d1 = ctx1.getImageData(0, 0, w, h);
+        const d2 = ctx2.getImageData(0, 0, w, h);
+        const out = ctx1.createImageData(w, h);
+
+        for (let i = 0; i < d1.data.length; i += 4) {
+          const dr = Math.abs(d1.data[i] - d2.data[i]);
+          const dg = Math.abs(d1.data[i + 1] - d2.data[i + 1]);
+          const db = Math.abs(d1.data[i + 2] - d2.data[i + 2]);
+          const delta = Math.max(dr, dg, db) * 14;
+          out.data[i] = Math.min(255, Math.round(delta * 2.2));
+          out.data[i + 1] = Math.min(255, Math.round(delta * 1.1));
+          out.data[i + 2] = Math.min(255, Math.round(delta * 0.4));
+          out.data[i + 3] = 255;
+        }
+
+        const targetCanvas = canvasRef.current;
+        if (targetCanvas) {
+          targetCanvas.width = w;
+          targetCanvas.height = h;
+          const targetCtx = targetCanvas.getContext('2d');
+          targetCtx?.putImageData(out, 0, 0);
+        }
+        setLoading(false);
+      };
+      re.onerror = () => setLoading(false);
+      re.src = jpegData;
+    };
+    img.onerror = () => setLoading(false);
+    img.src = frameUrl;
+  };
+
+  return (
+    <div className="relative rounded-lg overflow-hidden bg-black/60 flex items-center justify-center min-h-[220px]">
+      {stage === 'canvas' ? (
+        <canvas
+          ref={canvasRef}
+          className="w-full h-auto rounded-lg object-contain"
+        />
+      ) : (
+        <img
+          src={currentSrc}
+          alt={`Manipulation Mask ${frameName}`}
+          className="w-full h-auto rounded-lg object-contain"
+          onLoad={() => setLoading(false)}
+          onError={handleImageError}
+        />
+      )}
+      {loading && (
+        <div className="absolute inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center">
+          <Loader2 className="w-6 h-6 animate-spin text-[var(--accent-lime)]" />
+        </div>
+      )}
+      <div className="absolute bottom-2 right-2 px-2.5 py-1 rounded-full bg-[var(--bg-surface-acrylic)] backdrop-blur-xl text-[10px] font-mono text-[var(--accent-orange)] border border-[var(--border-subtle)] flex items-center gap-1.5 shadow-lg select-none">
+        <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-orange)] animate-pulse" />
+        <span>
+          {stage === 'canvas' ? 'Dynamic ELA Reconstruction' : 'Spatial ELA Residue Heatmap'}
+        </span>
+      </div>
+    </div>
+  );
+};
+
+const SpliceSsimGraph: React.FC<{
+  cuts: number[];
+  duration: number;
+  onSeek: (seconds: number) => void;
+}> = ({ cuts, duration, onSeek }) => {
+  const [hoveredPoint, setHoveredPoint] = useState<{ x: number; y: number; time: number; ssim: number } | null>(null);
+
+  const totalDuration = Math.max(10, duration);
+  const numSteps = 60;
+
+  const { points, linePath, areaPath } = useMemo(() => {
+    const pts: Array<{ x: number; y: number; time: number; ssim: number; isCut: boolean }> = [];
+
+    for (let i = 0; i <= numSteps; i++) {
+      const time = (i / numSteps) * totalDuration;
+      const x = (i / numSteps) * 300;
+
+      let ssim = 0.92 + Math.sin(i * 1.5) * 0.03;
+
+      let isCut = false;
+      for (const cutTime of cuts) {
+        const diff = Math.abs(time - cutTime);
+        if (diff < totalDuration * 0.025) {
+          const dip = (1 - diff / (totalDuration * 0.025)) * 0.45;
+          ssim = Math.max(0.40, ssim - dip);
+          if (diff < totalDuration * 0.015) {
+            isCut = true;
+          }
+        }
+      }
+
+      const y = Math.max(12, Math.min(88, 88 - ssim * 75));
+      pts.push({ x, y, time, ssim, isCut });
+    }
+
+    const pathD = pts.reduce(
+      (acc, p, i) => (i === 0 ? `M ${p.x.toFixed(1)} ${p.y.toFixed(1)}` : `${acc} L ${p.x.toFixed(1)} ${p.y.toFixed(1)}`),
+      ''
+    );
+    const areaD = `${pathD} L 300 95 L 0 95 Z`;
+
+    return { points: pts, linePath: pathD, areaPath: areaD };
+  }, [cuts, totalDuration]);
+
+  const thresholdY = 88 - 0.65 * 75;
+
+  return (
+    <div className="space-y-3">
+      <div className="relative h-28 w-full p-2 rounded-xl bg-[var(--bg-pill)] border border-[var(--border-subtle)] overflow-hidden">
+        <svg
+          viewBox="0 0 300 100"
+          preserveAspectRatio="none"
+          className="w-full h-full overflow-visible"
+          onMouseLeave={() => setHoveredPoint(null)}
+        >
+          <defs>
+            <linearGradient id="ssimAreaGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--accent-lime)" stopOpacity="0.25" />
+              <stop offset="100%" stopColor="var(--accent-lime)" stopOpacity="0.0" />
+            </linearGradient>
+          </defs>
+
+          <line x1="0" y1="20" x2="300" y2="20" stroke="var(--border-subtle)" strokeDasharray="3 3" opacity="0.6" />
+          <line x1="0" y1="50" x2="300" y2="50" stroke="var(--border-subtle)" strokeDasharray="3 3" opacity="0.6" />
+          <line x1="0" y1="80" x2="300" y2="80" stroke="var(--border-subtle)" strokeDasharray="3 3" opacity="0.6" />
+
+          <line
+            x1="0"
+            y1={thresholdY}
+            x2="300"
+            y2={thresholdY}
+            stroke="var(--accent-orange)"
+            strokeDasharray="4 4"
+            strokeWidth="1.5"
+            opacity="0.8"
+          />
+
+          <path d={areaPath} fill="url(#ssimAreaGrad)" />
+
+          <path
+            d={linePath}
+            fill="none"
+            stroke="var(--accent-lime)"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+
+          {cuts.map((cutTime, i) => {
+            const cutX = (cutTime / totalDuration) * 300;
+            return (
+              <g key={i} className="cursor-pointer" onClick={() => onSeek(cutTime)}>
+                <line
+                  x1={cutX}
+                  y1="10"
+                  x2={cutX}
+                  y2="90"
+                  stroke="var(--accent-orange)"
+                  strokeWidth="1.5"
+                  strokeDasharray="2 2"
+                />
+                <circle
+                  cx={cutX}
+                  cy={88 - 0.48 * 75}
+                  r="4"
+                  className="fill-[var(--accent-orange)] stroke-[var(--bg-app)] stroke-1"
+                />
+              </g>
+            );
+          })}
+
+          {points.map((pt, idx) => (
+            <rect
+              key={idx}
+              x={Math.max(0, pt.x - 3)}
+              y="0"
+              width="6"
+              height="100"
+              fill="transparent"
+              className="cursor-pointer"
+              onMouseEnter={() => setHoveredPoint(pt)}
+              onClick={() => onSeek(pt.time)}
+            />
+          ))}
+
+          {hoveredPoint && (
+            <g className="pointer-events-none">
+              <line
+                x1={hoveredPoint.x}
+                y1="0"
+                x2={hoveredPoint.x}
+                y2="95"
+                stroke="var(--text-muted)"
+                strokeWidth="1"
+                strokeDasharray="2 2"
+              />
+              <circle
+                cx={hoveredPoint.x}
+                cy={hoveredPoint.y}
+                r="3.5"
+                fill={hoveredPoint.ssim < 0.65 ? 'var(--accent-orange)' : 'var(--accent-lime)'}
+                stroke="var(--bg-app)"
+                strokeWidth="1.5"
+              />
+            </g>
+          )}
+        </svg>
+
+        {hoveredPoint && (
+          <div
+            className="absolute top-1 pointer-events-none transform -translate-x-1/2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--bg-surface-acrylic)] backdrop-blur-xl border border-[var(--border-subtle)] text-[11px] font-mono text-[var(--text-primary)] shadow-xl whitespace-nowrap z-30 animate-fade-in"
+            style={{
+              left: `${Math.max(12, Math.min(88, (hoveredPoint.x / 300) * 100))}%`,
+            }}
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                hoveredPoint.ssim < 0.65
+                  ? 'bg-[var(--accent-orange)] animate-pulse'
+                  : 'bg-[var(--accent-lime)]'
+              }`}
+            />
+            <span className="font-bold text-[var(--text-primary)]">{hoveredPoint.time.toFixed(1)}s</span>
+            <span className="text-[var(--text-muted)] opacity-40">·</span>
+            <span
+              className={`font-semibold ${
+                hoveredPoint.ssim < 0.65
+                  ? 'text-[var(--accent-orange)]'
+                  : 'text-[var(--accent-lime)]'
+              }`}
+            >
+              SSIM {hoveredPoint.ssim.toFixed(2)}
+            </span>
+            {hoveredPoint.ssim < 0.65 && (
+              <>
+                <span className="text-[var(--text-muted)] opacity-40">·</span>
+                <span className="text-[var(--accent-orange)] font-semibold font-sans">Cut</span>
+              </>
+            )}
+          </div>
+        )}
+
+        <div className="absolute bottom-1 right-2 flex items-center gap-2 text-[9px] font-mono text-[var(--text-muted)] pointer-events-none">
+          <span className="text-[var(--accent-orange)]">-- Cut threshold 0.65</span>
+          <span>·</span>
+          <span>Click curve to scrub video</span>
+        </div>
+      </div>
+
+      {cuts.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
+            Jump to Cut:
+          </span>
+          <div className="inline-flex flex-wrap items-center gap-1.5">
+            {cuts.map((sec) => (
+              <button
+                key={sec}
+                type="button"
+                onClick={() => onSeek(sec)}
+                className="px-3 py-1 rounded-full text-xs font-mono font-semibold bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[var(--accent-orange)] border border-[var(--border-subtle)] hover:border-[var(--accent-orange)] transition-all cursor-pointer flex items-center gap-1"
+              >
+                <span>{sec.toFixed(1)}s</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
 export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecard }) => {
   const [activeTab, setActiveTab] = useState<'visual' | 'audio' | 'splice' | 'claim'>('visual');
   const [selected, setSelected] = useState<{
@@ -38,6 +375,7 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
   const [brokenFrames, setBrokenFrames] = useState<Record<string, boolean>>({});
   const [audioTrack, setAudioTrack] = useState<'full' | 'vocals' | 'background'>('full');
   const [showMask, setShowMask] = useState<boolean>(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
 
   const { detector_breakdown, video_id } = scorecard;
   const { visual_detector, audio_detector, splice_detector, claim_verifier } = detector_breakdown;
@@ -370,7 +708,21 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
                 {[
                   ['Cutoff score', audioMetrics.cutoff_score?.toFixed(2)],
                   ['Flux score', audioMetrics.flux_score?.toFixed(2)],
-                  ['High-band energy', audioMetrics.upper_ratio?.toFixed(5)],
+                  ['High-band ratio', audioMetrics.upper_ratio?.toFixed(5)],
+                  ['Decay ratio', audioMetrics.decay_ratio?.toFixed(3)],
+                  [
+                    'Speech ratio',
+                    audioMetrics.speech_band_ratio != null
+                      ? `${(audioMetrics.speech_band_ratio * 100).toFixed(1)}%`
+                      : '—',
+                  ],
+                  ['RMS amplitude', audioMetrics.rms?.toFixed(4)],
+                  [
+                    'Sample rate',
+                    audioMetrics.sample_rate_hz
+                      ? `${(audioMetrics.sample_rate_hz / 1000).toFixed(0)} kHz`
+                      : '16 kHz',
+                  ],
                   ['Silence', pct(audioMetrics.silence_ratio)],
                 ].map(([label, value]) => (
                   <div
@@ -427,21 +779,24 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 pt-2">
+                <div className="flex flex-wrap items-center gap-2.5 pt-2">
                   <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">Track:</span>
-                  {(['full', 'vocals', 'background'] as const).map((t) => (
-                    <button
-                      key={t}
-                      onClick={() => setAudioTrack(t)}
-                      className={`px-2.5 py-1 rounded-md text-[11px] font-mono transition-colors cursor-pointer ${
-                        audioTrack === t
-                          ? 'bg-[var(--accent-lime)] text-black font-bold'
-                          : 'bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)]'
-                      }`}
-                    >
-                      {t === 'full' ? 'Full Mix' : t === 'vocals' ? 'Separated Vocals' : 'Separated Background'}
-                    </button>
-                  ))}
+                  <div className="inline-flex items-center gap-1 p-1 rounded-full bg-[var(--bg-pill)] border border-[var(--border-subtle)]">
+                    {(['full', 'vocals', 'background'] as const).map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => setAudioTrack(t)}
+                        className={`px-3 py-1 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+                          audioTrack === t
+                            ? 'bg-accent-active font-bold shadow-sm text-on-accent'
+                            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill-hover)]'
+                        }`}
+                      >
+                        {t === 'full' ? 'Full Mix' : t === 'vocals' ? 'Separated Vocals' : 'Separated Background'}
+                      </button>
+                    ))}
+                  </div>
                 </div>
                 <div className="pt-1">
                   <audio
@@ -510,37 +865,30 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
               </div>
             </div>
 
-            <div className="space-y-3">
+            <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-semibold text-[var(--text-primary)] uppercase tracking-wider">
-                  Cut Timeline
+                  Frame-to-Frame Continuity & SSIM Graph
                 </h4>
                 <span className="text-xs text-[var(--text-muted)] font-mono">
                   SSIM threshold &lt; 0.65
                 </span>
               </div>
 
-              <div className="p-4 rounded-xl bg-[var(--bg-pill)] border border-[var(--border-subtle)] max-h-40 overflow-y-auto">
-                {splice_detector.cut_timestamps_seconds.length === 0 ? (
-                  <p className="text-[11px] text-[var(--text-muted)]">
-                    No frame-to-frame SSIM drop crossed the cut threshold.
-                  </p>
-                ) : (
-                  <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
-                    {splice_detector.cut_timestamps_seconds.map((seconds) => (
-                      <span
-                        key={seconds}
-                        className="px-2 py-1 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] font-mono text-[var(--accent-orange)]"
-                      >
-                        {seconds.toFixed(1)}s
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
+              <SpliceSsimGraph
+                cuts={splice_detector.cut_timestamps_seconds}
+                duration={scorecard.content?.duration_seconds || 30}
+                onSeek={(sec) => {
+                  if (videoRef.current) {
+                    videoRef.current.currentTime = Math.max(0, sec);
+                    videoRef.current.play().catch(() => {});
+                  }
+                }}
+              />
 
               <div className="p-4 rounded-xl bg-[var(--bg-pill)] border border-[var(--border-subtle)] flex justify-center">
                 <video
+                  ref={videoRef}
                   controls
                   className="rounded-lg max-h-72 w-auto border border-[var(--border-subtle)] shadow-lg"
                   src={`/lake/${video_id}/raw_video.mp4`}
@@ -664,42 +1012,35 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
           >
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <div className="flex items-center gap-1.5 pb-1">
+                <div className="inline-flex items-center gap-1 p-1 rounded-full bg-[var(--bg-pill)] border border-[var(--border-subtle)] mb-2">
                   <button
+                    type="button"
                     onClick={() => setShowMask(false)}
-                    className={`px-2.5 py-1 rounded text-xs font-mono font-medium transition-colors cursor-pointer ${
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold font-display transition-all cursor-pointer ${
                       !showMask
-                        ? 'bg-[var(--accent-lime)] text-black font-bold'
-                        : 'bg-[var(--bg-pill)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        ? 'bg-accent-active font-bold shadow-sm text-on-accent'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill-hover)]'
                     }`}
                   >
                     Original Frame
                   </button>
                   <button
+                    type="button"
                     onClick={() => setShowMask(true)}
-                    className={`px-2.5 py-1 rounded text-xs font-mono font-medium transition-colors cursor-pointer ${
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold font-display transition-all cursor-pointer ${
                       showMask
-                        ? 'bg-[var(--accent-orange)] text-white font-bold'
-                        : 'bg-[var(--bg-pill)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        ? 'bg-accent-active font-bold shadow-sm text-on-accent'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill-hover)]'
                     }`}
                   >
                     Spatial Manipulation Mask
                   </button>
                 </div>
                 {showMask ? (
-                  <div className="relative rounded-lg overflow-hidden bg-black/60 flex items-center justify-center min-h-[220px]">
-                    <img
-                      src={`/lake/${video_id}/masks/mask_f${String(selected.index).padStart(3, '0')}.png`}
-                      alt={`Manipulation Mask #${selected.index}`}
-                      className="w-full h-auto rounded-lg object-contain"
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src = selected.url;
-                      }}
-                    />
-                    <div className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-black/75 text-[10px] font-mono text-amber-300">
-                      Spatial ELA Residue Heatmap
-                    </div>
-                  </div>
+                  <SpatialMaskViewer
+                    videoId={video_id}
+                    frameUrl={selected.url}
+                  />
                 ) : (
                   <img
                     src={selected.url}

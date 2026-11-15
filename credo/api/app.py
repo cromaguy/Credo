@@ -3,6 +3,7 @@ real-time SSE job streaming, media serving, and model configuration.
 """
 
 import asyncio
+from contextlib import asynccontextmanager
 import json
 import logging
 import os
@@ -30,7 +31,7 @@ from fastapi import (
     status,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import PlainTextResponse, StreamingResponse
+from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, HttpUrl
 
@@ -91,10 +92,24 @@ pipeline = CredoPipeline()
 retention_worker = RetentionWorker()
 job_manager = JobManager(pipeline=pipeline)
 
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Manages application startup and clean background worker termination."""
+    retention_worker.start()
+    try:
+        yield
+    finally:
+        logger.info("Credo backend shutting down. Terminating worker pools...")
+        retention_worker.stop()
+        job_manager.shutdown()
+
+
 app = FastAPI(
     title="Credo Multimodal Verification API",
     description="Automated social media video credibility and forensic analysis API.",
     version=__version__,
+    lifespan=lifespan,
 )
 
 # Middleware is applied inside-out: CORS is added last so it also decorates the
@@ -647,6 +662,79 @@ def get_report_frames(video_id: str, response: Response):
     if real_frames:
         names = real_frames
     return {"video_id": video_id, "frames": names, "count": len(names)}
+
+
+@app.get("/api/v1/reports/{video_id}/mask")
+@app.get("/api/v1/reports/{video_id}/masks/{frame_param:path}")
+def get_report_mask(
+    video_id: str,
+    frame: Optional[str] = None,
+    frame_param: Optional[str] = None,
+):
+    """Returns spatial manipulation mask for a keyframe, generating on-demand if needed."""
+    target_frame = frame or frame_param or ""
+    lake_dir = Path(settings.content_lake_dir) / video_id
+    frames_dir = lake_dir / "frames"
+    masks_dir = lake_dir / "masks"
+    masks_dir.mkdir(parents=True, exist_ok=True)
+
+    if not frames_dir.is_dir():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Frames for video '{video_id}' not found.",
+        )
+
+    all_frames = sorted(
+        p
+        for p in frames_dir.iterdir()
+        if p.is_file()
+        and p.name.startswith("frame_")
+        and p.suffix.lower() in {".png", ".jpg", ".jpeg"}
+    )
+    if not all_frames:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No keyframes found for video '{video_id}'.",
+        )
+
+    frame_p: Optional[Path] = None
+    target_name = Path(target_frame).name
+
+    exact = frames_dir / target_name
+    if exact.is_file():
+        frame_p = exact
+    elif target_name.startswith("mask_"):
+        clean_name = target_name.replace("mask_", "").replace("f", "")
+        if (frames_dir / clean_name).is_file():
+            frame_p = frames_dir / clean_name
+        elif (frames_dir / f"frame_{clean_name}").is_file():
+            frame_p = frames_dir / f"frame_{clean_name}"
+
+    if not frame_p:
+        digits = "".join(ch for ch in target_frame if ch.isdigit())
+        if digits:
+            num = int(digits)
+            if 0 <= num < len(all_frames):
+                frame_p = all_frames[num]
+            elif 1 <= num <= len(all_frames):
+                frame_p = all_frames[num - 1]
+
+    if not frame_p or not frame_p.is_file():
+        frame_p = all_frames[0]
+
+    mask_file = masks_dir / f"mask_{frame_p.name}"
+    if not mask_file.is_file():
+        from credo.detectors.visual_detector import generate_manipulation_mask
+
+        generate_manipulation_mask(str(frame_p), mask_file)
+
+    if mask_file.is_file():
+        return FileResponse(str(mask_file), media_type="image/png")
+
+    raise HTTPException(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail="Failed to generate manipulation mask.",
+    )
 
 
 @app.post("/api/v1/reports/{video_id}/rerun", status_code=status.HTTP_202_ACCEPTED)
@@ -2670,15 +2758,4 @@ if frontend_dist.exists() and frontend_dist.is_dir():
     app.mount("/", StaticFiles(directory=str(frontend_dist), html=True), name="frontend")
 
 
-@app.on_event("startup")
-def on_startup():
-    """Starts the scheduled content-lake retention sweep (roadmap Phase 4)."""
-    retention_worker.start()
 
-
-@app.on_event("shutdown")
-def on_shutdown():
-    """Ensures background threadpools and active tasks terminate cleanly."""
-    logger.info("Credo backend shutting down. Terminating worker pools...")
-    retention_worker.stop()
-    job_manager.shutdown()

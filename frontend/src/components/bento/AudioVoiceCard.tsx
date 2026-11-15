@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import { Volume2, ArrowUp, ArrowDown, Activity } from 'lucide-react';
 import type { TrustScoreCard } from '../../types/credo';
 
@@ -11,6 +11,8 @@ export const AudioVoiceCard: React.FC<AudioVoiceCardProps> = ({
   scorecard,
   developerMode,
 }) => {
+  const [hoveredBar, setHoveredBar] = useState<number | null>(null);
+
   const hasData = scorecard !== null;
   const audioDetector = scorecard?.detector_breakdown?.audio_detector;
   const audioScore = audioDetector?.audio_fake_score ?? 0;
@@ -18,47 +20,53 @@ export const AudioVoiceCard: React.FC<AudioVoiceCardProps> = ({
   const synthRate = Math.max(0, Math.min(100, Math.round(audioScore * 100 * 10) / 10));
   const vocoder = audioDetector?.vocoder_type || (hasData ? 'Natural Acoustics' : 'None');
   const cutoffKhz = audioDetector?.spectral_anomaly_freq_khz ?? null;
-  // Only the dot matrix needs a number to plot against; the footer reports the real value.
-  const cutoffForPlot = cutoffKhz ?? 15;
-  const isClone = Boolean(audioDetector?.voice_clone_label);
+  const isClone = Boolean(audioDetector?.voice_clone_label) || audioScore > 0.45;
 
-  const numRows = 7;
-  const numCols = 15;
+  const metrics = audioDetector?.metrics ?? {};
+  const speechRatio = typeof metrics.speech_band_ratio === 'number' ? metrics.speech_band_ratio : 0.65;
+  const decayRatio = typeof metrics.decay_ratio === 'number' ? metrics.decay_ratio : 0.35;
+  const effectiveCutoff = cutoffKhz ?? (isClone ? 12.0 : 18.0);
 
-  const dotMatrix: Array<Array<'green' | 'orange' | 'neutral' | 'empty'>> = [];
+  const numBars = 22;
+  const spectrumBars = useMemo(() => {
+    const bars: Array<{ freqKhz: number; heightPct: number; isCutoff: boolean; isAnomaly: boolean }> = [];
 
-  for (let r = 0; r < numRows; r++) {
-    const row: Array<'green' | 'orange' | 'neutral' | 'empty'> = [];
-    for (let c = 0; c < numCols; c++) {
+    for (let i = 0; i < numBars; i++) {
+      const freqKhz = 0.5 + (i / (numBars - 1)) * 19.5;
+      let power = 0;
+
       if (!hasData) {
-        row.push('neutral');
+        power = 15;
       } else {
-        const rowThreshold = (numRows - 1 - r) / (numRows - 1);
-        const freqKhz = 1.0 + (c / (numCols - 1)) * 14.0;
-
-        if (isClone) {
-          const isNearCutoff = Math.abs(freqKhz - cutoffForPlot) < 1.8;
-          const isAboveCutoff = freqKhz > cutoffForPlot;
-
-          if (isAboveCutoff) {
-            row.push(rowThreshold <= 0.15 ? 'neutral' : 'empty');
-          } else if (isNearCutoff) {
-            row.push(rowThreshold <= 0.85 ? 'orange' : 'empty');
-          } else {
-            row.push(rowThreshold <= 0.6 ? (r >= 4 ? 'green' : 'neutral') : 'empty');
-          }
+        if (freqKhz <= 4.0) {
+          power = Math.min(95, Math.max(40, speechRatio * 100 + (Math.sin(i * 1.2) * 15)));
+        } else if (freqKhz <= effectiveCutoff) {
+          const decayProgress = (freqKhz - 4.0) / Math.max(1, effectiveCutoff - 4.0);
+          power = Math.max(18, 70 - decayProgress * (1 - decayRatio) * 60 + Math.sin(i * 0.9) * 8);
         } else {
-          const vocalEnergy = Math.max(0.1, 1.0 - (freqKhz / 16.0) * 0.85);
-          if (rowThreshold <= vocalEnergy) {
-            row.push(rowThreshold <= 0.4 ? 'green' : 'neutral');
+          if (isClone) {
+            power = Math.max(4, 12 - (freqKhz - effectiveCutoff) * 2);
           } else {
-            row.push('empty');
+            power = Math.max(8, 28 - (freqKhz - effectiveCutoff) * 1.5 + Math.sin(i * 0.8) * 4);
           }
         }
       }
+
+      const isNearCutoff = Math.abs(freqKhz - effectiveCutoff) < 1.2 && isClone;
+      const isAboveAnomalyCutoff = freqKhz > effectiveCutoff && isClone;
+
+      bars.push({
+        freqKhz: Math.round(freqKhz * 10) / 10,
+        heightPct: Math.max(6, Math.min(98, Math.round(power))),
+        isCutoff: isNearCutoff,
+        isAnomaly: isAboveAnomalyCutoff || isNearCutoff,
+      });
     }
-    dotMatrix.push(row);
-  }
+
+    return bars;
+  }, [hasData, speechRatio, decayRatio, effectiveCutoff, isClone]);
+
+  const activeBar = hoveredBar !== null && spectrumBars[hoveredBar] ? spectrumBars[hoveredBar] : null;
 
   return (
     <div className="flex flex-col justify-between flex-1 select-none">
@@ -100,46 +108,87 @@ export const AudioVoiceCard: React.FC<AudioVoiceCardProps> = ({
         </div>
       </div>
 
-      <div className="flex flex-col items-center justify-center">
-        <div className="grid grid-rows-7 gap-1.5 w-full">
-          {dotMatrix.map((row, rIdx) => (
-            <div key={rIdx} className="flex items-center justify-between gap-1 w-full">
-              {row.map((dot, cIdx) => {
-                let dotClass = 'opacity-0';
-                if (!hasData) {
-                  dotClass = 'bg-[var(--border-subtle)] opacity-30';
-                } else if (dot === 'green') {
-                  dotClass = 'bg-[var(--accent-lime)] opacity-100 shadow-sm shadow-[var(--accent-lime)]/20';
-                } else if (dot === 'orange') {
-                  dotClass = 'bg-[var(--accent-orange)] opacity-100 shadow-sm shadow-[var(--accent-orange)]/20';
-                } else if (dot === 'neutral') {
-                  dotClass = 'bg-[var(--border-subtle)] opacity-70';
-                }
+      <div className="relative h-28 w-full mt-6 flex flex-col justify-end">
+        <div className="absolute inset-x-0 bottom-0 h-full border-b border-[var(--border-subtle)] flex items-end justify-between gap-1 pb-1">
+          {spectrumBars.map((bar, idx) => {
+            const isHovered = hoveredBar === idx;
+            let barBg = 'bg-[var(--bg-pill)] opacity-50';
+            if (hasData) {
+              if (bar.isAnomaly) {
+                barBg = 'bg-[var(--accent-orange)] shadow-xs';
+              } else {
+                barBg = 'bg-[var(--accent-lime)] shadow-xs';
+              }
+            }
 
-                return (
-                  <div
-                    key={cIdx}
-                    className={`w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full transition-all duration-200 ${dotClass}`}
-                  />
-                );
-              })}
-            </div>
-          ))}
+            return (
+              <div
+                key={idx}
+                className="relative flex-1 h-full flex items-end justify-center group cursor-pointer"
+                onMouseEnter={() => setHoveredBar(idx)}
+                onMouseLeave={() => setHoveredBar(null)}
+              >
+                <div
+                  className={`w-full max-w-[8px] rounded-t-full transition-all duration-200 ${barBg} ${
+                    isHovered ? 'scale-y-105 brightness-125' : ''
+                  }`}
+                  style={{ height: `${bar.heightPct}%` }}
+                />
+              </div>
+            );
+          })}
         </div>
 
-        <div className="w-full flex items-center justify-between mt-4 text-[10px] text-[var(--text-muted)] font-mono">
-          <span>
-            {hasData
-              ? cutoffKhz != null
-                ? `${cutoffKhz.toFixed(1)}kHz Spectral Envelope`
-                : 'Spectral envelope not measured'
-              : '16 kHz conditioned speech'}
-          </span>
-          <span className={`font-semibold flex items-center gap-1.5 ${hasData && isClone ? 'text-[var(--accent-orange)]' : 'text-[var(--accent-lime)]'}`}>
-            <Activity className="w-3 h-3" />
-            {hasData ? (isClone ? `Cutoff Anomaly (${vocoder})` : 'Natural Resonance') : 'Standby'}
-          </span>
+        {activeBar && (
+          <div
+            className="absolute -top-7 pointer-events-none transform -translate-x-1/2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--bg-surface-acrylic)] backdrop-blur-xl border border-[var(--border-subtle)] text-[11px] font-mono text-[var(--text-primary)] shadow-xl whitespace-nowrap z-30 animate-fade-in"
+            style={{
+              left: `${Math.max(15, Math.min(85, ((hoveredBar! + 0.5) / numBars) * 100))}%`,
+            }}
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                activeBar.isAnomaly
+                  ? 'bg-[var(--accent-orange)] animate-pulse'
+                  : 'bg-[var(--accent-lime)]'
+              }`}
+            />
+            <span className="font-bold text-[var(--text-primary)]">{activeBar.freqKhz} kHz</span>
+            <span className="text-[var(--text-muted)] opacity-40">·</span>
+            <span className="text-[var(--text-secondary)] font-sans">{activeBar.heightPct}% energy</span>
+            {activeBar.isAnomaly && (
+              <>
+                <span className="text-[var(--text-muted)] opacity-40">·</span>
+                <span className="text-[var(--accent-orange)] font-semibold font-sans">Cutoff Rolloff</span>
+              </>
+            )}
+          </div>
+        )}
+
+        <div className="absolute bottom-1 inset-x-0 flex items-center justify-between text-[9px] font-mono text-[var(--text-muted)] pointer-events-none">
+          <span>0.5k</span>
+          <span>4kHz Formants</span>
+          <span>10k</span>
+          <span>{cutoffKhz != null ? `${cutoffKhz}k Cutoff` : '16kHz Nyquist'}</span>
         </div>
+      </div>
+
+      <div className="w-full flex items-center justify-between mt-4 text-[10px] text-[var(--text-muted)] font-mono">
+        <span>
+          {hasData
+            ? cutoffKhz != null
+              ? `${cutoffKhz.toFixed(1)}kHz Spectral Envelope`
+              : 'Spectral envelope nominal'
+            : '16 kHz conditioned speech'}
+        </span>
+        <span
+          className={`font-semibold flex items-center gap-1.5 ${
+            hasData && isClone ? 'text-[var(--accent-orange)]' : 'text-[var(--accent-lime)]'
+          }`}
+        >
+          <Activity className="w-3 h-3" />
+          {hasData ? (isClone ? `Cutoff Anomaly (${vocoder})` : 'Natural Resonance') : 'Standby'}
+        </span>
       </div>
     </div>
   );

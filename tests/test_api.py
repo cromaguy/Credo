@@ -338,3 +338,29 @@ def test_transcription_settings_endpoints(tmp_path, monkeypatch):
     assert res_data["model"] == "turbo"
     assert res_data["fallback_provider"] == "openai"
     assert res_data["auto_fallback"] is True
+
+
+def test_report_mask_endpoint(tmp_path, monkeypatch):
+    """Verifies that the /api/v1/reports/{video_id}/mask endpoint generates on demand."""
+    from PIL import Image
+
+    lake_dir = tmp_path / "content_lake"
+    monkeypatch.setattr(settings, "content_lake_dir", str(lake_dir))
+
+    resp_404 = client.get("/api/v1/reports/non_existent_vid/mask?frame=frame_0001.png")
+    assert resp_404.status_code == 404
+
+    vid_dir = lake_dir / "vid_test_mask"
+    frames_dir = vid_dir / "frames"
+    frames_dir.mkdir(parents=True, exist_ok=True)
+    frame_path = frames_dir / "frame_0001.png"
+    Image.new("RGB", (64, 64), color="blue").save(frame_path)
+
+    resp_mask = client.get("/api/v1/reports/vid_test_mask/mask?frame=frame_0001.png")
+    assert resp_mask.status_code == 200
+    assert resp_mask.headers["content-type"] == "image/png"
+    assert len(resp_mask.content) > 0
+
+    resp_mask_path = client.get("/api/v1/reports/vid_test_mask/masks/frame_0001.png")
+    assert resp_mask_path.status_code == 200
+    assert resp_mask_path.headers["content-type"] == "image/png"

@@ -46,6 +46,7 @@ weights/
 *.wav
 *.mkv
 *.webm
+*.db
 
 # Frontend
 frontend/node_modules/
