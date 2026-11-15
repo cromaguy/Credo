@@ -36,7 +36,7 @@ WEIGHTS_REGISTRY: Dict[str, WeightEntry] = {
     "mel_resnet": WeightEntry(
         key="mel_resnet",
         relative_path="configs/weights/audio/mel_resnet.pth",
-        sha256="3073cc0e15366aec24fec302682df8c433b692427e10f52a139bc58768284e3a",
+        sha256="f15ec49ed15a650878c64e8356ba56c0d2aa5c5aa9f75e3916d4727d644f56ca",
         size_bytes=1871669,
         description="Mel-ResNet34 neural filterbank audio classifier",
         mirror_filename="mel_resnet.pth",
@@ -44,7 +44,7 @@ WEIGHTS_REGISTRY: Dict[str, WeightEntry] = {
     "aasist": WeightEntry(
         key="aasist",
         relative_path="configs/weights/audio/aasist.pth",
-        sha256="9965ecf8db9ee0b5b6acf11fb720d0b4d379a67a90f74bf573340a85778847c0",
+        sha256="9cf7207bf6f0b048511d0f8f9d9146c816c61cb6e7ee6594bcaa2ab8ef667cb0",
         size_bytes=461197,
         description="AASIST raw-waveform graph attention head",
         mirror_filename="aasist.pth",

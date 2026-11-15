@@ -33,6 +33,7 @@ class FaceExtractor:
 
     def __init__(self):
         self._cascade = None
+        self._yunet = None
         self._initialized = False
 
     def _lazy_init(self) -> None:
@@ -42,11 +43,19 @@ class FaceExtractor:
         try:
             import cv2
 
-            cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
-            if Path(cascade_path).exists():
-                self._cascade = cv2.CascadeClassifier(cascade_path)
+            yunet_model = (
+                Path(__file__).resolve().parent.parent.parent
+                / "configs"
+                / "face_detection_yunet_2023mar.onnx"
+            )
+            if yunet_model.exists() and hasattr(cv2, "FaceDetectorYN_create"):
+                self._yunet = cv2.FaceDetectorYN_create(str(yunet_model), "", (320, 320))
+            elif hasattr(cv2, "CascadeClassifier"):
+                cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
+                if Path(cascade_path).exists():
+                    self._cascade = cv2.CascadeClassifier(cascade_path)
         except Exception as e:
-            logger.debug("OpenCV cascade classifier unavailable: %s", e)
+            logger.debug("Face detector unavailable: %s", e)
 
     def _measure_boundary_inconsistency(
         self, full_img_gray: np.ndarray, x: int, y: int, w: int, h: int
@@ -94,7 +103,19 @@ class FaceExtractor:
                 w_full, h_full = rgb_img.size
 
                 boxes = []
-                if self._cascade is not None:
+                if self._yunet is not None:
+                    try:
+                        self._yunet.setInputSize((w_full, h_full))
+                        np_rgb = np.array(rgb_img)
+                        np_bgr = np_rgb[:, :, ::-1]
+                        _, detected = self._yunet.detect(np_bgr)
+                        if detected is not None and len(detected) > 0:
+                            for face in detected:
+                                bx, by, bw, bh = face[:4]
+                                boxes.append((int(bx), int(by), int(bw), int(bh)))
+                    except Exception as e:
+                        logger.debug("YuNet detect error: %s", e)
+                elif self._cascade is not None:
                     try:
                         detected = self._cascade.detectMultiScale(
                             gray_np, scaleFactor=1.1, minNeighbors=4, minSize=(40, 40)
