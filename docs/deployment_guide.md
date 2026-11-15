@@ -118,13 +118,21 @@ list.
 | `LLM_PROVIDER` | `ollama` | `ollama`, `offline`, `openai`, `anthropic`, `custom_openai` |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Use `host.docker.internal` from a container |
 | `OLLAMA_TIMEOUT` | `300` | Seconds per generation; too low silently favours fallback |
-| `ASR_ENABLED` | `true` | `false` synthesizes a transcript from metadata |
-| `ASR_MODEL` | `turbo` | `tiny`…`large-v3-turbo`; large models are downgraded to `turbo` on CPU |
+| `ASR_ENABLED` | `true` | `false` skips speech recognition; the report records `transcript_source="disabled"` and the claim verifier uses the title |
+| `ASR_MODEL` | `auto` | `auto` resolves from the hardware profile and clip length; `tiny`…`large-v3-turbo` are accepted, and large models are downgraded to `turbo` on CPU |
 | `ASR_TIMEOUT_SECONDS` | `600` | CPU transcription is slow; keep this generous |
-| `ASR_AUTO_FALLBACK` | `true` | Fall back to `ASR_FALLBACK_PROVIDER` |
+| `ASR_AUTO_FALLBACK` | `true` | Fall back to `ASR_FALLBACK_PROVIDER` (`subtitles`, `openai` or `none`); no transcript is synthesised |
 | `ASR_DURATION_MODE` | `capped` | `capped` (first window), `smart_sample` (start/middle/end), `full` |
 | `ASR_MAX_DURATION_SECONDS` | `120` | Window cap for `capped`/`smart_sample` |
 | `FRAME_SAMPLE_COUNT` | `30` | Clamped to 6–120 |
+| `TRANSLATION_ENABLED` | `true` | Translate non-English speech to `TRANSLATION_TARGET_LANGUAGE` (default `en`) |
+| `TRANSLATION_PROVIDER` | `google-translate` | `google-translate`, `local-model` (reserved) or `none` |
+| `TRANSLATION_SOURCE_LANGUAGE` | `auto` | Source language, or `auto` for detection |
+| `TRANSLATION_TARGET_LANGUAGE` | `en` | Target language for the claim verifier |
+| `TRANSLATION_FALLBACK_PROVIDER` | `whisper` | Routing value only; see the fallback note above |
+| `TRANSLATION_AUTO_FALLBACK` | `true` | Fallback names (`whisper`, `google-translate`, `none`) are accepted; only Google performs translation today, so a failed call leaves the text untranslated |
+| `GOOGLE_TRANSLATE_API_KEY` | unset | Optional Cloud Translation key; without it the zero-config endpoint is used |
+| `HUGGINGFACE_API_KEY` | unset | Optional Hugging Face token for gated downloads and hub browsing |
 | `MAX_VIDEO_DURATION_SECONDS` | `2400` | Remote URLs only; `0` disables |
 | `MAX_DOWNLOAD_SIZE_MB` | `1000` | Remote URLs only; `0` disables |
 | `HF_VISUAL_ENABLED` | `true` | Ignored if torch/transformers are absent |
@@ -168,14 +176,19 @@ URLs only (0 disables each); local files and uploads bypass them.
 ```
 data/settings/
 ├── media.json          # frame_sample_count
-├── transcription.json  # ASR provider/model/language/task/fallback
+├── transcription.json  # ASR provider/model/language/task/fallback/duration mode
+├── translation.json    # translation provider/languages/fallback
+├── ingestion.json      # remote duration and download-size caps
 ├── llm.json            # provider, model, base_url  (never API keys)
+├── model_tasks.json    # per-task primary/fallback routing
+├── secrets.json        # dashboard-saved provider keys (mode 0600)
 ├── tools.json          # ffmpeg_path
 └── tool_health.json    # last runs per tool
 ```
 
-API keys entered in the UI are held client-side and passed per job
-(`llm_config.api_key`); they are not written to disk by the backend.
+Provider keys saved from Settings → AI Engine → API Keys go to `secrets.json`
+and override `.env`; a key supplied only in a job's `llm_config` stays with that
+job and is not persisted.
 
 ### Resource sizing
 
@@ -292,14 +305,15 @@ With `auto_verify=false` the response has `job_id: null`.
 | Request | Response |
 |---|---|
 | `GET /api/v1/reports` | `{"reports": [{video_id, title, source_url, platform, credibility_score, verdict, confidence_level, generated_at}]}`, newest first |
-| `GET /api/v1/reports/{video_id}` | Full report JSON, hydrated with `content` and `transcript` when missing |
-| `GET /api/v1/reports/{video_id}/markdown` | `text/plain` Markdown |
+| `GET /api/v1/reports/{video_id}?run_id=` | Full report JSON for the newest run, or one archived run; hydrated with `content` and `transcript` when missing |
+| `GET /api/v1/reports/{video_id}/versions` | `{video_id, versions: [{run_id, generated_at, credibility_score, verdict, confidence_level, manipulation_class}], count}`, newest first |
+| `GET /api/v1/reports/{video_id}/markdown?run_id=` | `text/plain` Markdown, newest or one archived run |
 | `GET /api/v1/reports/{video_id}/frames` | `{"video_id", "frames": ["frame_0001.png", …], "count"}` |
 | `POST /api/v1/reports/{video_id}/rerun` | `202` with a new `job_id`, reusing cached media |
 | `DELETE /api/v1/reports/{video_id}` | Deletes JSON, Markdown, and the lake folder |
 | `DELETE /api/v1/reports` or `/api/v1/cache` | Clears all reports, `vid_*` folders, `uploads`, and in-memory jobs |
 
-Report files are named `report_<video_id>.json` / `.md` in `REPORTS_DIR`.
+Report files are named `report_<video_id>.json` / `.md` in `REPORTS_DIR` and always hold the newest run. Every run is also archived as `reports/history/report_<video_id>__<run_id>.json|.md`; deleting an audit or clearing the cache removes those archives too. An unsafe `run_id` returns `400`, an unknown one `404`.
 
 ### Settings
 
@@ -308,6 +322,9 @@ Report files are named `report_<video_id>.json` / `.md` in `REPORTS_DIR`.
 | `GET/POST /api/v1/settings/media` | `{"frame_sample_count": 6–120}` |
 | `GET /api/v1/settings/transcription` | Current ASR config plus available models/providers/tasks/languages |
 | `POST`/`PUT /api/v1/settings/transcription` | Persist ASR config (`enabled`, `provider`, `model`, `language`, `task`, `auto_fallback`, `fallback_provider`, `duration_mode`, `max_duration_seconds`) |
+| `GET/POST/PUT /api/v1/settings/translation` | Translation enabled/provider/languages/fallback |
+| `GET/POST /api/v1/settings/models/tasks` | Per-task primary/fallback routing, catalogs and recommendations |
+| `POST /api/v1/settings/models/tasks/swap` | Swap primary and fallback for one task |
 | `GET/POST/PUT /api/v1/settings/ingestion` | Remote download caps (`max_video_duration_seconds`, `max_download_size_mb`; `0` = unlimited) |
 | `GET /api/v1/settings/secrets` | Credential status per provider — configured/source/preview, never the value |
 | `PUT/DELETE /api/v1/settings/secrets/{name}` | Save or forget `openai_api_key`, `anthropic_api_key`, `youtube_api_key`, `fact_check_api_key` |
@@ -322,6 +339,14 @@ Report files are named `report_<video_id>.json` / `.md` in `REPORTS_DIR`.
 | Request | Purpose |
 |---|---|
 | `GET /api/v1/system/status` | Report count, lake size (15 s cache), FFmpeg availability, active jobs, retention sweep state |
+| `GET /api/v1/system/hardware` | CPU/GPU/memory profile and Whisper/LLM recommendations |
+| `GET /api/v1/settings/hf/catalog` | Curated local models by task |
+| `GET /api/v1/settings/hf/browse?q&category&sort&limit` | Live Hugging Face Hub search |
+| `GET /api/v1/settings/hf/models` | Downloaded models, tracked pulls and runtime readiness |
+| `POST /api/v1/settings/hf/pull`, `POST .../pulls/cancel` | Start or cancel a background Hugging Face download |
+| `DELETE /api/v1/settings/hf/models` | Delete a cached repository |
+| `GET /api/v1/system/updates`, `/check`, `/tasks`, `POST /apply` | Dependency audit, forced refresh, progress and user-approved installs |
+| `POST /api/v1/auth/token`, `GET /api/v1/database/jobs`, `GET /api/v1/database/audits` | Present but unused by the UI; auth is not enforced (see §7) |
 | `GET /api/v1/system/tools` | FFmpeg/ffprobe, yt-dlp, faster-whisper, CV stack, vision model, plus last run per tool |
 | `GET /api/v1/system/logs?level&q&since_id&limit` | Ring-buffer log records |
 | `DELETE /api/v1/system/logs` | Clear the buffer |
@@ -341,7 +366,10 @@ Report files are named `report_<video_id>.json` / `.md` in `REPORTS_DIR`.
 
 - Report and content-lake formats are plain JSON/directories; no migration tool
   exists. A schema change can make old reports fail `/api/v1/reports/{id}`
-  hydration — regenerate with the rerun endpoint if needed.
+  hydration — regenerate with the rerun endpoint if needed. Reports written
+  before run history existed still load; `/versions` falls back to the canonical
+  file and lists `run_id: "latest"`. Hydration only attaches a transcript that
+  was actually captured; it never synthesises one.
 - Persisted settings are validated on load (`ASR_MODELS`, `LLM_PROVIDERS`, …).
   Unknown values in `data/settings/*.json` are ignored rather than raising.
 - `.venv/.credo-deps-v3` is the launcher's dependency marker; delete it to force a

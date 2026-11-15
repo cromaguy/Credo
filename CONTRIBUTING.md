@@ -141,6 +141,8 @@ Documentation is part of the change:
   README/deployment guide.
 - New endpoint → the API table in
   [docs/deployment_guide.md](docs/deployment_guide.md#5-http-api-reference).
+- Report or run-history change → [docs/architecture.md](docs/architecture.md)
+  §5.4–5.5 and the report rows in the deployment guide.
 - Dataset output change → [docs/dataset_preparation.md](docs/dataset_preparation.md),
   including exact column names.
 - Do not describe unimplemented designs in the present tense. The

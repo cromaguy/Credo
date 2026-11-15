@@ -6,9 +6,9 @@ This roadmap replaces the earlier version, which described every trained file as
 
 ## 0. Verification audit (8 November 2026)
 
-**Method.** Read the orchestrator, detectors, fusion, ingestion, API, task and training code; searched for every reference to each trained artefact outside its trainer; ran the full test suite; inspected the 22 stored reports; examined the weight files and their metrics.
+**Method.** Read the orchestrator, detectors, fusion, ingestion, API, task and training code; searched for every reference to each trained artefact outside its trainer; ran the full test suite; inspected the stored reports; examined the weight files and their metrics.
 
-**Test result.** `pytest -q` → **190 passed** in 118.12 s (4 FastAPI deprecation warnings). 22 test modules.
+**Test result (re-run 15 November 2026).** `pytest -q` → **213 passed** in 125.57 s (4 FastAPI deprecation warnings). 26 test modules.
 
 ### Findings
 
@@ -22,8 +22,15 @@ This roadmap replaces the earlier version, which described every trained file as
 | F6 | `MelResNet34Head` marks a randomly initialised network available when the weight file is missing. | `audio_mel_resnet.py::_initialize` loads weights only if the path exists, then sets `available = True` | High (fabricated score risk) |
 | F7 | The rule combiner reads `ingestion.bitrate`, but the schema field is `bitrate_kbps`, so bitrate-based weighting never fires. | `fusion/rule_combiner.py::_weights_for` | Low |
 | F8 | Auth, database and Celery exist but are not wired. No route uses `get_current_user`; the DB is opened only by `scan_worker`; nothing calls `delay`/`apply_async`. | Grep of `credo/api/app.py`, `credo/tasks/` | High for multi-user deployment |
-| F9 | Release metadata is inconsistent: README says 0.3.0 Beta, `pyproject.toml` says 0.2.8a0, the API health example in the deployment guide says 0.2.8 Alpha. | `README.md`, `pyproject.toml`, `docs/deployment_guide.md` | Low |
+| F9 | Release metadata was inconsistent: README said 0.3.0 Beta, `pyproject.toml` said 0.2.8a0, and the deployment guide's health example said 0.2.8 Alpha. All now report 0.3.1 (`0.3.1a0` in packaging form). | `README.md`, `pyproject.toml`, `docs/deployment_guide.md` | Resolved |
 | F10 | Detector scoring in the report of `vid_07c5fccbeb1e` is internally consistent, but the claim transcript is malformed Korean text, which makes the claim verdict unreliable on that sample. | `reports/report_vid_07c5fccbeb1e.md` | Low (data quality) |
+
+**Resolved since the audit (15 November 2026):** F7 is fixed (`_weights_for`
+reads `bitrate_kbps` and applies the compressed-platform profile below 1,500 kbps);
+the synthesised-transcript and placeholder-evidence paths are gone; the audio
+detector derives `voice_clone_label` and `vocoder_type` from the post-blend score;
+and reports are versioned per run under `reports/history/`. Release metadata (F9)
+is aligned at 0.3.1. F2–F6 and F8 remain open.
 
 ### Consequences for the documentation
 
@@ -40,7 +47,8 @@ This roadmap replaces the earlier version, which described every trained file as
 |---|---|---|
 | Level 0: ingestion | `yt-dlp`, ffprobe, local files, content lake, download caps, YouTube Data API provenance | **Working** |
 | Level 1: frames/audio | Seek sampling 6–120 frames, 16 kHz + native WAV, STFT, 128-band mel | **Working** |
-| Level 1: transcription | VTT → faster-whisper turbo int8 → OpenAI Whisper → metadata; duration modes; timeouts | **Working** |
+| Level 1: transcription | VTT → faster-whisper (`auto`/turbo int8) → OpenAI Whisper; duration modes; timeouts; no synthesised fallback | **Working** |
+| Level 1: translation | Google Translate (zero-config or Cloud API); other provider slots are reserved | **Working (Google only)** |
 | Level 2: visual | 6 heuristics + optional HF classifier, per-frame records, ELA masks, face crops, format caps | **Working** |
 | Level 2: visual (ViT/EfficientNet) | Model classes only | **Unused** |
 | Level 2: audio heuristics | Native-rate rolloff and flux, band-limit and silence guards | **Working** |
@@ -70,7 +78,7 @@ This roadmap replaces the earlier version, which described every trained file as
 - Rule combiner, guards, clamp and explanation, covered by `tests/test_fusion.py`.
 - Content lake, retention sweep, download caps, settings persistence and credential storage.
 - SSE job lifecycle and the React workbench.
-- 190 passing tests, including an end-to-end scan on a generated clip.
+- 213 passing tests, including an end-to-end scan on a generated clip.
 
 ---
 
@@ -80,7 +88,7 @@ This roadmap replaces the earlier version, which described every trained file as
 
 1. **Build a measured evaluation set.** Run the pipeline on labelled real clips (public fact-check datasets, FaceForensics++, DFDC, FakeAVCeleb, or a hand-labelled set), store the six features with labels, and report accuracy, EER and calibration on a held-out split. Acceptance: a CSV of measured features, a train/test split by video, and a metrics file that names the source corpus.
 2. **Guard untrained weights (F6).** `MelResNet34Head` must set `available = False` with an error when the weight file is absent or fails to load. Add a test that removes the weight path and asserts the heuristic fallback. Also label the AASIST heuristic fallback as `heuristic`, not as an AASIST score.
-3. **Fix the bitrate branch (F7).** Read `bitrate_kbps` and extend `tests/test_fusion.py` with a low-bitrate Instagram case.
+3. ~~**Fix the bitrate branch (F7).**~~ Done: `_weights_for` reads `bitrate_kbps` and the compressed-platform profile covers a low-bitrate source. A dedicated test case is still worth adding.
 4. **Wire or delete the unused models (F2–F5).** Load the taxonomy classifier and calibrator in `MetaLearner` and surface `manipulation_class`; call SyncNet from `SpliceDetector` with a measured fallback; either use ViT/EfficientNet in the visual vote or remove the modules. Acceptance: each artifact has a caller or is deleted.
 
 ### P1: deployment correctness
@@ -88,7 +96,7 @@ This roadmap replaces the earlier version, which described every trained file as
 5. **Enforce auth.** Apply `require_role("viewer"/"analyst"/"admin")` to the relevant routes, keep the dev bypass behind `CREDO_ENV=development`, and add tests for 401/403.
 6. **Initialise the database and persist jobs.** Create tables in the application lifespan, write job transitions to the database, and read them on restart. This is a prerequisite for more than one API worker.
 7. **Dispatch or remove Celery (F8).** Either enqueue scans when `REDIS_URL` is reachable or remove the Redis service and the Celery dependency. Two half-implemented queue paths are worse than one.
-8. **Align versions (F9)** and add a release check that compares `pyproject.toml`, `credo/__init__.py` and the README.
+8. **Add a release check (F9).** Versions are aligned at 0.3.1; add a CI check that compares `pyproject.toml`, `credo/__init__.py` and `README.md` so they cannot drift again.
 
 ### P2: quality improvements
 
@@ -122,7 +130,7 @@ Credo/
 │   ├── models_config.yaml  reference model settings
 │   └── pipeline_config.yaml reference pipeline settings
 ├── scripts/                dataset builders, trainers, evaluator, harvesters
-├── tests/                  22 modules, 190 tests
+├── tests/                  26 modules, 213 tests
 ├── docs/                   architecture, deployment, training, dataset, onboarding, report
 └── frontend/               React 19 dashboard
 ```

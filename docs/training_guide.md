@@ -122,7 +122,7 @@ Read these as follows:
 
 ### Known defect: missing audio weights
 
-`MelResNet34Head._initialize` constructs the network first, loads the state dict only if the path exists, and then sets `available = True` regardless. When the weight file is missing or fails to load, the detector can therefore score with randomly initialised weights instead of falling back to heuristics. This contradicts the fail-loud policy and should be fixed before the audio neural path is trusted. AASIST avoids the worst case by using a heuristic fallback, but that fallback is labelled as an AASIST score, which is also misleading.
+`MelResNet34Head._initialize` constructs the network first, loads the state dict only if the path exists, and then sets `available = True` regardless. When the weight file is missing or fails to load, the detector can therefore score with randomly initialised weights instead of falling back to heuristics. This contradicts the fail-loud policy and should be fixed before the audio neural path is trusted. The detector does now derive `voice_clone_label` and `vocoder_type` from the post-blend score, so a blended probability can no longer yield a human label on a flagged track. AASIST avoids the worst case by using a heuristic fallback, but that fallback is labelled as an AASIST score, which is also misleading.
 
 ---
 
@@ -132,6 +132,9 @@ Read these as follows:
 - **Disagreement:** bypassed when `|credibility_model - score_rule| > 0.25`.
 - **Non-compensatory clamp:** any single anomaly at or above 0.85 caps the final credibility at 0.39.
 - **Format calibration:** animation caps the visual score at 0.30 and excludes the still-image classifier; performance formats cap the splice score at 0.30.
+- **Compressed-platform weighting:** TikTok, Instagram, X or a measured bitrate
+  below 1,500 kbps switches the rule combiner to claim 0.32 / visual 0.18 /
+  audio 0.30 / splice 0.20.
 - **Fail-loud:** missing media, a failed decode, or an unavailable required model stops the scan. The exception is the missing-weight case described above.
 
 ---

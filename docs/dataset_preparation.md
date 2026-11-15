@@ -56,7 +56,7 @@ python scripts/generate_dataset_from_links.py --links-file urls.csv --output-dir
 python scripts/generate_dataset_from_links.py --url "https://youtu.be/VIDEO_ID" --label 1 -o ./data
 ```
 
-The script ingests each source, runs preprocessing and the detectors, and writes per-modality features. It reuses the same pipeline as a normal scan, so a failure is a hard failure rather than a skipped row.
+The script ingests each source, runs preprocessing and the detectors, and writes per-modality features. It reuses the same pipeline as a normal scan, so a failure is a hard failure rather than a skipped row. A clip with no usable speech yields `transcript.json` with `source: "none"`; no transcript is synthesised from metadata.
 
 ### 2.3 Labels
 

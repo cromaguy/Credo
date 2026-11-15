@@ -93,7 +93,8 @@ served by the backend, which cannot restart itself.
 ## 3. Day-one verification
 
 ```bash
-# 1. Full pytest suite (190 tests: schemas, detector math, ingestion limits, API, pipeline)
+# 1. Full pytest suite (213 tests across 26 modules: schemas, detector math,
+#    ingestion limits, API, pipeline)
 pytest tests/ -v
 
 # 2. End-to-end scan with console output
@@ -265,8 +266,13 @@ pytest tests/ -k "ollama"
 - CPU `turbo` runs at roughly 2× realtime over the first 120 s of audio, plus model
   load. Raise `ASR_TIMEOUT_SECONDS` (default 600) or choose a smaller model.
 - First run also downloads the model.
-- `ASR_ENABLED=false` writes a metadata-derived transcript instead — useful for
-  plumbing tests, clearly labelled `source: metadata` in the report.
+- `ASR_ENABLED=false` skips recognition entirely: the report records
+  `transcript_source: "disabled"` and the claim verifier falls back to the title.
+  Nothing is synthesised.
+- Non-English speech is translated to English after recognition. If Google
+  Translate is unreachable the transcript falls back to Whisper translate; if that
+  also fails it stays in its source language and `transcript_source` ends with
+  `+degraded_passthrough`.
 
 **Visual detector says `heuristic`**
 - `torch`/`transformers` not installed, or the model could not be downloaded. The
@@ -287,3 +293,8 @@ pytest tests/ -k "ollama"
 **Reports keep old content**
 - `/api/v1/reports` responses are `no-store`, but the UI also appends `?_t=` cache
   busters. If you hit the API directly, disable client caching.
+- Every run is archived under `reports/history/` with its own `run_id`, so a
+  re-run never destroys the previous verdict. Read an older run with
+  `GET /api/v1/reports/{video_id}?run_id=…`, or list them with
+  `/api/v1/reports/{video_id}/versions`. The dashboard does not expose either
+  endpoint yet.

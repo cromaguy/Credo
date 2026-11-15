@@ -18,9 +18,11 @@ Release: **0.3.1 Alpha** across backend and frontend.
 | Acoustic heuristics (rolloff, flux) + optional Mel-ResNet34 and AASIST heads | Working when weights exist |
 | SSIM cuts and audio-visual envelope correlation | Working |
 | Claim verification (Ollama, OpenAI, Anthropic, offline rules) with optional Fact Check and Wikipedia context | Working |
+| Transcript translation (Google Translate zero-config or Cloud API) | Working |
 | Format calibration for animation, stand-up, comedy, music and similar content | Working |
 | XGBoost fusion, RF fallback, saturation/disagreement guards, strong-signal clamp, SHAP | Working |
 | FastAPI service with SSE jobs and React 19 dashboard | Working |
+| Versioned reports (per-run history, newest kept as the canonical file) | Working |
 | Six-class taxonomy classifier | Trained, **not loaded at runtime** |
 | Platform bitrate calibrator | Trained, **not loaded at runtime** |
 | SyncNet audio-visual model | Trained, **not called by the splice detector** |
@@ -34,11 +36,11 @@ The 5,000-sample training suite is generated from parametric distributions, not 
 ## What it does
 
 - **Ingestion**: fetches YouTube Shorts, Instagram Reels, TikTok and X URLs with `yt-dlp`, or copies a local MP4/MKV into `data/content_lake/vid_<12 hex>/`. Remote downloads are bounded by `MAX_VIDEO_DURATION_SECONDS` and `MAX_DOWNLOAD_SIZE_MB`; local files are not capped.
-- **Conditioning**: samples 6–120 frames at `i * duration / N`, extracts 16 kHz mono speech for ASR plus a native-rate track for acoustic forensics, writes a log-power STFT and a 128-band HTK mel tensor, and transcribes with `faster-whisper` (VTT → local → OpenAI → metadata fallback).
+- **Conditioning**: samples 6–120 frames at `i * duration / N`, extracts 16 kHz mono speech for ASR plus a native-rate track for acoustic forensics, writes a log-power STFT and a 128-band HTK mel tensor, transcribes with `faster-whisper` (VTT first, then local, then OpenAI Whisper), and translates non-English speech to English when translation is enabled. A run with no speech records `transcript_source: "none"`; no transcript is invented from the title.
 - **Detection**: runs visual, acoustic and splice detectors concurrently, each recording per-frame or per-measurement evidence and its mode (model or heuristic).
 - **Claim check**: sends the transcript, source metadata and measured detector summary to an LLM; optional Fact Check ClaimReview and Wikipedia lookups supply attributed context and never fail a scan.
 - **Fusion**: six features enter an XGBoost booster. The deterministic rule combiner takes over when weights are missing, the probability saturates, or the two disagree by more than 0.25. A single anomaly at or above 0.85 clamps credibility to 0.39.
-- **Explanation and reporting**: TreeSHAP when the booster decides, linear attribution otherwise; JSON and Markdown reports with an itemized evidence trail.
+- **Explanation and reporting**: TreeSHAP when the booster decides, linear attribution otherwise; JSON and Markdown reports with an itemized evidence trail. Each run is archived under `reports/history/` with its own `run_id`, and the canonical report files always hold the newest run.
 - **Format awareness**: animation, stand-up, comedy, satire, film, music, gaming, dance and trailer content get calibrated weights and caps, with the reason printed in the report.
 
 ---
@@ -58,14 +60,14 @@ Manual start, Docker, and the dev-server supervisor are covered in [docs/onboard
 
 ## Verification
 
-Run on 8 November 2026:
+Run on 15 November 2026:
 
 ```bash
 pytest -q
-# 190 passed in 118.12s
+# 213 passed in 125.57s
 ```
 
-The repository also holds 22 completed audit reports under `reports/`. The full audit of documentation against code, including the defects found, is in [ROADMAP.md](ROADMAP.md#0-verification-audit-8-november-2026).
+The repository also holds 25 completed audit reports under `reports/`, with earlier runs of a re-scanned video kept in `reports/history/`. The full audit of documentation against code, including the defects found, is in [ROADMAP.md](ROADMAP.md#0-verification-audit-8-november-2026).
 
 ---
 

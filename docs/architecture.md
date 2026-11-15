@@ -134,6 +134,7 @@ data/content_lake/
     ├── frames/frame_0001.png …    # 6–120 files
     └── audio/
         ├── speech_conditioned_16k.wav
+        ├── forensic_native.wav
         ├── mel_spectrogram.npy
         └── mel_spectrogram.png
 ```
@@ -191,21 +192,40 @@ inspected for vocoder spectral rolloff heuristics.
 `credo/preprocessing/transcriber.py`, selection order:
 
 1. Any `*.vtt` file already in the video folder is parsed first (source `vtt`).
-2. If `ASR_ENABLED=false`, a transcript is synthesized from the title and
-   description (source `metadata`).
+2. If `ASR_ENABLED=false`, no transcript is produced (`transcript_source="disabled"`)
+   and the claim verifier falls back to the title. Text is never synthesised from
+   the title or description.
 3. Otherwise the configured provider runs:
-   - `faster-whisper` (default): model `turbo`, `compute_type=int8`, `device` from
-     settings, VAD on, word timestamps on. Only the **first 120 s** of audio is
-     transcribed. Runs under a timeout (`ASR_TIMEOUT_SECONDS`, default 600) in a
-     single-worker pool that is shut down without waiting.
+   - `faster-whisper` (default): model from `ASR_MODEL` (`auto` resolves from the
+     hardware profile and clip length; `turbo` is typical), `compute_type=int8`,
+     `device` from settings, VAD on, word timestamps on. Speech coverage follows
+     `ASR_DURATION_MODE`: `capped` (first window), `smart_sample`
+     (start/middle/end windows) or `full`, bounded by
+     `ASR_MAX_DURATION_SECONDS` (default 120). Runs under a timeout
+     (`ASR_TIMEOUT_SECONDS`, default 600) in a single-worker pool that is shut down
+     without waiting.
    - `openai`: OpenAI Whisper API (`whisper-1`, verbose JSON with word timestamps).
    - `subtitles`: requires a VTT file; otherwise it fails into the fallback path.
 4. On failure, if `ASR_AUTO_FALLBACK` is on, the fallback provider is tried:
-   `openai`, `subtitles` (already known absent), `metadata` (synthesize), or
-   `none`. If nothing succeeds, the scan stops with `PipelineToolError`.
+   `openai`, `subtitles` (already known absent), or `none`. If nothing succeeds,
+   the scan stops with `PipelineToolError`.
 
 Large models (`large`, `large-v1`, `large-v2`) are silently calibrated to `turbo`
 on CPU. Models are cached per `(model, compute_type, device)` for the process.
+
+### Translation
+
+`credo/preprocessing/translator.py` runs after transcription when
+`TRANSLATION_ENABLED` is on and the detected speech is not English. The only
+working engine is `google-translate` (zero-config web endpoint, or the Cloud
+Translation API when `GOOGLE_TRANSLATE_API_KEY` is set). `local-model` is a
+reserved slot that raises, and `none` is a passthrough. The fallback provider names
+(`whisper`, `google-translate`, `none`) are validated and stored, but
+`_get_engine` maps everything except Google and `local-model` to the passthrough
+engine, so a failed Google call leaves the text untranslated and the run is tagged
+`fallback_whisper` or `degraded_passthrough`. Translation is best-effort: the scan
+continues and `transcript_source` records what happened. Segment timestamps are
+preserved; word timings inside translated segments are approximate.
 
 ### Data contract — `PreprocessedFeatures`
 
@@ -219,7 +239,7 @@ on CPU. Models are cached per `(model, compute_type, device)` for the process.
 | `mel_filterbank_path` | `.npy` 128-band log-mel tensor (`[128, frames]`) |
 | `transcript_segments` | `TranscriptSegment[]` with word-level timings |
 | `full_transcript_text` | Joined segment text |
-| `transcript_source` | `asr`, `vtt`, `metadata`, `asr_fallback_openai`, or `none` |
+| `transcript_source` | `asr`, `vtt`, `asr_fallback_openai`, `none` (no speech) or `disabled`, with a translation suffix when translation ran (`asr+google-translate`, `asr+fallback_whisper`, `asr+degraded_passthrough`) |
 | `frame_count`, `fps`, `sampling_fps` | Sampling bookkeeping (used for timestamps and sync) |
 | `clip_embeddings_path` | Reserved, always `null` |
 
@@ -312,12 +332,21 @@ duration < 0.5 s, RMS < 1e-3, or > 75 % silence → the score is capped at `0.25
 A native track below 32 kHz is a codec/resample limit, not a vocoder rolloff, so
 the cutoff term is dropped (`Inconclusive_Bandlimited`); music/performance audio
 scores flux only and is capped at 0.45 (`Inconclusive_NonSpeech`).
-`voice_clone_label` is `1` only when the probeable combined score exceeds 0.50,
-and `vocoder_type` is `NeuralVocoder_HiFiGAN` (cutoff ≤ 8.5 kHz),
-`ElevenLabs_Synthetic` otherwise, or `Human_NaturalVocalTract` when not flagged.
-When pretrained deep neural weights (`configs/weights/audio/mel_resnet.pth` and
-`aasist.pth`) are loaded, `mode="hybrid_model"` with `model_id="MelResNet34+AASIST"`;
-otherwise it falls back cleanly to `mode="heuristic"`. One gap remains: `MelResNet34Head` builds an untrained network and marks it available when the weight file is missing, so this fallback is not guaranteed in that case.
+When pretrained weights (`configs/weights/audio/mel_resnet.pth` and
+`aasist.pth`) are loaded, their mean probability is blended into the spectral
+score: `audio_fake_score = 0.5·spectral + 0.5·model`, and the blend is logged as
+`Blended spectral score X with model probability Y to Z.` The mode is
+`hybrid_model` with `model_id` `MelResNet34`, `AASIST` or `MelResNet34+AASIST`;
+without usable weights the detector stays in `mode="heuristic"`.
+
+`voice_clone_label` is `1` only when that **final** score exceeds 0.50, and
+`vocoder_type` is derived from the same final decision, so the label can never
+contradict the score: `NeuralVocoder_HiFiGAN` (cutoff ≤ 8.5 kHz),
+`ElevenLabs_Synthetic` otherwise, `Inconclusive_Bandlimited` when the native rate
+is below 32 kHz, `Inconclusive_NonSpeech` for music/performance audio, or
+`Human_NaturalVocalTract` when not flagged. One gap remains: `MelResNet34Head`
+builds an untrained network and marks it available when the weight file is
+missing, so a random-head probability can still enter the blend.
 
 ### 4.3 Splice / A-V sync — `detectors/splice_detector.py`
 
@@ -352,8 +381,10 @@ Inputs: transcript (or title if there is no speech), title/description, platform
 upload timestamp, duration, and the forensic summary produced by the three
 detectors. The prompt asks for strict JSON:
 `veracity_label`, `claim_confidence`, `reasoning_trace`, `retrieved_evidence`,
-`matched_historical_events`. Evidence strings that look like schema placeholders
-are filtered out and replaced with a generic statement.
+`matched_historical_events`. The verifier never invents citations: model-written evidence strings are
+sanitised, and the offline rule client cites only the heuristic phrase it matched
+(its neutral branch returns an empty list). Only attributed Fact Check and
+Wikipedia results are presented as external sources.
 
 Providers (`create_llm_client`):
 
@@ -439,7 +470,13 @@ profile is available:
 |---|---|---|---|---|
 | Animation / cartoon | 0.50 | 0.10 | 0.20 | 0.20 |
 | Standup / comedy / satire / film / music / performance | 0.45 | 0.15 | 0.20 | 0.20 |
+| Compressed platform (TikTok, Instagram, X, or bitrate < 1,500 kbps) | 0.32 | 0.18 | 0.30 | 0.20 |
 | General / news | 0.25 | 0.30 | 0.25 | 0.20 |
+
+The compressed-platform profile applies when no creative profile matched and the
+source is TikTok/Instagram/X or reports a `bitrate_kbps` below 1,500. Re-encoding on
+those platforms degrades audio and text more than the visual signal, so the audio
+and claim weights rise.
 
 For animation and performance, the strong-signal clamp considers only synthetic
 audio and a refuted claim, because stylised frames and editorial cuts are expected
@@ -473,6 +510,18 @@ detector breakdown, **§5 per-frame visual inspection** (all inspected frames wi
 model AI %, heuristic, FFT, ELA, HF ratio, verdict, plus the three strongest frame
 reasons), and **§6 audio measurement detail**.
 
+### 5.5 Report history
+
+Every run gets a `run_id` (`%Y%m%dT%H%M%S%fZ`) and is archived as
+`reports/history/report_<video_id>__<run_id>.json` and `.md`. The canonical
+`reports/report_<video_id>.json|.md` files are atomically rewritten to hold the
+newest run, so existing readers and globs keep working; writes use a temp file plus
+`os.replace`, so a crash cannot leave half a report. Deleting one audit removes its
+whole run history, and clearing the cache removes `reports/history` too.
+`GET /api/v1/reports/{video_id}/versions` lists runs newest first, and
+`GET /api/v1/reports/{video_id}` (and `/markdown`) accept `?run_id=` to read an
+older run. Run ids must match `[0-9A-Za-z_-]{4,64}`; anything else is `400`.
+
 ---
 
 ## 6. Orchestration, concurrency, cancellation
@@ -497,6 +546,8 @@ At import time the module applies persisted overrides from `data/settings/`:
 |---|---|---|
 | `media.json` | `POST /settings/media` | `frame_sample_count` |
 | `transcription.json` | `POST/PUT /settings/transcription` | ASR enabled/provider/model/language/task/fallback plus `duration_mode` (`capped`, `smart_sample`, `full`) and `max_duration_seconds` |
+| `translation.json` | `POST/PUT /settings/translation` | translation enabled/provider/languages/fallback |
+| `model_tasks.json` | `POST /settings/models/tasks` | per-task primary and fallback model routing |
 | `ingestion.json` | `POST/PUT /settings/ingestion` | `max_video_duration_seconds`, `max_download_size_mb` for remote URLs |
 | `llm.json` | `POST /settings/llm` | provider, model, base URL |
 | `secrets.json` | `PUT/DELETE /settings/secrets/{name}` | saved provider credentials (mode `0600`; values are never returned by the API) |
@@ -532,7 +583,8 @@ changing settings mid-scan does not alter a running job.
 ## 9. API and job lifecycle
 
 FastAPI exposes synchronous analysis, asynchronous jobs, uploads, report
-management, settings, tool telemetry, and Ollama control. The full table is in
+management (including run history), settings, tool telemetry, hardware telemetry,
+Hugging Face model management, dependency updates, and Ollama control. The full table is in
 [deployment_guide.md](deployment_guide.md#5-http-api-reference).
 
 A job moves through `queued → running → completed | failed | cancelled`. Jobs live
@@ -597,10 +649,11 @@ the replacement behaviour.
 
 | Area | Designed (docs/configs) | In the code today | Operational Status |
 |---|---|---|---|
-| Frame enhancement | Real-ESRGAN super-resolution | `super_resolve_frames` in `media_splitter.py` enhancing high-frequency edge gradients | Implemented Hook |
-| Audio isolation | Demucs / harmonic source separation | `separate_speech_sources` in `media_splitter.py` isolating `vocals.wav` & `background.wav` | Implemented Hook |
-| Transcript alignment | WhisperX + wav2vec2 forced alignment | `align_transcript_with_whisperx` in `transcriber.py` with phoneme-level boundary stamps | Operational |
+| Frame enhancement | Real-ESRGAN super-resolution | `super_resolve_frames` exists in `media_splitter.py`, but nothing calls it | Not wired |
+| Audio isolation | Demucs / harmonic source separation | `separate_speech_sources` is called from `pipeline.py` and writes `vocals.wav` / `background.wav` when separation succeeds | Wired (best-effort) |
+| Transcript alignment | WhisperX + wav2vec2 forced alignment | `align_transcript_with_whisperx` exists in `transcriber.py`, but nothing calls it | Not wired |
 | Claim retrieval | BGE/CLIP embeddings, Fact Check RAG | `multimodal_embeddings.py` (BGE + CLIP) + Google Fact Check Tools ClaimReview | Operational |
+| Translation | Google Translate | `preprocessing/translator.py` with Google (zero-config or Cloud API); `local-model` and `whisper` slots are reserved | Wired (Google only) |
 | Visual model | ViT + EfficientNet ensemble, mask output | HF image classifier plus ELA, spatial masks and face alignment; ViT/EfficientNet modules are not called | Partially wired |
 | Audio model | AASIST / Mel-ResNet34 | Mel-ResNet34 (`mel_resnet.pth`) + AASIST head (`aasist.pth`) + STFT | Wired; trained on generated audio |
 | Splice model | Temporal ResNet / SyncNet | SSIM cuts + envelope cross-correlation are used; SyncNet weights exist but are not called | Partially wired |

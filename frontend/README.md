@@ -95,14 +95,17 @@ src/
 └── components/
     ├── layout/                DockNav, TopBar, Subheader
     ├── input/                 OmniInput (URL paste / file drop)
-    ├── pipeline/              PipelineTracker, ScanDock (background scan dock)
+    ├── pipeline/              PipelineTracker, ScanDock, UpdateNotificationDock
     ├── scorecard/             ScorecardHero, ContentTranscript, ShapWaterfall,
     │                          EvidenceTrail, ReportReveal
     ├── bento/                 AuditTimelineCard, VisualRealismCard,
     │                          AudioVoiceCard, CapsuleEqualizerCard
     ├── inspectors/            ForensicInspectors (frame table, raw signals)
+    ├── common/                CredoLogo, DropdownSelect, Logos, PlatformBadge
     ├── views/                 MonitoringView (system health), InsightsView (methodology)
-    ├── settings/              SettingsModal, OllamaModelManager, RuntimeLogsPanel, ApiKeysPanel
+    ├── settings/              SettingsModal, SettingsUIComponents, OllamaModelManager,
+    │                          HuggingFaceModelManager, TaskModelMatrix, ApiKeysPanel,
+    │                          RuntimeLogsPanel, UpdatesManager
     ├── onboarding/            OnboardingWizard (first-run engine setup)
     ├── history/               AuditDrawer (report list, search, rerun, delete)
     └── system/                CatastrophicOutageView, EngineRecoveryPanel
@@ -110,16 +113,18 @@ src/
 
 ### Navigation
 
-Three tabs: **Verify**, **Monitoring**, **Support**. The left dock adds History,
-AI Engine, and Settings.
+Three tabs: **Verification**, **System Monitoring**, **Insights & Help**. The left
+dock adds History, AI Engine and Settings.
 
 Settings opens full-screen and is a tree: **General** (Guided setup, Processes),
-**Appearance** (Theme & color, Density), **AI Engine** (Local LLMs → Ollama,
-API Keys, Cloud LLMs → OpenAI/Anthropic), **Tools** (Transcription, Media
-Demuxing, Stream Ingestion, Visual Forensics, Runtime health), **Data** (History &
-cache, Server addresses), **Productivity**, **About**, and **Developer**. Deep
-links still use the `SettingsTab` values `general`, `appearance`, `developer`,
-`productivity`, `engine`, `data`, `tools`, `logs`.
+**Appearance** (Theme & color, Density), **AI Engine** (Task Routing, Local LLMs →
+Ollama / Hugging Face Local, API Keys, Cloud LLMs → OpenAI/Anthropic), **Tools**
+(Transcription, Translation, Media Demuxing, Stream Ingestion, Visual Forensics,
+Runtime health), **Data** (History & cache, Server addresses), **Productivity**
+(Automation, Keyboard shortcuts), **Updates**, **About**, and **Developer**
+(Developer mode, Runtime logs). Deep links still use the `SettingsTab` values
+`general`, `appearance`, `developer`, `productivity`, `engine`, `data`, `tools`,
+`logs`.
 
 ### Scan lifecycle
 
@@ -132,6 +137,8 @@ links still use the `SettingsTab` values `general`, `appearance`, `developer`,
 4. Starting a new scan cancels the previous one with `reason=superseded`.
 5. The active job id, URL, and start time are kept in `sessionStorage` so a reload
    resumes the scan view.
+6. Report runs are versioned on the backend (`/api/v1/reports/{id}/versions` and
+   `?run_id=`). The dashboard still reads only the newest run.
 
 ### Keyboard shortcuts
 
@@ -154,7 +161,15 @@ Colours, radii, and motion come from CSS custom properties declared in
 `--accent-lime`, `--accent-orange`, `--accent-danger`, `--border-subtle`, …).
 Accent choices are applied by `useTheme`. When adding UI, prefer existing tokens and
 the animation classes (`animate-view-in`, `animate-fade-up`, `animate-card-in`,
-`stagger-*`) rather than new one-off styles.
+`animate-state-in`, `stagger-*`) rather than new one-off styles.
+`animate-state-in` is the fade-and-rise used when a panel swaps between a loader
+and its content. Selection and caret colours come from `--accent-lime-bg` and
+`--accent-lime` in `index.css`; do not hardcode `selection:` classes or a caret
+colour on the body.
+
+Select-like controls use `src/components/common/DropdownSelect.tsx` (theme-aware
+menu, optional label/icon/group/download badge). Do not add native `<select>`
+elements.
 
 ---
 
