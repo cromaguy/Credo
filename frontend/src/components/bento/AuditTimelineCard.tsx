@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Check, AlertTriangle, Clock } from 'lucide-react';
 import type { TrustScoreCard } from '../../types/credo';
+import { formatReportedGenre } from '../../utils/genre';
 
 interface AuditTimelineCardProps {
   scorecard: TrustScoreCard | null;
@@ -97,9 +98,9 @@ export const AuditTimelineCard: React.FC<AuditTimelineCardProps> = ({
       widthPercent: syncSampled ? 70 : 90,
     });
 
-    const claimLabel = claim?.veracity_label || (claim?.is_satire_or_entertainment ? 'Satire' : 'Unverified');
+    const claimGenre = formatReportedGenre(claim?.content_type, claim?.is_satire_or_entertainment);
+    const claimLabel = claim?.veracity_label || (claim?.is_satire_or_entertainment ? claimGenre : 'Unverified');
     const isRefuted = claimLabel.toLowerCase() === 'refuted';
-    const claimGenre = claim?.content_type?.replace(/_/g, ' ') || 'Factual Claim';
     rows.push({
       timeLabel: claimGenre,
       label: `Narrative Context (${claimGenre})`,

@@ -1,9 +1,11 @@
 import { useState, useEffect } from 'react';
+import type { VoiceCue } from '../utils/credoVoice';
 
 export interface UserPreferences {
   developerMode: boolean;
   autoAnalyzeOnPaste: boolean;
-  soundEnabled: boolean;
+  credoVoiceEnabled: boolean;
+  credoVoiceMutedCues?: VoiceCue[];
   density: 'comfortable' | 'compact';
   analysisDepth: 'deep' | 'fast';
   shortcutsEnabled: boolean;
@@ -13,7 +15,8 @@ export interface UserPreferences {
 const DEFAULT_PREFERENCES: UserPreferences = {
   developerMode: false,
   autoAnalyzeOnPaste: true,
-  soundEnabled: false,
+  credoVoiceEnabled: true,
+  credoVoiceMutedCues: [],
   density: 'comfortable',
   analysisDepth: 'deep',
   shortcutsEnabled: true,

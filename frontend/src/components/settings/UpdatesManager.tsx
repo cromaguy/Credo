@@ -15,15 +15,27 @@ import {
   Radio,
   Sparkles,
   Box,
+  Clock,
 } from 'lucide-react';
-import type { UpdatesResponse } from '../../types/credo';
+import type { BatchProgress, UpdatesResponse } from '../../types/credo';
 import { SettingsLoader } from './SettingsUIComponents';
+import { playUpdateDownloadVoice } from '../../utils/credoVoice';
+
+interface TaskInfo {
+  id: string;
+  name?: string;
+  state: string;
+  percent?: number;
+  message?: string;
+}
 
 export const UpdatesManager: React.FC = () => {
   const [data, setData] = useState<UpdatesResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [checking, setChecking] = useState(false);
   const [updatingIds, setUpdatingIds] = useState<Set<string>>(new Set());
+  const [tasksMap, setTasksMap] = useState<Record<string, TaskInfo>>({});
+  const [batchProgress, setBatchProgress] = useState<BatchProgress | null>(null);
   const [filter, setFilter] = useState<'all' | 'updates' | 'missing' | 'installed'>('all');
   const [installedExpanded, setInstalledExpanded] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -37,6 +49,9 @@ export const UpdatesManager: React.FC = () => {
       if (res.ok) {
         const json: UpdatesResponse = await res.json();
         setData(json);
+        if (json.batch_progress) {
+          setBatchProgress(json.batch_progress);
+        }
       }
     } catch {
     } finally {
@@ -50,33 +65,41 @@ export const UpdatesManager: React.FC = () => {
   }, [fetchStatus]);
 
   useEffect(() => {
-    if (updatingIds.size === 0) return;
+    if (updatingIds.size === 0 && (!batchProgress || batchProgress.status !== 'in_progress')) return;
+
     const interval = window.setInterval(async () => {
       try {
         const res = await fetch('/api/v1/system/updates/tasks');
         if (!res.ok) return;
         const taskData = await res.json();
         const activeCount = taskData.in_progress || 0;
+        const rawTasks = (taskData.tasks || {}) as Record<string, TaskInfo>;
+        setTasksMap(rawTasks);
+
+        if (taskData.batch_progress) {
+          setBatchProgress(taskData.batch_progress);
+        }
 
         if (activeCount === 0) {
           setUpdatingIds(new Set());
           void fetchStatus(true);
-          const tasksList = Object.values(taskData.tasks || {}) as any[];
+          const tasksList = Object.values(rawTasks);
           const latestTask = tasksList[tasksList.length - 1];
           if (latestTask?.state === 'success') {
-            setNotice(latestTask.message || 'Update completed successfully.');
+            setNotice(latestTask.message || 'All queued updates completed successfully.');
           } else if (latestTask?.state === 'error') {
-            setNotice(latestTask.message || 'Update encountered an error.');
+            setNotice(latestTask.message || 'Update encountered an issue.');
           }
         }
       } catch {
       }
-    }, 2000);
+    }, 1200);
 
     return () => window.clearInterval(interval);
-  }, [updatingIds, fetchStatus]);
+  }, [updatingIds, batchProgress, fetchStatus]);
 
   const handleApplyUpdate = async (depId: string) => {
+    void playUpdateDownloadVoice();
     setUpdatingIds((prev) => new Set([...prev, depId]));
     setNotice(null);
     try {
@@ -87,14 +110,17 @@ export const UpdatesManager: React.FC = () => {
       });
       const result = await res.json();
       if (!res.ok) {
-        setNotice(result.detail || `Could not start update for ${depId}.`);
+        setNotice(result.detail || `Could not queue update for ${depId}.`);
         setUpdatingIds((prev) => {
           const next = new Set(prev);
           next.delete(depId);
           return next;
         });
       } else {
-        setNotice(result.message || 'Update in progress...');
+        setNotice(result.message || 'Queued for installation...');
+        if (result.batch_progress) {
+          setBatchProgress(result.batch_progress);
+        }
         void fetchStatus(false);
       }
     } catch (err: any) {
@@ -123,7 +149,8 @@ export const UpdatesManager: React.FC = () => {
   const updateItems = items.filter(
     (it) =>
       it.status === 'update_available' ||
-      ((it.status === 'installing' || it.status === 'downloading') && it.installed_version !== null)
+      ((it.status === 'installing' || it.status === 'downloading' || it.status === 'queued') &&
+        it.installed_version !== null)
   );
 
   const upToDateItems = items.filter(
@@ -172,6 +199,7 @@ export const UpdatesManager: React.FC = () => {
           : `${summary.missing} missing component(s) detected`;
 
   const totalActionable = summary.updates_available + summary.missing;
+  const isQueueRunning = batchProgress?.status === 'in_progress';
 
   if (loading && !data) {
     return (
@@ -185,7 +213,7 @@ export const UpdatesManager: React.FC = () => {
     <div className="space-y-6 pt-5 animate-state-in">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-1">
         <div className="flex items-center gap-3.5">
-          {checking ? (
+          {checking || isQueueRunning ? (
             <RotateCw className="w-8 h-8 text-[var(--accent-lime)] animate-spin shrink-0" />
           ) : isAllUpToDate ? (
             <ShieldCheck className="w-8 h-8 text-[var(--accent-lime)] stroke-[2.2] shrink-0" />
@@ -204,7 +232,7 @@ export const UpdatesManager: React.FC = () => {
             </div>
 
             <p className="text-xs text-[var(--text-secondary)]">
-              Last checked: {formatCheckedTime(data?.last_checked)} · Portable binaries, Python packages, and local daemons
+              Last checked: {formatCheckedTime(data?.last_checked)} · Sequential one-by-one verification
             </p>
           </div>
         </div>
@@ -213,7 +241,7 @@ export const UpdatesManager: React.FC = () => {
           <button
             type="button"
             onClick={() => void fetchStatus(true)}
-            disabled={checking}
+            disabled={checking || isQueueRunning}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[var(--text-primary)] transition-colors cursor-pointer disabled:opacity-60"
           >
             <RotateCw className={`w-3.5 h-3.5 ${checking ? 'animate-spin' : ''}`} />
@@ -224,13 +252,13 @@ export const UpdatesManager: React.FC = () => {
             <button
               type="button"
               onClick={() => void handleApplyUpdate('all')}
-              disabled={updatingIds.size > 0 || checking}
+              disabled={isQueueRunning || checking}
               className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-accent-active font-display uppercase tracking-wider transition-opacity hover:opacity-95 cursor-pointer disabled:opacity-60"
             >
-              {updatingIds.size > 0 ? (
+              {isQueueRunning ? (
                 <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Updating…</span>
+                  <RotateCw className="w-3.5 h-3.5 animate-spin" />
+                  <span>Updating Sequentially…</span>
                 </>
               ) : (
                 <>
@@ -249,8 +277,35 @@ export const UpdatesManager: React.FC = () => {
         </div>
       </div>
 
-      {notice && (
-        <div className="text-[11px] font-mono text-[var(--accent-lime)] flex items-center gap-2">
+      {isQueueRunning && (
+        <div className="p-4 rounded-2xl bg-[var(--bg-pill)] border border-[var(--border-subtle)] space-y-3 animate-fade-in shadow-sm">
+          <div className="flex items-center justify-between text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <RotateCw className="w-4 h-4 text-[var(--accent-lime)] animate-spin shrink-0" />
+              <span className="font-bold text-[var(--text-primary)] truncate">
+                Sequential installation: Step {batchProgress.current_step} of {batchProgress.total_steps}
+              </span>
+            </div>
+            <span className="font-mono font-bold text-[var(--accent-lime)] shrink-0">
+              {batchProgress.overall_percent}% Total
+            </span>
+          </div>
+
+          <div className="h-2 w-full bg-[var(--bg-app)] rounded-full overflow-hidden">
+            <div
+              className="h-full bg-[var(--accent-lime)] rounded-full transition-all duration-300"
+              style={{ width: `${Math.max(6, batchProgress.overall_percent)}%` }}
+            />
+          </div>
+
+          <p className="text-[11px] font-mono text-[var(--text-secondary)] truncate">
+            Active: {batchProgress.message || batchProgress.active_name || 'Installing component...'}
+          </p>
+        </div>
+      )}
+
+      {notice && !isQueueRunning && (
+        <div className="text-[11px] font-mono text-[var(--accent-lime)] flex items-center gap-2 p-2.5 rounded-xl bg-[var(--bg-pill)]/50">
           <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
           <span>{notice}</span>
         </div>
@@ -319,15 +374,22 @@ export const UpdatesManager: React.FC = () => {
 
           <div className="space-y-3">
             {missingItems.map((item) => {
+              const task = tasksMap[item.id];
               const isUpdating =
                 updatingIds.has(item.id) ||
                 item.status === 'installing' ||
-                item.status === 'downloading';
+                item.status === 'downloading' ||
+                item.status === 'queued' ||
+                task?.state === 'installing' ||
+                task?.state === 'queued';
+
+              const isQueued = task?.state === 'queued' || item.status === 'queued';
+              const percent = task?.percent || 10;
 
               return (
                 <div
                   key={item.id}
-                  className="p-4 sm:p-5 rounded-2xl bg-[var(--bg-pill)]/70 hover:bg-[var(--bg-pill)]/90 transition-colors space-y-3 shadow-sm"
+                  className="p-4 sm:p-5 rounded-2xl bg-[var(--bg-pill)]/70 hover:bg-[var(--bg-pill)]/90 transition-colors space-y-3 shadow-sm border border-[var(--border-subtle)]/50"
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div className="flex items-start gap-3.5 min-w-0">
@@ -381,7 +443,12 @@ export const UpdatesManager: React.FC = () => {
                         disabled={isUpdating}
                         className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-accent-active font-display uppercase tracking-wider text-on-accent transition-opacity hover:opacity-95 cursor-pointer disabled:opacity-60 shadow-sm"
                       >
-                        {isUpdating ? (
+                        {isQueued ? (
+                          <>
+                            <Clock className="w-3.5 h-3.5" />
+                            <span>Queued</span>
+                          </>
+                        ) : isUpdating ? (
                           <>
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
                             <span>Installing…</span>
@@ -397,9 +464,23 @@ export const UpdatesManager: React.FC = () => {
                   </div>
 
                   {isUpdating && (
-                    <div className="p-2.5 rounded-xl bg-[var(--bg-app)] text-[11px] font-mono text-[var(--accent-lime)] flex items-center gap-2">
-                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                      <span>{item.status_message}</span>
+                    <div className="pt-2 space-y-1.5 border-t border-[var(--border-subtle)]/40">
+                      <div className="flex items-center justify-between text-[11px] font-mono">
+                        <span className="text-[var(--accent-lime)] truncate">
+                          {task?.message || item.status_message || (isQueued ? 'Queued in sequence...' : 'Installing...')}
+                        </span>
+                        <span className="text-[var(--text-muted)] font-bold shrink-0">
+                          {isQueued ? 'Next' : `${percent}%`}
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full bg-[var(--bg-app)] rounded-full overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${
+                            isQueued ? 'bg-[var(--text-muted)]/40 w-1/4 animate-pulse' : 'bg-[var(--accent-lime)]'
+                          }`}
+                          style={!isQueued ? { width: `${Math.max(8, percent)}%` } : undefined}
+                        />
+                      </div>
                     </div>
                   )}
                 </div>
@@ -416,21 +497,28 @@ export const UpdatesManager: React.FC = () => {
               Available Updates ({updateItems.length})
             </span>
             <span className="text-[10px] font-mono text-[var(--text-muted)]">
-              New versions ready to download and install
+              New versions ready to download and install sequentially
             </span>
           </div>
 
           <div className="space-y-3">
             {updateItems.map((item) => {
+              const task = tasksMap[item.id];
               const isUpdating =
                 updatingIds.has(item.id) ||
                 item.status === 'installing' ||
-                item.status === 'downloading';
+                item.status === 'downloading' ||
+                item.status === 'queued' ||
+                task?.state === 'installing' ||
+                task?.state === 'queued';
+
+              const isQueued = task?.state === 'queued' || item.status === 'queued';
+              const percent = task?.percent || 10;
 
               return (
                 <div
                   key={item.id}
-                  className="p-4 sm:p-5 rounded-2xl bg-[var(--bg-pill)]/70 hover:bg-[var(--bg-pill)]/90 transition-colors space-y-3 shadow-sm"
+                  className="p-4 sm:p-5 rounded-2xl bg-[var(--bg-pill)]/70 hover:bg-[var(--bg-pill)]/90 transition-colors space-y-3 shadow-sm border border-[var(--border-subtle)]/50"
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div className="flex items-start gap-3.5 min-w-0">
@@ -490,10 +578,15 @@ export const UpdatesManager: React.FC = () => {
                         disabled={isUpdating}
                         className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-accent-active font-display uppercase tracking-wider text-on-accent transition-opacity hover:opacity-95 cursor-pointer disabled:opacity-60 shadow-sm"
                       >
-                        {isUpdating ? (
+                        {isQueued ? (
+                          <>
+                            <Clock className="w-3.5 h-3.5" />
+                            <span>Queued</span>
+                          </>
+                        ) : isUpdating ? (
                           <>
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            <span>Installing…</span>
+                            <span>Updating…</span>
                           </>
                         ) : (
                           <>
@@ -506,9 +599,23 @@ export const UpdatesManager: React.FC = () => {
                   </div>
 
                   {isUpdating && (
-                    <div className="p-2.5 rounded-xl bg-[var(--bg-app)] text-[11px] font-mono text-[var(--accent-lime)] flex items-center gap-2">
-                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                      <span>{item.status_message}</span>
+                    <div className="pt-2 space-y-1.5 border-t border-[var(--border-subtle)]/40">
+                      <div className="flex items-center justify-between text-[11px] font-mono">
+                        <span className="text-[var(--accent-lime)] truncate">
+                          {task?.message || item.status_message || (isQueued ? 'Queued in sequence...' : 'Installing...')}
+                        </span>
+                        <span className="text-[var(--text-muted)] font-bold shrink-0">
+                          {isQueued ? 'Next' : `${percent}%`}
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full bg-[var(--bg-app)] rounded-full overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${
+                            isQueued ? 'bg-[var(--text-muted)]/40 w-1/4 animate-pulse' : 'bg-[var(--accent-lime)]'
+                          }`}
+                          style={!isQueued ? { width: `${Math.max(8, percent)}%` } : undefined}
+                        />
+                      </div>
                     </div>
                   )}
                 </div>
@@ -578,10 +685,10 @@ export const UpdatesManager: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => void handleApplyUpdate(item.id)}
-                      disabled={updatingIds.has(item.id)}
+                      disabled={updatingIds.has(item.id) || isQueueRunning}
                       className="text-[var(--accent-lime)] hover:underline cursor-pointer disabled:opacity-50"
                     >
-                      {updatingIds.has(item.id) ? 'Verifying…' : 'Reinstall'}
+                      {updatingIds.has(item.id) ? 'Queued…' : 'Reinstall'}
                     </button>
                   </div>
                 </div>
@@ -593,3 +700,4 @@ export const UpdatesManager: React.FC = () => {
     </div>
   );
 };
+

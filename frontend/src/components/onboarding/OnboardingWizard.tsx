@@ -22,6 +22,7 @@ import {
   isAutoModel,
   isModelInstalled,
 } from '../../utils/ollama';
+import { playWelcomeSetupVoice } from '../../utils/credoVoice';
 
 interface OnboardingWizardProps {
   isOpen: boolean;
@@ -90,6 +91,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
       setLocalConfig(config);
       setStep(0);
       setDirection('forward');
+      void playWelcomeSetupVoice();
     }
   }, [isOpen, config]);
 

@@ -21,6 +21,7 @@ import {
   restartOllama,
   type SupervisorStatus,
 } from '../../utils/system';
+import { playRecoveryModeVoice, playBackendRestartedVoice } from '../../utils/credoVoice';
 
 export type OutageErrorType =
   | 'backend_offline'
@@ -83,6 +84,10 @@ export const CatastrophicOutageView: React.FC<CatastrophicOutageViewProps> = ({
   const addLog = useCallback((text: string, level: LogEntry['level'] = 'info') => {
     const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     setLogs((prev) => [...prev.slice(-10), { id: `${Date.now()}-${Math.random()}`, time, text, level }]);
+  }, []);
+
+  useEffect(() => {
+    void playRecoveryModeVoice();
   }, []);
 
   useEffect(() => {
@@ -153,6 +158,7 @@ export const CatastrophicOutageView: React.FC<CatastrophicOutageViewProps> = ({
 
           if (restored) {
             setRemedyStage('resolved');
+            void playBackendRestartedVoice();
             addLog('Success: Credo backend is online and responding!', 'success');
             onSuccess?.();
             if (onRetry) await onRetry();

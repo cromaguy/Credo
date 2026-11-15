@@ -14,6 +14,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import type { FrameInspection, TrustScoreCard } from '../../types/credo';
+import { formatReportedGenre, getClaimGenreBadge } from '../../utils/genre';
 
 interface ForensicInspectorsProps {
   scorecard: TrustScoreCard;
@@ -454,9 +455,11 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
     {
       id: 'claim',
       label: 'Claim & Intent',
-      badge: claim_verifier.is_satire_or_entertainment
-        ? 'Satire/Parody'
-        : claim_verifier.veracity_label,
+      badge: getClaimGenreBadge(
+        claim_verifier.content_type,
+        claim_verifier.is_satire_or_entertainment,
+        claim_verifier.veracity_label
+      ),
       isAlert: !claim_verifier.is_satire_or_entertainment && claim_verifier.veracity_label === 'Refuted',
       icon: MessageSquare,
     },
@@ -905,11 +908,11 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
                 <span className="text-[11px] text-[var(--text-muted)] uppercase tracking-wider font-semibold">
                   Content Genre
                 </span>
-                <p className="text-lg font-bold mt-1 font-mono text-[var(--accent-cyan)] capitalize truncate">
-                  {claim_verifier.content_type?.replace(/_/g, ' ') || 'Factual Claim'}
+                <p className="text-lg font-bold mt-1 font-mono text-[var(--accent-cyan)] truncate">
+                  {formatReportedGenre(claim_verifier.content_type, claim_verifier.is_satire_or_entertainment)}
                 </p>
                 <span className="text-xs text-[var(--text-muted)]">
-                  {claim_verifier.is_satire_or_entertainment ? 'Satire / Entertainment' : 'Factual claim'}
+                  {claim_verifier.is_satire_or_entertainment ? 'Authentic creative format' : 'Factual news or claim'}
                 </span>
               </div>
 
@@ -929,7 +932,7 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
                   {claim_verifier.veracity_label}
                 </p>
                 <span className="text-xs text-[var(--text-muted)]">
-                  {claim_verifier.is_satire_or_entertainment ? 'Authentic performance' : 'Narrative correlation'}
+                  {claim_verifier.is_satire_or_entertainment ? 'Creative narrative context' : 'Registry fact-check correlation'}
                 </span>
               </div>
 
@@ -947,24 +950,30 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
             </div>
 
             {claim_verifier.content_summary && (
-              <div className="p-4 rounded-xl bg-[var(--bg-pill)] border border-[var(--border-subtle)] space-y-2">
-                <span className="text-xs font-semibold text-[var(--accent-cyan)] uppercase tracking-wider flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-[var(--accent-cyan)]" />
-                  Video Narrative & Content Overview
-                </span>
-                <p className="text-sm text-[var(--text-primary)] leading-relaxed font-sans">
+              <div className="space-y-3 pt-2">
+                <div>
+                  <h4 className="text-xs font-bold font-display uppercase tracking-wider text-[var(--text-primary)] flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-[var(--accent-cyan)]" />
+                    <span>Video Narrative & Content Overview</span>
+                  </h4>
+                  <div className="h-1 w-14 bg-[var(--accent-cyan)] rounded-full mt-1.5" />
+                </div>
+                <p className="text-sm text-[var(--text-primary)] leading-relaxed font-sans pl-1">
                   {claim_verifier.content_summary}
                 </p>
               </div>
             )}
 
             {claim_verifier.reasoning_trace && (
-              <div className="p-4 rounded-xl bg-[var(--bg-pill)] border border-[var(--border-subtle)] space-y-2">
-                <span className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-[var(--accent-lime)]" />
-                  Forensic Reasoning Trace
-                </span>
-                <p className="text-xs text-[var(--text-secondary)] leading-relaxed font-mono whitespace-pre-wrap">
+              <div className="space-y-3 pt-2">
+                <div>
+                  <h4 className="text-xs font-bold font-display uppercase tracking-wider text-[var(--text-primary)] flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-[var(--accent-lime)]" />
+                    <span>Forensic Reasoning Trace</span>
+                  </h4>
+                  <div className="h-1 w-14 bg-[var(--accent-lime)] rounded-full mt-1.5" />
+                </div>
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed font-mono whitespace-pre-wrap pl-1 bg-[var(--bg-app)]/60 p-3.5 rounded-xl border border-[var(--border-subtle)]/40">
                   {claim_verifier.reasoning_trace}
                 </p>
               </div>
@@ -979,18 +988,21 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
               );
               if (cleanedEvidence.length === 0) return null;
               return (
-                <div className="space-y-2">
-                  <span className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider">
-                    Retrieved Fact-Checking Evidence & Registry Sources
-                  </span>
-                  <div className="space-y-2">
+                <div className="space-y-3 pt-2">
+                  <div>
+                    <h4 className="text-xs font-bold font-display uppercase tracking-wider text-[var(--text-primary)]">
+                      Retrieved Fact-Checking Evidence & Registry Sources
+                    </h4>
+                    <div className="h-1 w-14 bg-[var(--accent-lime)] rounded-full mt-1.5" />
+                  </div>
+                  <div className="space-y-2.5 pl-1">
                     {cleanedEvidence.map((snippet, idx) => (
                       <div
                         key={idx}
-                        className="p-3.5 rounded-xl bg-[var(--bg-pill)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] flex items-start gap-2"
+                        className="text-xs text-[var(--text-secondary)] flex items-start gap-2.5 py-1"
                       >
                         <CheckCircle2 className="w-4 h-4 text-[var(--accent-lime)] mt-0.5 shrink-0" />
-                        <span>{snippet}</span>
+                        <span className="leading-relaxed">{snippet}</span>
                       </div>
                     ))}
                   </div>

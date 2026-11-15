@@ -413,9 +413,23 @@ export interface UpdatesSummary {
   in_progress: number;
 }
 
+export interface BatchProgress {
+  status: 'idle' | 'in_progress' | 'completed' | 'error';
+  current_step: number;
+  total_steps: number;
+  active_id?: string | null;
+  active_name?: string | null;
+  active_percent: number;
+  overall_percent: number;
+  message?: string;
+  completed_items?: string[];
+  failed_items?: string[];
+}
+
 export interface UpdatesResponse {
   status: string;
   last_checked: string;
   summary: UpdatesSummary;
   items: DependencyItem[];
+  batch_progress?: BatchProgress;
 }

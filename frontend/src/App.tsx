@@ -35,7 +35,14 @@ import {
   isModelInstalled,
 } from './utils/ollama';
 import { installConsoleCapture } from './utils/consoleBuffer';
-import type { JobProgress, ReportSummary, TrustScoreCard } from './types/credo';
+import {
+  playScanStartVoice,
+  playScanCompleteVoice,
+  playReportOpenVoice,
+  playBackendStartedVoice,
+  playSystemOfflineVoice,
+} from './utils/credoVoice';
+import type { BatchProgress, JobProgress, ReportSummary, TrustScoreCard } from './types/credo';
 
 /** Marks that first-run engine setup has been shown at least once. */
 const ONBOARDING_SEEN_KEY = 'credo_onboarding_complete_v1';
@@ -93,6 +100,7 @@ export function App() {
   const [activeScanUrl, setActiveScanUrl] = useState<string>('');
   const [scanStartedAt, setScanStartedAt] = useState<number | null>(null);
   const [updatesSummary, setUpdatesSummary] = useState<{ count: number; items: any[] } | null>(null);
+  const [batchProgress, setBatchProgress] = useState<BatchProgress | null>(null);
   const [updatesDismissed, setUpdatesDismissed] = useState(false);
 
   useEffect(() => {
@@ -103,6 +111,9 @@ export function App() {
         if (!resp.ok) return;
         const data = await resp.json();
         if (isMounted) {
+          if (data?.batch_progress) {
+            setBatchProgress(data.batch_progress);
+          }
           const avail = data?.summary?.updates_available || 0;
           const updating = (data?.items || []).filter((it: any) => it.status === 'update_available');
           if (avail > 0) {
@@ -122,6 +133,36 @@ export function App() {
       window.clearInterval(interval);
     };
   }, []);
+
+  // Poll update task progress when sequential queue is active
+  useEffect(() => {
+    if (!batchProgress || batchProgress.status !== 'in_progress') return;
+
+    const interval = window.setInterval(async () => {
+      try {
+        const resp = await fetch('/api/v1/system/updates/tasks', { cache: 'no-store' });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (data?.batch_progress) {
+          setBatchProgress(data.batch_progress);
+          if (data.batch_progress.status === 'completed') {
+            // Refresh main dependency list on completion
+            fetch('/api/v1/system/updates', { cache: 'no-store' })
+              .then((r) => r.json())
+              .then((fresh) => {
+                const avail = fresh?.summary?.updates_available || 0;
+                const updating = (fresh?.items || []).filter((it: any) => it.status === 'update_available');
+                setUpdatesSummary(avail > 0 ? { count: avail, items: updating } : null);
+              })
+              .catch(() => {});
+          }
+        }
+      } catch {
+      }
+    }, 1200);
+
+    return () => window.clearInterval(interval);
+  }, [batchProgress]);
 
   const clearRevealTimers = () => {
     revealTimersRef.current.forEach((timer) => window.clearTimeout(timer));
@@ -254,27 +295,33 @@ export function App() {
     });
   };
 
-  const presentReport = (card: TrustScoreCard) => {
+  const presentReport = (card: TrustScoreCard, isHistorical = false) => {
     clearRevealTimers();
     setScorecard(card);
     setMode('report');
     setReportReveal('verdict');
+    if (!isHistorical) {
+      void playScanCompleteVoice(preferences.credoVoiceEnabled);
+    }
     revealTimersRef.current = [
       window.setTimeout(() => setReportReveal('score'), 900),
       window.setTimeout(() => setReportReveal('report'), 2500),
     ];
   };
 
-  const handleSelectReport = async (videoId: string) => {
+  const handleSelectReport = async (videoId: string, isAutoLoad = false) => {
     setErrorMsg(null);
     setIsHistoryOpen(false);
     setActiveTab('verify');
+    if (!isAutoLoad) {
+      void playReportOpenVoice(preferences.credoVoiceEnabled);
+    }
     try {
       const resp = await fetch(`/api/v1/reports/${videoId}?_t=${Date.now()}`, { cache: 'no-store' });
       if (resp.ok) {
         const data = await resp.json();
         setActiveUrl(data.source_url || '');
-        presentReport(data);
+        presentReport(data, true);
       } else {
         setErrorMsg(`Failed to retrieve audit report for '${videoId}'.`);
       }
@@ -289,6 +336,7 @@ export function App() {
     setActiveTab('verify');
     setScorecard(null);
     setMode('analyzing');
+    void playScanStartVoice(preferences.credoVoiceEnabled);
     setProgress({
       level: 0,
       stage: 'queued',
@@ -320,14 +368,29 @@ export function App() {
     }
   };
 
+  const prevApiOnlineRef = useRef<boolean | null>(null);
+
   const checkHealth = useCallback(async () => {
     try {
       const resp = await fetch('/health?_t=' + Date.now(), { cache: 'no-store' });
-      setApiOnline(resp.ok);
+      const online = resp.ok;
+      if (prevApiOnlineRef.current !== null) {
+        if (!prevApiOnlineRef.current && online) {
+          void playBackendStartedVoice(preferences.credoVoiceEnabled);
+        } else if (prevApiOnlineRef.current && !online) {
+          void playSystemOfflineVoice(preferences.credoVoiceEnabled);
+        }
+      }
+      prevApiOnlineRef.current = online;
+      setApiOnline(online);
     } catch {
+      if (prevApiOnlineRef.current === true) {
+        void playSystemOfflineVoice(preferences.credoVoiceEnabled);
+      }
+      prevApiOnlineRef.current = false;
       setApiOnline(false);
     }
-  }, []);
+  }, [preferences.credoVoiceEnabled]);
 
   useEffect(() => {
     checkHealth();
@@ -420,7 +483,7 @@ export function App() {
         const list: ReportSummary[] = data.reports || [];
         setReports(list);
         if (autoLoadLatest && list.length > 0) {
-          handleSelectReport(list[0].video_id);
+          handleSelectReport(list[0].video_id, true);
         }
       }
     } catch (_e) {
@@ -702,6 +765,7 @@ export function App() {
     sessionStorage.setItem('credo_scan_started_at', String(now));
     sessionStorage.setItem('credo_active_url', url);
     setMode('analyzing');
+    void playScanStartVoice(preferences.credoVoiceEnabled);
     setProgress({
       level: 0,
       stage: 'queued',
@@ -743,6 +807,7 @@ export function App() {
     sessionStorage.setItem('credo_scan_started_at', String(now));
     sessionStorage.setItem('credo_active_url', file.name);
     setMode('analyzing');
+    void playScanStartVoice(preferences.credoVoiceEnabled);
     setProgress({
       level: 0,
       stage: 'uploading',
@@ -1084,10 +1149,16 @@ export function App() {
         />
       )}
 
-      {updatesSummary && updatesSummary.count > 0 && !updatesDismissed && !isSettingsOpen && !isOnboardingOpen && (
+      {((updatesSummary && updatesSummary.count > 0 && !updatesDismissed) ||
+        (batchProgress && (batchProgress.status === 'in_progress' || batchProgress.status === 'completed'))) &&
+        !isOnboardingOpen &&
+        !(isSettingsOpen && settingsTab === 'updates') && (
         <UpdateNotificationDock
-          updatesCount={updatesSummary.count}
-          items={updatesSummary.items}
+          updatesCount={updatesSummary?.count || 0}
+          items={updatesSummary?.items || []}
+          batchProgress={batchProgress}
+          isSettingsOpen={isSettingsOpen}
+          isUpdatesTabActive={settingsTab === 'updates'}
           hasActiveScan={
             Boolean(activeJobId) &&
             !isHistoryOpen &&
@@ -1096,7 +1167,12 @@ export function App() {
           onOpenUpdates={() => {
             openSettings('updates');
           }}
-          onDismiss={() => setUpdatesDismissed(true)}
+          onDismiss={() => {
+            setUpdatesDismissed(true);
+            if (batchProgress?.status === 'completed') {
+              setBatchProgress(null);
+            }
+          }}
         />
       )}
 

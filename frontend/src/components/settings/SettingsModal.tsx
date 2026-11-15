@@ -37,6 +37,7 @@ import {
   Languages,
   Sliders,
   ArrowDownCircle,
+  Volume2,
 } from 'lucide-react';
 import { AUTO_OLLAMA_MODEL, isAutoModel, isModelInstalled } from '../../utils/ollama';
 import type { SystemToolsTelemetry, ToolRunStatus } from '../../types/credo';
@@ -63,6 +64,9 @@ import { RuntimeLogsPanel } from './RuntimeLogsPanel';
 import { SettingsInlineLoader } from './SettingsUIComponents';
 import { ApiKeysPanel } from './ApiKeysPanel';
 import { UpdatesManager } from './UpdatesManager';
+import { ConfigImportExport } from './ConfigImportExport';
+import { CredoVoicePanel } from './CredoVoicePanel';
+import { testCredoVoice, playSettingsSavedVoice } from '../../utils/credoVoice';
 import { CredoLogo } from '../common/CredoLogo';
 import { OllamaLogo } from '../common/Logos';
 import { EngineRecoveryPanel } from '../system/EngineRecoveryPanel';
@@ -154,7 +158,7 @@ const ChoiceCard: React.FC<{
 const SettingCard: React.FC<{
   icon?: React.ReactNode;
   title: string;
-  description?: string;
+  description?: React.ReactNode;
   right?: React.ReactNode;
   children?: React.ReactNode;
 }> = ({ icon, title, description, right, children }) => (
@@ -166,7 +170,7 @@ const SettingCard: React.FC<{
           {title}
         </span>
         {description && (
-          <p className="text-xs text-[var(--text-muted)] mt-1 leading-snug">{description}</p>
+          <div className="text-xs text-[var(--text-muted)] mt-1 leading-snug">{description}</div>
         )}
       </div>
       {right && <div className="shrink-0">{right}</div>}
@@ -241,7 +245,8 @@ export type SettingsTab =
   | 'data'
   | 'tools'
   | 'updates'
-  | 'logs';
+  | 'logs'
+  | 'voice';
 
 type IconType = React.ComponentType<{ className?: string }>;
 
@@ -421,7 +426,13 @@ const NAV: NavNode[] = [
       {
         id: 'productivity.automation',
         label: 'Automation',
-        keywords: 'paste export sound chime auto analyze',
+        keywords: 'paste export auto analyze',
+      },
+      {
+        id: 'productivity.voice',
+        label: 'Credo Voice',
+        keywords: 'voice audio narration cues speech scan engine offline alerts spoken sound initializing complete recovery report',
+        description: 'Manage, customize, and test all 10 authentic spoken voice alerts and cues.',
       },
       {
         id: 'productivity.shortcuts',
@@ -473,6 +484,7 @@ const LEGACY_LEAF: Record<SettingsTab, string> = {
   tools: 'tools',
   updates: 'updates',
   logs: 'developer.logs',
+  voice: 'productivity.voice',
 };
 
 const findPath = (nodes: NavNode[], id: string, trail: NavNode[] = []): NavNode[] => {
@@ -1139,6 +1151,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         throw new Error(detail?.detail || 'The engine rejected these defaults.');
       }
       setSavedNotice(true);
+      void playSettingsSavedVoice(preferences.credoVoiceEnabled);
       window.setTimeout(() => setSavedNotice(false), 2400);
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : 'Could not save engine defaults.');
@@ -1286,9 +1299,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {leavesOf(currentNode).map((leaf) => (
             <section key={leaf.id} className="space-y-3">
               {!isLocalLLMRoot && (
-                <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
-                  {leaf.label}
-                </h4>
+                <div className="flex items-center justify-between">
+                  <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
+                    {leaf.label}
+                  </h4>
+                  {leaf.id === 'developer.mode' && (
+                    <ToggleSwitch
+                      checked={preferences.developerMode}
+                      onChange={(value) => onUpdatePreference('developerMode', value)}
+                    />
+                  )}
+                </div>
               )}
               <div key={leaf.id} className={direction === 'forward' ? 'animate-settings-forward' : 'animate-settings-back'}>
                 {renderLeaf(leaf.id)}
@@ -1970,37 +1991,80 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       case 'productivity.automation':
         return (
           <div className="space-y-3">
-            {[
-              {
-                key: 'autoAnalyzeOnPaste' as const,
-                label: 'Auto-Analyze URL on Paste',
-                desc: 'Immediately starts verification pipeline when a valid video URL is pasted.',
-              },
-              {
-                key: 'soundEnabled' as const,
-                label: 'Audio Completion Chime',
-                desc: 'Plays a notification chime when deep video verification finishes.',
-              },
-              {
-                key: 'autoExportReport' as const,
-                label: 'Auto-Export JSON Report',
-                desc: 'Automatically saves a local JSON copy upon audit completion.',
-              },
-            ].map((row) => (
-              <SettingCard
-                key={row.key}
-                icon={<Zap className="w-4 h-4 text-[var(--accent-lime)] stroke-[2.2]" />}
-                title={row.label}
-                description={row.desc}
-                right={
-                  <ToggleSwitch
-                    checked={preferences[row.key]}
-                    onChange={(value) => onUpdatePreference(row.key, value)}
-                  />
-                }
-              />
-            ))}
+            <SettingCard
+              icon={<Zap className="w-4 h-4 text-[var(--accent-lime)] stroke-[2.2]" />}
+              title="Auto-Analyze URL on Paste"
+              description="Immediately starts verification pipeline when a valid video URL is pasted."
+              right={
+                <ToggleSwitch
+                  checked={preferences.autoAnalyzeOnPaste}
+                  onChange={(value) => onUpdatePreference('autoAnalyzeOnPaste', value)}
+                />
+              }
+            />
+
+            <SettingCard
+              icon={<Volume2 className="w-4 h-4 text-[var(--accent-lime)] stroke-[2.2]" />}
+              title="Credo Voice Audio Narration"
+              description={
+                <div className="space-y-2.5">
+                  <p>
+                    Authentic spoken voice alerts across forensic scans, engine health, dependency updates, and platform recovery (10 cues).
+                  </p>
+                  <div className="flex items-center gap-2 pt-0.5 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => goToNode('productivity.voice')}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-xs font-semibold text-[var(--text-primary)] transition-colors cursor-pointer"
+                    >
+                      <Volume2 className="w-3.5 h-3.5" />
+                      <span>Configure All 10 Voice Cues →</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void testCredoVoice('scan_start')}
+                      className="px-2.5 py-1 rounded-full bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[10px] font-mono text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                    >
+                      ▶ "Initializing Scan"
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void testCredoVoice('scan_complete')}
+                      className="px-2.5 py-1 rounded-full bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[10px] font-mono text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                    >
+                      ▶ "Scan Complete"
+                    </button>
+                  </div>
+                </div>
+              }
+              right={
+                <ToggleSwitch
+                  checked={preferences.credoVoiceEnabled}
+                  onChange={(value) => onUpdatePreference('credoVoiceEnabled', value)}
+                />
+              }
+            />
+
+            <SettingCard
+              icon={<Zap className="w-4 h-4 text-[var(--accent-lime)] stroke-[2.2]" />}
+              title="Auto-Export JSON Report"
+              description="Automatically saves a local JSON copy upon audit completion."
+              right={
+                <ToggleSwitch
+                  checked={preferences.autoExportReport}
+                  onChange={(value) => onUpdatePreference('autoExportReport', value)}
+                />
+              }
+            />
           </div>
+        );
+
+      case 'productivity.voice':
+        return (
+          <CredoVoicePanel
+            preferences={preferences}
+            onUpdatePreference={onUpdatePreference}
+          />
         );
 
       case 'productivity.shortcuts':
@@ -2028,20 +2092,42 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       case 'developer.logs':
         return <RuntimeLogsPanel />;
 
-      case 'developer.mode':
+      case 'developer.mode': {
+        const isStandalone = currentNode.id === 'developer.mode';
         return (
-          <SettingCard
-            icon={<Code2 className="w-4 h-4 text-[var(--accent-orange)] stroke-[2.2]" />}
-            title="Developer mode"
-            description="Switches interface terms from plain language to deep signal forensics (SSIM cut detection, STFT vocoder spectra, FFT radial power, SHAP waterfall)."
-            right={
-              <ToggleSwitch
-                checked={preferences.developerMode}
-                onChange={(value) => onUpdatePreference('developerMode', value)}
-              />
-            }
-          />
+          <div className="space-y-4 animate-fade-in">
+            {isStandalone && (
+              <div className="flex items-center justify-between pb-1">
+                <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
+                  Developer mode
+                </h4>
+                <ToggleSwitch
+                  checked={preferences.developerMode}
+                  onChange={(value) => onUpdatePreference('developerMode', value)}
+                />
+              </div>
+            )}
+
+            <SettingCard
+              icon={<Code2 className="w-4 h-4 text-[var(--accent-orange)] stroke-[2.2]" />}
+              title="Import / Export Configuration"
+              description="Export Credo settings to a JSON file or import a saved configuration."
+              right={
+                <ConfigImportExport
+                  preferences={preferences}
+                  onUpdatePreference={onUpdatePreference}
+                  config={config}
+                  onSaveConfig={onSaveConfig}
+                  theme={theme}
+                  onSelectTheme={onSelectTheme}
+                  accent={accent}
+                  onSelectAccent={onSelectAccent}
+                />
+              }
+            />
+          </div>
         );
+      }
 
       case 'tools.ffmpeg': {
         const ff = toolsData?.ffmpeg;

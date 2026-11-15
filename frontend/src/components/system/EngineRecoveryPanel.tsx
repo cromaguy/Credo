@@ -17,6 +17,7 @@ import {
   startOllama,
   type SupervisorStatus,
 } from '../../utils/system';
+import { playBackendStartedVoice, playBackendRestartedVoice } from '../../utils/credoVoice';
 
 interface EngineRecoveryPanelProps {
   /** Reports the probed backend state upwards so the shell can react. */
@@ -100,6 +101,13 @@ export const EngineRecoveryPanel: React.FC<EngineRecoveryPanelProps> = ({
               ? await restartOllama(ollamaBaseUrl)
               : await startOllama(ollamaBaseUrl);
       setNote({ ok: result.ok, text: result.message });
+      if (result.ok) {
+        if (kind === 'backend-restart') {
+          void playBackendRestartedVoice();
+        } else if (kind === 'backend-start') {
+          void playBackendStartedVoice();
+        }
+      }
       await refresh();
     } finally {
       setBusy(null);
