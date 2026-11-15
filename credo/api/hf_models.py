@@ -65,8 +65,10 @@ def _cache():
 
 
 def _is_asr_or_speech_model(repo_id: str) -> bool:
-    """True if the cached model belongs to faster-whisper/ASR rather than local LLMs."""
+    """True if the cached model belongs to faster-whisper/ASR rather than local LLMs or translators."""
     rid = repo_id.lower()
+    if "indictrans" in rid:
+        return False
     return "whisper" in rid or "ctranslate2" in rid or rid.startswith("systran/")
 
 

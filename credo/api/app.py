@@ -1022,6 +1022,8 @@ def get_task_models():
             {"id": "metadata", "name": "Metadata Title & Description", "provider": "metadata_only"},
         ],
         "text_translation": [
+            {"id": "AI-pro11/indictrans2-indic-en-ct2-int8", "name": "IndicTrans2 Indic-to-English INT8 (HF)", "provider": "huggingface_local"},
+            {"id": "AI-pro11/indictrans2-en-indic-ct2-int8", "name": "IndicTrans2 English-to-Indic INT8 (HF)", "provider": "huggingface_local"},
             {"id": "google-translate", "name": "Google Translate API", "provider": "google-translate"},
             {"id": "Helsinki-NLP/opus-mt-hi-en", "name": "MarianMT Indic-English (Local)", "provider": "huggingface_local"},
             {"id": "whisper_translate", "name": "Whisper CTranslate2 Translate", "provider": "whisper"},
@@ -1247,6 +1249,10 @@ def get_hf_catalog():
             ],
             "audio_detection": [
                 {"id": "facebook/wav2vec2-base", "name": "Wav2Vec2 Base", "type": "Transformer"},
+            ],
+            "text_translation": [
+                {"id": "AI-pro11/indictrans2-indic-en-ct2-int8", "name": "IndicTrans2 Indic-to-English INT8", "type": "CTranslate2 INT8", "size": "1.0GB"},
+                {"id": "AI-pro11/indictrans2-en-indic-ct2-int8", "name": "IndicTrans2 English-to-Indic INT8", "type": "CTranslate2 INT8", "size": "1.1GB"},
             ],
             "local": [
                 {"id": "HuggingFaceTB/SmolLM3-3B", "name": "SmolLM3 3B", "size": "3B", "vendor": "Hugging Face"},

@@ -293,11 +293,11 @@ export interface TranscriptionConfig {
 
 export interface TranslationConfig {
   enabled: boolean;
-  provider: 'google-translate' | 'local-model' | 'whisper' | 'none' | string;
+  provider: 'indictrans2' | 'google-translate' | 'local-model' | 'whisper' | 'none' | string;
   source_language: string;
   target_language: string;
   auto_fallback: boolean;
-  fallback_provider: 'whisper' | 'google-translate' | 'none' | string;
+  fallback_provider: 'google-translate' | 'whisper' | 'none' | string;
   available_providers?: string[];
   available_fallback_providers?: string[];
   supported_languages?: SupportedLanguageItem[];

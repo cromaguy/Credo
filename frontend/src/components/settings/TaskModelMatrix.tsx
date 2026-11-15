@@ -128,7 +128,7 @@ const PROVIDER_NAMES: Record<string, string> = {
 const DEFAULT_FALLBACKS: Record<string, TaskModelTarget> = {
   claim_verification: { provider: 'offline', model_id: 'rule_engine' },
   speech_transcription: { provider: 'subtitles', model_id: 'vtt' },
-  text_translation: { provider: 'whisper', model_id: 'whisper_translate' },
+  text_translation: { provider: 'google-translate', model_id: 'google-translate' },
   visual_detection: { provider: 'algorithmic', model_id: 'fft_ela_laplacian' },
   audio_detection: { provider: 'algorithmic', model_id: 'spectral_cutoff_flux' },
   semantic_embeddings: { provider: 'offline', model_id: 'lexical_bm25' },
@@ -191,8 +191,8 @@ const STRATEGY_ROUTES: Record<Exclude<StrategyId, 'custom'>, Record<string, Task
       fallback: { provider: 'subtitles', model_id: 'vtt' },
     },
     text_translation: {
-      primary: { provider: 'whisper', model_id: 'whisper_translate' },
-      fallback: { provider: 'passthrough', model_id: 'passthrough' },
+      primary: { provider: 'huggingface_local', model_id: 'AI-pro11/indictrans2-indic-en-ct2-int8' },
+      fallback: { provider: 'google-translate', model_id: 'google-translate' },
     },
     visual_detection: {
       primary: { provider: 'algorithmic', model_id: 'fft_ela_laplacian' },
@@ -217,8 +217,8 @@ const STRATEGY_ROUTES: Record<Exclude<StrategyId, 'custom'>, Record<string, Task
       fallback: { provider: 'faster_whisper', model_id: 'auto' },
     },
     text_translation: {
-      primary: { provider: 'google-translate', model_id: 'google-translate' },
-      fallback: { provider: 'whisper', model_id: 'whisper_translate' },
+      primary: { provider: 'huggingface_local', model_id: 'AI-pro11/indictrans2-indic-en-ct2-int8' },
+      fallback: { provider: 'google-translate', model_id: 'google-translate' },
     },
     visual_detection: {
       primary: { provider: 'huggingface', model_id: 'dima806/deepfake_vs_real_image_detection' },
@@ -243,8 +243,8 @@ const STRATEGY_ROUTES: Record<Exclude<StrategyId, 'custom'>, Record<string, Task
       fallback: { provider: 'subtitles', model_id: 'vtt' },
     },
     text_translation: {
-      primary: { provider: 'google-translate', model_id: 'google-translate' },
-      fallback: { provider: 'whisper', model_id: 'whisper_translate' },
+      primary: { provider: 'huggingface_local', model_id: 'AI-pro11/indictrans2-indic-en-ct2-int8' },
+      fallback: { provider: 'google-translate', model_id: 'google-translate' },
     },
     visual_detection: {
       primary: { provider: 'hybrid_ensemble', model_id: 'hybrid_ensemble' },

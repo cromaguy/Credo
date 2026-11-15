@@ -624,13 +624,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [transcriptionLoading, setTranscriptionLoading] = useState(false);
   const [translation, setTranslation] = useState<TranslationConfig>({
     enabled: true,
-    provider: 'google-translate',
+    provider: 'indictrans2',
     source_language: 'auto',
     target_language: 'en',
     auto_fallback: true,
-    fallback_provider: 'whisper',
-    available_providers: ['google-translate', 'local-model', 'whisper', 'none'],
-    available_fallback_providers: ['whisper', 'google-translate', 'none'],
+    fallback_provider: 'google-translate',
+    available_providers: ['indictrans2', 'local-model', 'google-translate', 'whisper', 'none'],
+    available_fallback_providers: ['google-translate', 'whisper', 'none'],
     supported_languages: [
       { code: 'auto', name: 'Auto-Detect Source Language' },
       { code: 'hi', name: 'Hindi (हिन्दी)' },
@@ -2514,18 +2514,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           ready: boolean;
         }> = [
           {
-            id: 'google-translate',
-            label: 'Google Translate API',
-            icon: Cloud,
-            detail: 'Zero-config HTTP fallback active',
+            id: 'indictrans2',
+            label: 'IndicTrans2 INT8',
+            icon: Cpu,
+            detail: 'On-device neural MT (Hindi & 21 Indic langs)',
             ready: true,
           },
           {
-            id: 'local-model',
-            label: 'Local Neural Model',
-            icon: Cpu,
-            detail: 'Offline transformer slot (MarianMT)',
-            ready: false,
+            id: 'google-translate',
+            label: 'Google Translate API',
+            icon: Cloud,
+            detail: 'Cloud API + Zero-config web fallback',
+            ready: true,
           },
           {
             id: 'whisper',
@@ -2537,8 +2537,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         ];
 
         const fallbackEngines: Array<{ id: TranslationConfig['fallback_provider']; label: string }> = [
-          { id: 'whisper', label: 'Whisper Native Translate' },
           { id: 'google-translate', label: 'Google Translate API' },
+          { id: 'whisper', label: 'Whisper Native Translate' },
           { id: 'none', label: 'Passthrough / Fail Loudly' },
         ];
 

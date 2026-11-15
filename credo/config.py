@@ -18,8 +18,8 @@ ASR_PROVIDERS = ["faster-whisper", "openai", "subtitles"]
 ASR_TASKS = ["transcribe", "translate"]
 ASR_FALLBACK_PROVIDERS = ["subtitles", "openai", "none"]
 ASR_DURATION_MODES = ["capped", "smart_sample", "full"]
-TRANSLATION_PROVIDERS = ["google-translate", "local-model", "whisper", "none"]
-TRANSLATION_FALLBACK_PROVIDERS = ["whisper", "google-translate", "none"]
+TRANSLATION_PROVIDERS = ["indictrans2", "local-model", "google-translate", "whisper", "none"]
+TRANSLATION_FALLBACK_PROVIDERS = ["google-translate", "whisper", "none"]
 FRAME_SAMPLE_MIN = 6
 FRAME_SAMPLE_MAX = 120
 LLM_PROVIDERS = ["ollama", "offline", "openai", "anthropic", "custom_openai"]
@@ -64,12 +64,14 @@ class Settings(BaseSettings):
     frame_sample_count: int = 30
 
     translation_enabled: bool = True
-    translation_provider: str = "google-translate"
+    translation_provider: str = "indictrans2"
     translation_source_language: str = "auto"
     translation_target_language: str = "en"
     translation_auto_fallback: bool = True
-    translation_fallback_provider: str = "whisper"
+    translation_fallback_provider: str = "google-translate"
     translation_timeout_seconds: float = 12.0
+    translation_indic_en_model: str = "AI-pro11/indictrans2-indic-en-ct2-int8"
+    translation_en_indic_model: str = "AI-pro11/indictrans2-en-indic-ct2-int8"
     google_translate_api_key: str | None = None
 
     llm_provider: str = "ollama"
@@ -460,8 +462,8 @@ DEFAULT_TASK_ROUTING: dict[str, Any] = {
     },
     "text_translation": {
         "task": "text_translation",
-        "primary": {"provider": "google-translate", "model_id": "google-translate"},
-        "fallback": {"provider": "whisper", "model_id": "whisper_translate"},
+        "primary": {"provider": "huggingface_local", "model_id": "AI-pro11/indictrans2-indic-en-ct2-int8"},
+        "fallback": {"provider": "google-translate", "model_id": "google-translate"},
         "enable_auto_fallback": True,
         "safety_net": "passthrough",
     },
