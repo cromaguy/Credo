@@ -89,3 +89,24 @@ def test_compute_crossmodal_alignment(tmp_path):
     )
     assert 0.0 <= score <= 1.0
     assert isinstance(reason, str)
+
+
+def test_classify_visual_medium_handles_frames(tmp_path):
+    frames = []
+    for i in range(2):
+        p = tmp_path / f"sample_{i}.jpg"
+        Image.new("RGB", (64, 64), color=(200, 50, 50)).save(p)
+        frames.append(str(p))
+
+    embedder = MultimodalEmbedder()
+    medium, conf = embedder.classify_visual_medium(frames)
+    assert medium in ("animation", "live_action", "inconclusive")
+    assert 0.0 <= conf <= 1.0
+
+
+def test_classify_visual_medium_handles_empty_frames():
+    embedder = MultimodalEmbedder()
+    medium, conf = embedder.classify_visual_medium([])
+    assert medium == "inconclusive"
+    assert conf == 0.50
+

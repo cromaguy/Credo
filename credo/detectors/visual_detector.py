@@ -187,6 +187,7 @@ def calibrate_visual_medium(
     score: float,
     means: dict[str, float],
     model_used: bool,
+    is_animated_medium: bool = False,
 ) -> tuple[float, str, str, str | None]:
     """Applies format calibration and returns (score, forgery_type, mode, note).
 
@@ -195,7 +196,7 @@ def calibrate_visual_medium(
     heuristics are clean. In both cases the score is capped and the report says
     why instead of printing ``Diffusion_Generated``.
     """
-    if profile.is_animated:
+    if profile.is_animated or is_animated_medium:
         return (
             round(min(score, 0.30), 3),
             "Animated_Medium",
@@ -461,6 +462,22 @@ class VisualDetector(BaseDetector):
         model_scores = scorer.score_paths(usable_paths) if scorer else [None] * len(usable_paths)
         model_used = bool(scorer and scorer.available and any(s is not None for s in model_scores))
 
+        is_animated_medium = profile.is_animated
+        if not is_animated_medium and usable_paths:
+            try:
+                from credo.detectors.rag.multimodal_embeddings import get_multimodal_embedder
+
+                embedder = get_multimodal_embedder()
+                medium, conf = embedder.classify_visual_medium(usable_paths, max_frames=5)
+                if medium == "animation" and conf >= 0.70:
+                    is_animated_medium = True
+                    logger.info(
+                        "Zero-shot visual medium classifier detected animation/drawing (confidence: %.2f)",
+                        conf,
+                    )
+            except Exception as e:
+                logger.debug("Visual medium zero-shot classification error: %s", e)
+
         fps = float(getattr(features, "sampling_fps", 2.0) or 2.0)
         inspections: list[FrameInspection] = []
         frame_scores: list[float] = []
@@ -475,9 +492,9 @@ class VisualDetector(BaseDetector):
                 None,
             )
             heuristic = float(metrics.get("heuristic_score", 0.0))
-            if model_prob is not None and not profile.is_animated:
+            if model_prob is not None and not is_animated_medium:
                 frame_score = 0.75 * float(model_prob) + 0.25 * heuristic
-            elif profile.is_animated:
+            elif is_animated_medium:
                 frame_score = min(heuristic, 0.30)
             else:
                 frame_score = heuristic
@@ -558,11 +575,11 @@ class VisualDetector(BaseDetector):
         means["inspected_frames"] = float(len(inspections))
 
         visual_fake_score, forgery_type, mode, medium_note = calibrate_visual_medium(
-            profile, visual_fake_score, means, model_used
+            profile, visual_fake_score, means, model_used, is_animated_medium=is_animated_medium
         )
         suspicious = [i for i, f in enumerate(inspections) if f.fake_probability >= 0.5]
         means["flagged_frames"] = float(len(suspicious))
-        means["animated_medium"] = 1.0 if profile.is_animated else 0.0
+        means["animated_medium"] = 1.0 if (profile.is_animated or is_animated_medium) else 0.0
 
         mask_paths: list[str] = []
         target_indices = (

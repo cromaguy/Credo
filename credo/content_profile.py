@@ -131,33 +131,26 @@ ANIMATION_TERMS = (
     "animation",
     "anime",
     "manga",
+    "manhwa",
+    "webtoon",
+    "comic",
+    "comics",
     "cgi",
-    "pixar",
-    "disney",
-    "nickelodeon",
-    "cartoon network",
-    "adult swim",
-    "looney tunes",
-    "tom and jerry",
-    "simpsons",
-    "rick and morty",
-    "adventure time",
-    "boboi boy",
-    "boboiboy",
-    "monsta",
-    "chhota bheem",
-    "motu patlu",
-    "doraemon",
-    "shinchan",
-    "pokemon",
-    "naruto",
-    "one piece",
-    "dragon ball",
+    "cel shaded",
+    "cel-shaded",
+    "claymation",
+    "stop motion",
+    "stop-motion",
     "2d animation",
     "3d animation",
-    "stop motion",
     "illustration",
     "motion graphics",
+    "animated series",
+    "animated film",
+    "animated movie",
+    "animated short",
+    "shonen",
+    "shounen",
 )
 
 STANDUP_TERMS = (
@@ -589,6 +582,7 @@ def detect_content_profile(
     uploader: str | None = None,
     transcript: str | None = None,
     raw_metadata: dict[str, Any] | None = None,
+    reference_context: str | None = None,
 ) -> ContentProfile:
     """Classifies a video's format, preferring explicit metadata over transcript cues."""
     title_text = " ".join(filter(None, [title or "", uploader or ""]))
@@ -606,6 +600,58 @@ def detect_content_profile(
     category = _category_genre(raw_metadata)
     if category:
         title_text = f"{title_text} {category}"
+
+    ref_text = reference_context or ""
+    if ref_text:
+        ref_lower = ref_text.lower()
+        if any(
+            marker in ref_lower
+            for marker in (
+                "is an anime",
+                "is a japanese manga",
+                "is an animated",
+                "is a cartoon",
+                "anime television series",
+                "anime series",
+                "animated series",
+                "manga series",
+                "anime and toyline",
+                "animated franchise",
+                "animated film",
+                "animated sitcom",
+                "cgi animated",
+                "computer-animated",
+                "comic book series",
+                "fictional character",
+                "fictional universe",
+            )
+        ) or _ANIMATION_RE.search(ref_text):
+            return ContentProfile(
+                genre="animation",
+                is_entertainment=True,
+                is_animated=True,
+                is_performance=True,
+                confidence=0.92,
+                reasons=("Animation/anime confirmed via reference context.",),
+            )
+        if any(
+            marker in ref_lower
+            for marker in (
+                "is a satirical",
+                "is a parody",
+                "satirical television",
+                "satirical news",
+                "parody of",
+            )
+        ):
+            return ContentProfile(
+                genre="satire",
+                is_entertainment=True,
+                is_creative=True,
+                is_performance=True,
+                confidence=0.90,
+                reasons=("Satire confirmed via reference context.",),
+            )
 
     matched, where, conf = _match(_ANIMATION_RE, title_text, description_text, transcript_text)
     if not matched and any(name in (uploader or "").lower() for name in KNOWN_ANIMATION_CREATORS):
@@ -747,7 +793,9 @@ def detect_content_profile(
     return ContentProfile(genre="other", confidence=0.25)
 
 
-def profile_for_ingestion(ingestion: Any, transcript: str = "") -> ContentProfile:
+def profile_for_ingestion(
+    ingestion: Any, transcript: str = "", reference_context: str | None = None
+) -> ContentProfile:
     """Convenience wrapper for detector code that receives an ingestion result."""
     return detect_content_profile(
         title=getattr(ingestion, "title", None),
@@ -755,4 +803,5 @@ def profile_for_ingestion(ingestion: Any, transcript: str = "") -> ContentProfil
         uploader=getattr(ingestion, "uploader", None),
         transcript=transcript,
         raw_metadata=getattr(ingestion, "raw_metadata", None),
+        reference_context=reference_context,
     )

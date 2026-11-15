@@ -141,3 +141,26 @@ def test_audio_detector_with_aasist(tmp_path):
     score, label = scorer.score_waveform(wave)
     assert 0.0 <= score <= 1.0
     assert "AASIST" in label
+
+
+def test_mel_resnet_missing_weights_guards_availability():
+    from credo.detectors.models.audio_mel_resnet import MelResNet34Head
+
+    head = MelResNet34Head(weights_path="configs/weights/audio/nonexistent_mel.pth")
+    assert head.available is False
+    assert "not found" in (head.error or "").lower()
+    mel_dummy = np.random.uniform(-40, 0, (128, 50)).astype(np.float32)
+    assert head.score_tensor(mel_dummy) is None
+
+
+def test_aasist_missing_weights_falls_back_to_heuristic():
+    from credo.detectors.models.audio_aasist import AASISTWaveformHead
+
+    head = AASISTWaveformHead(weights_path="configs/weights/audio/nonexistent_aasist.pth")
+    assert head.available is False
+    assert "not found" in (head.error or "").lower()
+    wave = np.random.uniform(-0.5, 0.5, 16000).astype(np.float32)
+    score, label = head.score_waveform(wave)
+    assert 0.0 <= score <= 1.0
+    assert label.startswith("Heuristic_")
+

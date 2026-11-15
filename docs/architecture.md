@@ -60,7 +60,8 @@ preprocessing.
    reads duration/FPS/resolution/bitrate. A file without a readable duration is a
    hard failure.
 5. **Remote URL:** `yt-dlp` metadata extraction, then download with
-   `bestvideo[height<=480]+bestaudio/best[height<=480]/best`, merged to MP4.
+   `bestvideo[height<=1080][height>=720]+bestaudio/bestvideo[height<=1080]+bestaudio/best[height<=1080]/best`,
+   merged to MP4 (targeting up to 1080p, minimum 720p preferred).
    A download that produces no usable file is a hard failure.
 6. Metadata is written to `<lake>/<video_id>/metadata.json`.
 

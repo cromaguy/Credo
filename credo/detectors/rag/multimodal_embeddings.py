@@ -203,6 +203,76 @@ class MultimodalEmbedder:
 
         return round(score, 3), note
 
+    def classify_visual_medium(
+        self, frame_paths: List[str], max_frames: int = 5
+    ) -> Tuple[str, float]:
+        """Zero-shot vision-language classification of video frames.
+
+        Differentiates between animated/drawn art and live-action camera footage
+        directly from visual pixels, without requiring show titles or metadata.
+        Returns: ("animation" | "live_action" | "inconclusive", confidence)
+        """
+        valid_paths = [p for p in frame_paths if Path(p).exists() and Path(p).stat().st_size > 0]
+        if not valid_paths:
+            return "inconclusive", 0.50
+
+        self._lazy_init()
+        if self._torch is not None and not self._clip_failed:
+            try:
+                from transformers import CLIPModel, CLIPProcessor
+
+                if not hasattr(self, "_clip_zero_shot_model") or self._clip_zero_shot_model is None:
+                    try:
+                        self._clip_zero_shot_processor = CLIPProcessor.from_pretrained(
+                            self.clip_model_id, local_files_only=self.local_files_only
+                        )
+                        self._clip_zero_shot_model = CLIPModel.from_pretrained(
+                            self.clip_model_id, local_files_only=self.local_files_only
+                        ).to(self.device)
+                    except Exception:
+                        if self.local_files_only:
+                            self._clip_zero_shot_processor = CLIPProcessor.from_pretrained(
+                                self.clip_model_id, local_files_only=False
+                            )
+                            self._clip_zero_shot_model = CLIPModel.from_pretrained(
+                                self.clip_model_id, local_files_only=False
+                            ).to(self.device)
+                        else:
+                            raise
+                    self._clip_zero_shot_model.eval()
+
+                step = max(1, len(valid_paths) // max_frames)
+                sampled_paths = valid_paths[::step][:max_frames]
+                images = []
+                for sp in sampled_paths:
+                    with Image.open(sp) as img:
+                        images.append(img.convert("RGB"))
+
+                labels = [
+                    "an anime cartoon or animated drawing",
+                    "live action real world camera footage or broadcast",
+                ]
+                inputs = self._clip_zero_shot_processor(
+                    text=labels, images=images, return_tensors="pt", padding=True
+                ).to(self.device)
+
+                with self._torch.inference_mode():
+                    outputs = self._clip_zero_shot_model(**inputs)
+                    probs = outputs.logits_per_image.softmax(dim=1).cpu().numpy()
+
+                mean_anim = float(np.mean(probs[:, 0]))
+                mean_live = float(np.mean(probs[:, 1]))
+
+                if mean_anim >= 0.70:
+                    return "animation", round(mean_anim, 3)
+                elif mean_live >= 0.70:
+                    return "live_action", round(mean_live, 3)
+                return "inconclusive", round(max(mean_anim, mean_live), 3)
+            except Exception as e:
+                logger.debug("Zero-shot visual medium classification skipped: %s", e)
+
+        return "inconclusive", 0.50
+
     def save_embeddings(
         self,
         output_dir: Path,

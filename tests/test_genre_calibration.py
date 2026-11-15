@@ -568,3 +568,35 @@ def test_splice_notes_only_appear_when_error_was_capped():
     result = detector.analyze(ingestion, _Features())
     assert result.sync_error_rate <= 0.30
     assert isinstance(result.notes, list)
+
+
+def test_anime_format_terms_recognized_as_animation():
+    profile = _profile(title="Anime Episode 139 | Khrome vs Burn")
+    assert profile.genre == "animation"
+    assert profile.is_animated is True
+    assert profile.is_entertainment is True
+
+
+def test_wikipedia_context_promotes_profile_to_animation():
+    profile = _profile(
+        title="Episode 139 Battle",
+        reference_context="Beyblade X is a Japanese manga, anime and toyline based on Takara Tomy franchise.",
+    )
+    assert profile.genre == "animation"
+    assert profile.confidence >= 0.90
+    assert profile.is_animated is True
+
+
+def test_rule_based_claim_verifier_returns_genre_content_type():
+    from credo.detectors.llm_client import RuleBasedClaimVerifier
+
+    verifier = RuleBasedClaimVerifier()
+    res = verifier.verify_claim(
+        claim_text="Khrome Ryugu vs Burn Fujiwara",
+        context="Title: Beyblade X Episode 139. Channel: Migs Dc (format: Animation / Cartoon).",
+        upload_metadata={"title": "Beyblade X Episode 139", "uploader": "Migs Dc"},
+        forensic_context="",
+    )
+    assert res["content_type"] == "animation_entertainment"
+    assert res["is_satire_or_entertainment"] is True
+

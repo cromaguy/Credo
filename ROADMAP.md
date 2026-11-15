@@ -19,18 +19,20 @@ This roadmap replaces the earlier version, which described every trained file as
 | F3 | The platform bitrate calibrator is never loaded. | No reference to `platform_calibrator` outside `scripts/train_platform_calibrator.py` | Medium |
 | F4 | SyncNet is trained but not called. `SpliceDetector` uses SSIM and envelope correlation only. | `credo/detectors/splice_detector.py` imports no model | Medium |
 | F5 | ViT and EfficientNet heads are defined but not called. The active visual path uses the HF image classifier. | Only `detectors/models/__init__.py` imports them | Low (dead code) |
-| F6 | `MelResNet34Head` marks a randomly initialised network available when the weight file is missing. | `audio_mel_resnet.py::_initialize` loads weights only if the path exists, then sets `available = True` | High (fabricated score risk) |
+| F6 | MelResNet34Head and AASISTWaveformHead guarded against missing/unloaded weights. | `audio_mel_resnet.py`, `audio_aasist.py` | Resolved |
 | F7 | The rule combiner reads `ingestion.bitrate`, but the schema field is `bitrate_kbps`, so bitrate-based weighting never fires. | `fusion/rule_combiner.py::_weights_for` | Low |
 | F8 | Auth, database and Celery exist but are not wired. No route uses `get_current_user`; the DB is opened only by `scan_worker`; nothing calls `delay`/`apply_async`. | Grep of `credo/api/app.py`, `credo/tasks/` | High for multi-user deployment |
 | F9 | Release metadata was inconsistent: README said 0.3.0 Beta, `pyproject.toml` said 0.2.8a0, and the deployment guide's health example said 0.2.8 Alpha. All now report 0.3.1 (`0.3.1a0` in packaging form). | `README.md`, `pyproject.toml`, `docs/deployment_guide.md` | Resolved |
 | F10 | Detector scoring in the report of `vid_07c5fccbeb1e` is internally consistent, but the claim transcript is malformed Korean text, which makes the claim verdict unreliable on that sample. | `reports/report_vid_07c5fccbeb1e.md` | Low (data quality) |
 
-**Resolved since the audit (15 November 2026):** F7 is fixed (`_weights_for`
+**Resolved since the audit (15 November 2026):** F6 is fixed (`MelResNet34Head`
+and `AASISTWaveformHead` set `available = False` when weight files are absent or unreadable,
+and the AASIST fallback is explicitly labelled as `Heuristic_...`); F7 is fixed (`_weights_for`
 reads `bitrate_kbps` and applies the compressed-platform profile below 1,500 kbps);
 the synthesised-transcript and placeholder-evidence paths are gone; the audio
 detector derives `voice_clone_label` and `vocoder_type` from the post-blend score;
 and reports are versioned per run under `reports/history/`. Release metadata (F9)
-is aligned at 0.3.1. F2–F6 and F8 remain open.
+is aligned at 0.3.1. F2–F5 and F8 remain open.
 
 ### Consequences for the documentation
 
@@ -87,7 +89,7 @@ is aligned at 0.3.1. F2–F6 and F8 remain open.
 ### P0: correctness and honest evaluation
 
 1. **Build a measured evaluation set.** Run the pipeline on labelled real clips (public fact-check datasets, FaceForensics++, DFDC, FakeAVCeleb, or a hand-labelled set), store the six features with labels, and report accuracy, EER and calibration on a held-out split. Acceptance: a CSV of measured features, a train/test split by video, and a metrics file that names the source corpus.
-2. **Guard untrained weights (F6).** `MelResNet34Head` must set `available = False` with an error when the weight file is absent or fails to load. Add a test that removes the weight path and asserts the heuristic fallback. Also label the AASIST heuristic fallback as `heuristic`, not as an AASIST score.
+2. ~~**Guard untrained weights (F6).**~~ Done: `MelResNet34Head` and `AASISTWaveformHead` set `available = False` and record errors when weight files are absent or unreadable; AASIST fallback is labelled `Heuristic_...` and covered by `tests/test_detectors.py`.
 3. ~~**Fix the bitrate branch (F7).**~~ Done: `_weights_for` reads `bitrate_kbps` and the compressed-platform profile covers a low-bitrate source. A dedicated test case is still worth adding.
 4. **Wire or delete the unused models (F2–F5).** Load the taxonomy classifier and calibrator in `MetaLearner` and surface `manipulation_class`; call SyncNet from `SpliceDetector` with a measured fallback; either use ViT/EfficientNet in the visual vote or remove the modules. Acceptance: each artifact has a caller or is deleted.
 

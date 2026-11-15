@@ -693,8 +693,8 @@ class RuleBasedClaimVerifier(BaseLLMClient):
         return {
             "veracity_label": "Supported",
             "claim_confidence": 0.88,
-            "content_type": "factual_news_or_claim",
-            "is_satire_or_entertainment": False,
+            "content_type": genre,
+            "is_satire_or_entertainment": is_satire,
             "reasoning_trace": (
                 "Claim statements and metadata context are consistent with authentic broadcast media and public commentary."
                 + _reasoning_suffix(forensic_context, _OFFLINE_CAVEAT)

@@ -241,6 +241,7 @@ class AudioDetector(BaseDetector):
         )
         mel_prob = None
         aasist_prob = None
+        aasist_is_model = False
 
         if mel_path and Path(mel_path).exists() and metrics["available"] >= 0.5:
             try:
@@ -260,13 +261,19 @@ class AudioDetector(BaseDetector):
                 scored_aasist = aasist_scorer.score_file(raw_audio_path)
                 if scored_aasist is not None:
                     aasist_prob, aasist_label = scored_aasist
-                    reasons.append(
-                        f"AASIST raw-waveform graph attention head scored {aasist_prob:.2f} ({aasist_label})."
-                    )
+                    if getattr(aasist_scorer, "available", False):
+                        aasist_is_model = True
+                        reasons.append(
+                            f"AASIST raw-waveform graph attention head scored {aasist_prob:.2f} ({aasist_label})."
+                        )
+                    else:
+                        reasons.append(
+                            f"Waveform heuristic fallback scored {aasist_prob:.2f} ({aasist_label})."
+                        )
             except Exception as e:
                 logger.debug("AASIST audio scoring exception: %s", e)
 
-        if mel_prob is not None and aasist_prob is not None:
+        if mel_prob is not None and (aasist_prob is not None and aasist_is_model):
             model_fake_prob = round(0.5 * mel_prob + 0.5 * aasist_prob, 4)
             model_id = "MelResNet34+AASIST"
             mode = "hybrid_model"
@@ -274,7 +281,7 @@ class AudioDetector(BaseDetector):
             model_fake_prob = mel_prob
             model_id = "MelResNet34"
             mode = "hybrid_model"
-        elif aasist_prob is not None:
+        elif aasist_prob is not None and aasist_is_model:
             model_fake_prob = aasist_prob
             model_id = "AASIST"
             mode = "hybrid_model"

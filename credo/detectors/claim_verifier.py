@@ -83,6 +83,14 @@ class ClaimVerifier(BaseDetector):
             )
         reference_block = ""
         if reference_snippets:
+            if profile.genre == "other":
+                ref_profile = profile_for_ingestion(
+                    ingestion,
+                    features.full_transcript_text or "",
+                    reference_context="\n".join(reference_snippets),
+                )
+                if ref_profile.genre != "other":
+                    profile = ref_profile
             reference_block = (
                 "\nReference context (Wikipedia, attributed; use it for the series/channel "
                 "identity and do not contradict it without evidence):\n"
