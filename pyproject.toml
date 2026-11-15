@@ -40,6 +40,10 @@ dependencies = [
     "pillow>=12.3.0",
     "torch>=2.15.0",
     "transformers>=5.22.0",
+    "faster-whisper>=1.2.1",
+    "ctranslate2>=4.0.0",
+    "huggingface-hub>=0.20.0",
+    "sentencepiece>=0.2.0",
 ]
 
 [project.optional-dependencies]
