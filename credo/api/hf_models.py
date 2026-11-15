@@ -61,7 +61,13 @@ def _update(model: str, **fields: Any) -> None:
 def _cache():
     from huggingface_hub import scan_cache_dir
 
-    return scan_cache_dir()
+    try:
+        return scan_cache_dir()
+    except Exception as e:
+        logger.warning(f"Error scanning Hugging Face cache directory: {e}")
+        class _EmptyCache:
+            repos = []
+        return _EmptyCache()
 
 
 def _is_asr_or_speech_model(repo_id: str) -> bool:
@@ -72,16 +78,32 @@ def _is_asr_or_speech_model(repo_id: str) -> bool:
     return "whisper" in rid or "ctranslate2" in rid or rid.startswith("systran/")
 
 
-def _installed() -> List[Dict[str, Any]]:
+def _all_cached_repo_ids() -> set[str]:
+    """Returns all repository IDs currently in the local cache regardless of model type."""
+    try:
+        return {
+            repo.repo_id
+            for repo in _cache().repos
+            if getattr(repo, "repo_type", "model") == "model"
+        }
+    except Exception:
+        return set()
+
+
+def _installed(include_speech: bool = False) -> List[Dict[str, Any]]:
     try:
         info = _cache()
     except Exception:
         return []
     rows = [
-        {"id": repo.repo_id, "size": repo.size_on_disk}
+        {
+            "id": repo.repo_id,
+            "size": repo.size_on_disk,
+            "category": "speech" if _is_asr_or_speech_model(repo.repo_id) else "llm",
+        }
         for repo in info.repos
         if getattr(repo, "repo_type", "model") == "model"
-        and not _is_asr_or_speech_model(repo.repo_id)
+        and (include_speech or not _is_asr_or_speech_model(repo.repo_id))
     ]
     return sorted(rows, key=lambda row: row["id"].lower())
 
@@ -145,7 +167,15 @@ def _run_pull(model: str) -> None:
         if _cancelled(model):
             _update(model, state="cancelled", message="Download cancelled.")
         else:
-            _update(model, state="error", message=f"Download failed: {exc!s}"[:400])
+            err_msg = str(exc)
+            if "401" in err_msg or "403" in err_msg or "gated" in err_msg.lower():
+                err_msg = (
+                    f"Authentication required for {model}. This repository may be gated or private. "
+                    "Configure your Hugging Face API key in Settings -> Secrets."
+                )
+            elif "404" in err_msg or "Repository Not Found" in err_msg:
+                err_msg = f"Repository '{model}' was not found on Hugging Face Hub."
+            _update(model, state="error", message=f"Download failed: {err_msg}"[:400])
         return
 
     if _cancelled(model):
@@ -171,6 +201,19 @@ def start_hf_pull(model: str) -> Dict[str, Any]:
         existing = _pulls.get(repo_id)
         if existing and existing.get("state") == "pulling":
             return dict(existing)
+
+    import shutil
+    from pathlib import Path
+    try:
+        hf_home = os.environ.get("HF_HOME") or os.path.expanduser("~/.cache/huggingface")
+        Path(hf_home).mkdir(parents=True, exist_ok=True)
+        _, _, free_bytes = shutil.disk_usage(hf_home)
+        if free_bytes < 1024 * 1024 * 1024:
+            raise OSError(f"Insufficient disk space in {hf_home}. At least 1 GB free space is required.")
+    except OSError:
+        raise
+    except Exception:
+        pass
 
     _update(
         repo_id,
@@ -208,6 +251,11 @@ def delete_hf_model(model: str) -> Dict[str, Any]:
     repo_id = (model or "").strip()
     if not REPO_ID_PATTERN.match(repo_id):
         raise ValueError("Use a Hugging Face repository id such as org/model-name.")
+
+    with _lock:
+        entry = _pulls.get(repo_id)
+        if entry and entry.get("state") == "pulling":
+            raise ValueError(f"Cannot delete {repo_id} while a download is in progress. Cancel the download first.")
 
     try:
         from huggingface_hub import scan_cache_dir
@@ -298,7 +346,7 @@ def search_hf_hub(
     if token:
         headers["Authorization"] = f"Bearer {token}"
 
-    installed_ids = {m["id"] for m in _installed()}
+    installed_ids = _all_cached_repo_ids()
     with _lock:
         pull_states = {k: v.get("state") for k, v in _pulls.items()}
 
@@ -330,7 +378,7 @@ def search_hf_hub(
         logger.debug(f"HF Hub search failed ({exc}); checking local cache.")
 
     if not results and q:
-        for m in _installed():
+        for m in _installed(include_speech=True):
             if q.lower() in m["id"].lower():
                 results.append(
                     {

@@ -178,13 +178,13 @@ fi
 # shellcheck disable=SC1091
 . .venv/bin/activate
 
-if [ ! -f .venv/.credo-deps-v3 ] || [ requirements.txt -nt .venv/.credo-deps-v3 ]; then
+if [ ! -f .venv/.credo-deps-v4 ] || [ requirements.txt -nt .venv/.credo-deps-v4 ]; then
   echo -e "      ${GREEN}[+]${NC} Installing dependencies into .venv [one-time setup]..."
-  echo -e "          Includes PyTorch + Transformers for the AI-frame classifier [large download]."
+  echo -e "          Includes PyTorch + Transformers + IndicTrans2 NLP dependencies."
   python -m pip install --upgrade pip >/dev/null 2>&1 || true
   python -m pip install -r requirements.txt
   python -m pip install -e . >/dev/null 2>&1 || true
-  date > .venv/.credo-deps-v3
+  date > .venv/.credo-deps-v4
   echo -e "      ${GREEN}[+]${NC} Python packages: installed and verified"
 else
   echo -e "      ${GREEN}[+]${NC} Dependencies:    Python packages verified"
@@ -195,6 +195,13 @@ if [ "$VISION_STATUS" = "installed" ]; then
   echo -e "      ${GREEN}[+]${NC} Vision model:    AI-frame classifier ready [torch + transformers]"
 else
   echo -e "      ${YELLOW}[-]${NC} Vision model:    heuristics only [torch/transformers missing]"
+fi
+
+TRANS_STATUS="$(python -c 'import importlib.util as u; print("installed" if u.find_spec("sentencepiece") else "missing")' 2>/dev/null || echo missing)"
+if [ "$TRANS_STATUS" = "installed" ]; then
+  echo -e "      ${GREEN}[+]${NC} Translation:     IndicTrans2 INT8 local engine ready"
+else
+  echo -e "      ${YELLOW}[-]${NC} Translation:     cloud fallback [sentencepiece missing]"
 fi
 
 if [ ! -f .env ] && [ -f .env.example ]; then

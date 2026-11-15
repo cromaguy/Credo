@@ -103,6 +103,32 @@ def parse_vtt_subtitles(vtt_path: Path) -> List[TranscriptSegment]:
     return segments
 
 
+def sanitize_transcript_text(text: str) -> str:
+    """Sanitizes transcribed text by stripping degenerate repetition loops and corrupted tokens."""
+    if not text:
+        return ""
+    cleaned = text.strip()
+    cleaned = re.sub(r"(\S)\1{2,}", r"\1\1", cleaned)
+    cleaned = re.sub(r"([A-Za-z\u0600-\u06FF\u0900-\u097F]{2,12}?)\1{3,}", r"\1\1", cleaned)
+    cleaned = re.sub(r"\b([\w\'-]+)\b(?:\s+\1\b){2,}", r"\1 \1", cleaned, flags=re.IGNORECASE)
+    return cleaned.replace("\ufffd", "").strip()
+
+
+def is_degenerate_segment(text: str) -> bool:
+    """Detects degenerate hallucination segments that have low information entropy or high repetition."""
+    s = (text or "").strip()
+    if not s:
+        return True
+    chars = [c for c in s if not c.isspace() and c not in ".,!?;:()[]{}'\"-"]
+    if not chars:
+        return True
+    if len(chars) >= 12:
+        unique_ratio = len(set(chars)) / len(chars)
+        if unique_ratio < 0.20:
+            return True
+    return False
+
+
 def _load_faster_whisper(model_size: str, compute_type: str, device: str) -> Any:
     """Loads one CTranslate2 model per process and reuses it across scans with CUDA-to-CPU fallback."""
     from faster_whisper import WhisperModel
@@ -153,6 +179,7 @@ def transcribe_with_faster_whisper(
     task: str = "transcribe",
     duration_mode: str = "capped",
     max_duration_seconds: float = 120.0,
+    initial_prompt: str | None = None,
 ) -> List[TranscriptSegment]:
     """Transcribes speech with local faster-whisper, supporting Hindi and 99+ languages.
     Supports duration_mode: 'full' (unlimited), 'smart_sample' (multi-window), or 'capped'.
@@ -217,6 +244,24 @@ def transcribe_with_faster_whisper(
         None if (not language or language.lower() in ("auto", "none")) else language.strip().lower()
     )
     task_param = task if task in ("transcribe", "translate") else "transcribe"
+    eff_prompt = initial_prompt
+    if lang_param == "hi" and not eff_prompt:
+        eff_prompt = "यह हिंदी भाषा में वार्तालाप है।"
+
+    transcribe_kwargs: dict[str, Any] = {
+        "beam_size": 1,
+        "vad_filter": True,
+        "vad_parameters": dict(min_silence_duration_ms=500, threshold=0.5),
+        "word_timestamps": True,
+        "language": lang_param,
+        "task": task_param,
+        "condition_on_previous_text": False,
+        "repetition_penalty": 1.2,
+        "no_repeat_ngram_size": 3,
+        "hallucination_silence_threshold": 2.0,
+    }
+    if eff_prompt:
+        transcribe_kwargs["initial_prompt"] = eff_prompt
 
     segments: List[TranscriptSegment] = []
 
@@ -226,14 +271,7 @@ def transcribe_with_faster_whisper(
         chunk_f32 = chunk.astype(np.float32) / 32768.0
 
         try:
-            segment_iter, info = model.transcribe(
-                chunk_f32,
-                beam_size=1,
-                vad_filter=True,
-                word_timestamps=True,
-                language=lang_param,
-                task=task_param,
-            )
+            segment_iter, info = model.transcribe(chunk_f32, **transcribe_kwargs)
             raw_segments = list(segment_iter)
         except Exception as oom_err:
             err_str = str(oom_err).lower()
@@ -244,14 +282,7 @@ def transcribe_with_faster_whisper(
                 model = _load_faster_whisper(
                     "small" if effective_model == "turbo" else effective_model, "int8", "cpu"
                 )
-                segment_iter, info = model.transcribe(
-                    chunk_f32,
-                    beam_size=1,
-                    vad_filter=True,
-                    word_timestamps=True,
-                    language=lang_param,
-                    task=task_param,
-                )
+                segment_iter, info = model.transcribe(chunk_f32, **transcribe_kwargs)
                 raw_segments = list(segment_iter)
             else:
                 raise
@@ -262,8 +293,11 @@ def transcribe_with_faster_whisper(
         )
 
         for segment in raw_segments:
-            text = segment.text.strip()
-            if not text:
+            raw_text = segment.text.strip()
+            if not raw_text:
+                continue
+            clean_text = sanitize_transcript_text(raw_text)
+            if not clean_text or is_degenerate_segment(clean_text):
                 continue
             seg_start_ms = int(segment.start * 1000) + offset_ms
             seg_end_ms = int(segment.end * 1000) + offset_ms
@@ -279,15 +313,17 @@ def transcribe_with_faster_whisper(
             ]
             segments.append(
                 TranscriptSegment(
-                    text=text,
+                    text=clean_text,
                     start_ms=seg_start_ms,
                     end_ms=seg_end_ms,
                     words=words,
+                    language=detected_lang,
                 )
             )
 
     segments.sort(key=lambda s: s.start_ms)
     return segments
+
 
 
 def transcribe_with_openai_whisper(
@@ -496,8 +532,24 @@ def extract_transcript(
                 if model_name == "auto"
                 else model_name
             )
+
+            # Detect language hints from title/description if language is 'auto'
+            eff_lang = language
+            init_prompt = None
+            if not eff_lang or eff_lang in ("auto", "none"):
+                meta_text = f"{title} {description}".lower()
+                has_devanagari = bool(re.search(r"[\u0900-\u097F]", meta_text))
+                hindi_signals = [
+                    "bb ki vines", "bhuvan", "hindi", "hindustani", "ka hakkar",
+                    "pyaar", "dosti", "sameer", "bancho", "winzo",
+                ]
+                if has_devanagari or any(sig in meta_text for sig in hindi_signals):
+                    eff_lang = "hi"
+                    init_prompt = "यह हिंदी भाषा में वार्तालाप है।"
+                    logger.info("Auto-detected Hindi context from video metadata; setting language='hi'.")
+
             logger.info(
-                f"Running local faster-whisper on {wav_path} (model={model_name} -> {resolved_for_log}, lang={language}, "
+                f"Running local faster-whisper on {wav_path} (model={model_name} -> {resolved_for_log}, lang={eff_lang}, "
                 f"task={task}, mode={duration_mode}, cap={max_duration_seconds}s)..."
             )
             asr_timeout_s = config.timeout_seconds
@@ -514,10 +566,11 @@ def extract_transcript(
                     model_size=model_name,
                     compute_type=config.compute_type,
                     device=config.device,
-                    language=language,
+                    language=eff_lang,
                     task=task,
                     duration_mode=duration_mode,
                     max_duration_seconds=max_duration_seconds,
+                    initial_prompt=init_prompt,
                 )
                 try:
                     segments = future.result(timeout=asr_timeout_s)
@@ -533,7 +586,7 @@ def extract_transcript(
             source_tag = "faster_whisper"
 
         if segments:
-            full_text = " ".join(s.text for s in segments)
+            full_text = sanitize_transcript_text(" ".join(s.text for s in segments))
             record_tool_run(
                 "whisper",
                 True,

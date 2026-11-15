@@ -51,6 +51,7 @@ class TranscriptSegment(BaseModel):
     start_ms: int
     end_ms: int
     words: list[TranscriptWord] = Field(default_factory=list)
+    language: str | None = None
 
 
 class PreprocessedFeatures(BaseModel):
