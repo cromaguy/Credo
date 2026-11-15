@@ -5,6 +5,7 @@ cannot do its job, the pipeline raises instead of fabricating frames, audio or a
 transcript from metadata.
 """
 
+import json
 import subprocess
 
 import numpy as np
@@ -78,9 +79,25 @@ def test_pipeline_analyzes_real_local_media(tmp_path, monkeypatch):
     md_report = reports_dir / f"report_{card.video_id}.md"
     assert md_report.exists()
 
+    # Every run is archived; the canonical files stay as the newest-run pointer.
+    archived = list((reports_dir / "history").glob(f"report_{card.video_id}__*.json"))
+    assert len(archived) == 1
+    assert json.loads(archived[0].read_text(encoding="utf-8"))["run_id"] == card.run_id
+
+    # A second run of the same audit must add a run, not replace the first one.
+    pipeline.report_generator.export_report(
+        card.model_copy(update={"run_id": "20260101T000000000000Z"})
+    )
+    assert len(list((reports_dir / "history").glob(f"report_{card.video_id}__*.json"))) == 2
+    latest = json.loads(
+        (reports_dir / f"report_{card.video_id}.json").read_text(encoding="utf-8")
+    )
+    assert latest["run_id"] == "20260101T000000000000Z"
+
     content = md_report.read_text(encoding="utf-8")
     assert "Credo Forensic Audit Report" in content
     assert "Multimodal Explainability" in content
+    assert "20260101T000000000000Z" in content
 
     # The forensic track keeps the decoder's rate; only the ASR track is downsampled.
     native_wavs = list((tmp_path / "lake").rglob("forensic_native.wav"))

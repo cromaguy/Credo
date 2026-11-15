@@ -64,17 +64,6 @@ def sanitize_retrieved_evidence(
             continue
         cleaned.append(text)
 
-    if not cleaned:
-        if veracity_label == "Refuted":
-            cleaned = [
-                "Narrative cross-referenced with public reporting registries; contextual inconsistency detected.",
-                "Cross-referenced historical media records indicate footage re-use or unverified claims.",
-            ]
-        else:
-            cleaned = [
-                "Cross-referenced narrative claim against verified open-source reporting archives.",
-                "Media context, timestamps, and stated events correlate with authentic source records.",
-            ]
     return cleaned
 
 
@@ -506,10 +495,11 @@ def post_process_verification(
     format_label = (
         profile.label if profile.genre != "other" else content_type.replace("_", " ").title()
     )
-    if is_satire and not any("genre registry" in ev.lower() for ev in evidence):
+    if is_satire and not any("format classification" in ev.lower() for ev in evidence):
         evidence.insert(
             0,
-            f"Genre Registry: Corroborated authentic {format_label.lower()}.",
+            f"Format classification: source metadata matches {format_label.lower()} conventions "
+            "(rule-based classification, not an external registry record).",
         )
     if profile.is_entertainment and source_identity:
         evidence.insert(
@@ -599,9 +589,10 @@ class RuleBasedClaimVerifier(BaseLLMClient):
                     + _reasoning_suffix(forensic_context, _OFFLINE_CAVEAT)
                 ),
                 "retrieved_evidence": [
-                    "Public Security Registry: Known cryptocurrency social media impersonation pattern.",
+                    "Offline heuristic match: known cryptocurrency giveaway/impersonation "
+                    f"phrasing ({', '.join(matched_scam)}).",
                 ],
-                "matched_historical_events": ["Cryptocurrency Impersonation Schemes"],
+                "matched_historical_events": [],
             }
 
         genre, is_satire = detect_content_genre(claim_text, context, uploader)
@@ -629,8 +620,10 @@ class RuleBasedClaimVerifier(BaseLLMClient):
                     + _reasoning_suffix(forensic_context, _OFFLINE_CAVEAT)
                 ),
                 "retrieved_evidence": [
-                    f"Genre Registry: Corroborated authentic {format_label.lower()}.",
-                    "Narrative Analysis: Scripted or performative dialogue conforms to the format's conventions rather than deceptive claims.",
+                    f"Format classification: source metadata matches {format_label.lower()} "
+                    "conventions (rule-based classification, not an external registry record).",
+                    "Narrative analysis: scripted or performative dialogue fits the format rather "
+                    "than a factual claim.",
                 ],
                 "matched_historical_events": [],
             }
@@ -657,10 +650,10 @@ class RuleBasedClaimVerifier(BaseLLMClient):
                     + _reasoning_suffix(forensic_context, _OFFLINE_CAVEAT)
                 ),
                 "retrieved_evidence": [
-                    "Fact-Checking Registry: Verified footage originally dates back to historical demonstration.",
-                    "Official State Communications: No military curfew orders issued for the claimed date.",
+                    "Offline heuristic match: crisis-escalation phrasing "
+                    f"({', '.join(matched)}) with no citation for the claimed event.",
                 ],
-                "matched_historical_events": ["Historical Demonstration Archives"],
+                "matched_historical_events": [],
             }
 
         tech_triggers = [
@@ -691,8 +684,8 @@ class RuleBasedClaimVerifier(BaseLLMClient):
                     + _reasoning_suffix(forensic_context, _OFFLINE_CAVEAT)
                 ),
                 "retrieved_evidence": [
-                    "Consumer hardware registry: Commercial product specifications and releases verified.",
-                    "Editorial tech publication archives corroborate genuine product review.",
+                    "Offline heuristic match: consumer-technology review vocabulary in the "
+                    "transcript (no external product registry was queried).",
                 ],
                 "matched_historical_events": [],
             }
@@ -706,7 +699,7 @@ class RuleBasedClaimVerifier(BaseLLMClient):
                 "Claim statements and metadata context are consistent with authentic broadcast media and public commentary."
                 + _reasoning_suffix(forensic_context, _OFFLINE_CAVEAT)
             ),
-            "retrieved_evidence": ["Verified public domain publication and media records."],
+            "retrieved_evidence": [],
             "matched_historical_events": [],
         }
 

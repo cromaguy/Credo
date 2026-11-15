@@ -169,7 +169,7 @@ class ClaimVerifier(BaseDetector):
             else:
                 registry_note = f"Creative entertainment ({profile.label})"
             fact_check_evidence = [
-                f"Fact-check registry: {registry_note}; exempt from factual claim dispute records.",
+                f"Format classification: {registry_note}; no factual-claim dispute record applies.",
                 *fact_check_evidence,
             ]
 

@@ -123,12 +123,8 @@ def test_sanitize_retrieved_evidence_filters_placeholders():
     cleaned = sanitize_retrieved_evidence(raw)
     assert cleaned == ["Real factual evidence note"]
 
-    # All placeholders replaced with synthesized context
     all_placeholders = ["<evidence snippet 1>", "<evidence snippet 2>"]
-    synthesized = sanitize_retrieved_evidence(all_placeholders, veracity_label="Refuted")
-    assert len(synthesized) >= 1
-    assert not any("<" in s for s in synthesized)
-    assert not any("evidence snippet" in s.lower() for s in synthesized)
+    assert sanitize_retrieved_evidence(all_placeholders, veracity_label="Refuted") == []
 
     # Matched events placeholder filtering
     events = ["<event name if recycled, or empty>", "Historical Protest 2024"]

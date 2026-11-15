@@ -60,6 +60,7 @@ import { OllamaModelManager } from './OllamaModelManager';
 import { HuggingFaceModelManager } from './HuggingFaceModelManager';
 import { TaskModelMatrix } from './TaskModelMatrix';
 import { RuntimeLogsPanel } from './RuntimeLogsPanel';
+import { SettingsInlineLoader } from './SettingsUIComponents';
 import { ApiKeysPanel } from './ApiKeysPanel';
 import { UpdatesManager } from './UpdatesManager';
 import { CredoLogo } from '../common/CredoLogo';
@@ -1183,11 +1184,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       if (!results.length) {
         return (
           <div className="h-full flex flex-col items-center justify-center text-center px-6 gap-2.5 py-16">
-            <Search className="w-6 h-6 text-[var(--text-muted)] stroke-[1.8]" />
-            <p className="text-xs font-semibold text-[var(--text-primary)]">
+            <Search className="w-9 h-9 text-[var(--text-muted)] stroke-[1.8]" />
+            <p className="text-base font-semibold text-[var(--text-primary)]">
               No settings match “{query.trim()}”
             </p>
-            <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+            <p className="text-xs text-[var(--text-muted)] leading-relaxed">
               Try a different word, like “ollama”, “theme” or “cache”.
             </p>
           </div>
@@ -1414,9 +1415,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {jobsError ? (
                 <p className="text-[11px] text-[var(--accent-danger)]">{jobsError}</p>
               ) : jobs.length === 0 ? (
-                <p className="text-[11px] text-[var(--text-muted)]">
-                  {jobsLoading ? 'Reading the queue…' : 'No scans queued or running.'}
-                </p>
+                jobsLoading ? (
+                  <div className="animate-state-in">
+                    <SettingsInlineLoader label="Reading the queue…" />
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-3 py-1.5 animate-state-in">
+                    <Activity className="w-6 h-6 shrink-0 text-[var(--text-muted)] stroke-[1.8]" />
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-[var(--text-primary)]">
+                        No scans queued or running.
+                      </p>
+                      <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                        Start a verification and its progress appears here.
+                      </p>
+                    </div>
+                  </div>
+                )
               ) : (
                 <div className="space-y-1.5">
                   {jobs.slice(0, 8).map((job) => {
@@ -2314,7 +2329,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         const fallbackEngines: Array<{ id: TranscriptionConfig['fallback_provider']; label: string }> = [
           { id: 'subtitles', label: 'Captions / VTT' },
           { id: 'openai', label: 'Cloud OpenAI Whisper' },
-          { id: 'metadata', label: 'Metadata Synthesis' },
           { id: 'none', label: 'Fail Loudly' },
         ];
 
@@ -2322,9 +2336,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="space-y-4">
 
             {transcriptionLoading && (
-              <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)] px-1">
-                <Loader2 className="w-3 h-3 animate-spin" />
-                Loading transcription settings...
+              <div className="animate-state-in">
+                <SettingsInlineLoader label="Loading transcription settings…" />
               </div>
             )}
 
@@ -2532,9 +2545,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         return (
           <div className="space-y-4">
             {translationLoading && (
-              <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)] px-1">
-                <Loader2 className="w-3 h-3 animate-spin" />
-                Loading translation settings...
+              <div className="animate-state-in">
+                <SettingsInlineLoader label="Loading translation settings…" />
               </div>
             )}
 

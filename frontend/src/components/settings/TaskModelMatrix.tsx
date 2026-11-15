@@ -447,18 +447,14 @@ const ModelSelector: React.FC<{
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <div className="sm:col-span-1">
-              <select
+              <DropdownSelect
                 value={provider}
+                options={providers.map((p) => ({ id: p, label: PROVIDER_NAMES[p] || p }))}
                 disabled={disabled}
-                onChange={(e) => onSelect(e.target.value, modelId)}
-                className="w-full px-3 py-2.5 rounded-xl bg-[var(--bg-surface)] text-xs font-mono text-[var(--text-primary)] focus:outline-none cursor-pointer"
-              >
-                {providers.map((p) => (
-                  <option key={p} value={p}>
-                    {PROVIDER_NAMES[p] || p}
-                  </option>
-                ))}
-              </select>
+                onChange={(nextProvider) => onSelect(nextProvider, modelId)}
+                buttonClassName="bg-[var(--bg-surface)] hover:bg-[var(--bg-pill)] font-mono text-[var(--text-primary)]"
+                menuClassName="min-w-[12rem]"
+              />
             </div>
             <div className="sm:col-span-2">
               <input
@@ -668,7 +664,11 @@ export const TaskModelMatrix: React.FC<{ onTasksUpdated?: () => void }> = ({ onT
   };
 
   if (loading) {
-    return <SettingsLoader label="Loading model routing…" />;
+    return (
+      <div className="animate-state-in">
+        <SettingsLoader label="Loading model routing…" />
+      </div>
+    );
   }
 
   if (error && Object.keys(tasks).length === 0) {
@@ -695,7 +695,7 @@ export const TaskModelMatrix: React.FC<{ onTasksUpdated?: () => void }> = ({ onT
   const providersByTask = data?.available_providers_by_task || {};
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 animate-state-in">
       <div className="space-y-2">
         <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono block">
           Routing Strategy

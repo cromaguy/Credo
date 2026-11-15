@@ -1,6 +1,7 @@
 """Level 3: Trust Score Card and Evidence Trail synthesis."""
 
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -16,6 +17,14 @@ from credo.schemas import (
     TranscriptPayload,
     TrustScoreCard,
 )
+
+RUN_ID_FORMAT = "%Y%m%dT%H%M%S%fZ"
+HISTORY_DIRNAME = "history"
+
+
+def new_run_id() -> str:
+    """Time-ordered, filename-safe identifier for one audit run."""
+    return datetime.now(timezone.utc).strftime(RUN_ID_FORMAT)
 
 
 def derive_manipulation_class(
@@ -222,20 +231,40 @@ class ReportGenerator:
             content=content,
             transcript=transcript,
             generated_at=datetime.now(timezone.utc).isoformat(),
+            run_id=new_run_id(),
         )
 
+    @staticmethod
+    def _write_atomic(path: Path, content: str) -> None:
+        """Writes beside the target and renames, so a reader never sees half a report."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = path.with_name(f".{path.name}.tmp")
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            f.write(content)
+        os.replace(tmp_path, path)
+
     def export_report(self, card: TrustScoreCard) -> Path:
-        """Exports the Trust Score Card as both JSON and Markdown."""
-        report_base = self.reports_dir / f"report_{card.video_id}"
+        """Exports the card, keeping every run instead of overwriting the last one.
 
-        json_path = report_base.with_suffix(".json")
-        with open(json_path, "w", encoding="utf-8") as f:
-            json.dump(card.model_dump(), f, indent=2)
+        Each run is written to ``reports/history/report_<video_id>__<run_id>.json``
+        (and ``.md``), and the canonical ``reports/report_<video_id>.*`` files are
+        refreshed to point at the newest run so existing readers keep working.
+        """
+        if not card.run_id:
+            card = card.model_copy(update={"run_id": new_run_id()})
+        run_id = card.run_id
+        payload = json.dumps(card.model_dump(), indent=2)
+        markdown = self.render_markdown_report(card)
 
-        md_path = report_base.with_suffix(".md")
-        md_content = self.render_markdown_report(card)
-        with open(md_path, "w", encoding="utf-8") as f:
-            f.write(md_content)
+        history_dir = self.reports_dir / HISTORY_DIRNAME
+        history_stem = f"report_{card.video_id}__{run_id}"
+        self._write_atomic(history_dir / f"{history_stem}.json", payload)
+        self._write_atomic(history_dir / f"{history_stem}.md", markdown)
+
+        json_path = self.reports_dir / f"report_{card.video_id}.json"
+        md_path = self.reports_dir / f"report_{card.video_id}.md"
+        self._write_atomic(json_path, payload)
+        self._write_atomic(md_path, markdown)
 
         return md_path
 
@@ -332,10 +361,11 @@ class ReportGenerator:
         frame_section = self._render_frame_section(card)
         audio_section = self._render_audio_section(card)
 
+        run_id_line = f"**Run ID**: `{card.run_id}`  \n" if card.run_id else ""
         return f"""# Credo Forensic Audit Report: {card.video_id}
 
 **Generated At**: {card.generated_at}  
-**Source URL**: `{card.source_url}`  
+{run_id_line}**Source URL**: `{card.source_url}`  
 **Platform**: `{card.platform.value}`  
 
 ---

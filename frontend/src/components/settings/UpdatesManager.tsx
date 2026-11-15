@@ -17,6 +17,7 @@ import {
   Box,
 } from 'lucide-react';
 import type { UpdatesResponse } from '../../types/credo';
+import { SettingsLoader } from './SettingsUIComponents';
 
 export const UpdatesManager: React.FC = () => {
   const [data, setData] = useState<UpdatesResponse | null>(null);
@@ -174,20 +175,14 @@ export const UpdatesManager: React.FC = () => {
 
   if (loading && !data) {
     return (
-      <div className="flex flex-col items-center justify-center p-16 gap-3 text-center">
-        <Loader2 className="w-7 h-7 text-[var(--accent-lime)] animate-spin" />
-        <span className="text-sm font-semibold text-[var(--text-primary)]">
-          Auditing installed dependencies...
-        </span>
-        <span className="text-xs text-[var(--text-muted)] font-mono">
-          Scanning portable binaries, PyPI packages, and local daemons
-        </span>
+      <div className="py-10 animate-state-in">
+        <SettingsLoader label="Auditing installed dependencies…" />
       </div>
     );
   }
 
   return (
-    <div className="space-y-6 pt-5">
+    <div className="space-y-6 pt-5 animate-state-in">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-1">
         <div className="flex items-center gap-3.5">
           {checking ? (

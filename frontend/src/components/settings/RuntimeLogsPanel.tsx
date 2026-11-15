@@ -292,19 +292,19 @@ export const RuntimeLogsPanel: React.FC = () => {
       )}
 
       {loading && !entries.length ? (
-        <div className="p-4 rounded-2xl bg-[var(--bg-app)] flex flex-col items-center text-center gap-2 py-10">
-          <Loader2 className="w-6 h-6 animate-spin text-[var(--text-muted)]" />
-          <span className="text-xs font-mono text-[var(--text-muted)]">
+        <div className="p-5 rounded-2xl bg-[var(--bg-app)] flex items-center justify-center gap-3.5 py-9">
+          <Loader2 className="w-8 h-8 shrink-0 animate-spin text-[var(--accent-lime)]" />
+          <span className="min-w-0 truncate text-sm sm:text-[15px] font-semibold text-[var(--text-secondary)]">
             Reading the runtime buffer…
           </span>
         </div>
       ) : visible.length === 0 ? (
-        <div className="p-4 rounded-2xl bg-[var(--bg-app)] flex flex-col items-center text-center gap-2 py-10">
-          <Terminal className="w-7 h-7 text-[var(--text-muted)] stroke-[1.6]" />
-          <p className="text-xs font-semibold text-[var(--text-primary)]">
+        <div className="p-5 rounded-2xl bg-[var(--bg-app)] flex flex-col items-center text-center gap-2.5 py-12">
+          <Terminal className="w-10 h-10 text-[var(--text-muted)] stroke-[1.6]" />
+          <p className="text-sm sm:text-base font-semibold text-[var(--text-primary)]">
             {entries.length ? 'No log lines match this filter' : 'No log lines captured yet'}
           </p>
-          <p className="text-[11px] text-[var(--text-muted)] leading-relaxed max-w-sm">
+          <p className="text-xs text-[var(--text-muted)] leading-relaxed max-w-sm">
             {entries.length
               ? 'Raise the level filter, switch the source, or clear the search to see more.'
               : 'Run a scan and any pipeline warning, tool failure or console error appears here.'}

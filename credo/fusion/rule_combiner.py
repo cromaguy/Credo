@@ -34,9 +34,9 @@ class WeightedRuleCombiner:
             from credo.schemas import PlatformSource
 
             platform = getattr(ingestion, "platform", None)
-            bitrate = getattr(ingestion, "bitrate", None)
+            bitrate_kbps = getattr(ingestion, "bitrate_kbps", None)
             if platform in (PlatformSource.TIKTOK, PlatformSource.INSTAGRAM, PlatformSource.X) or (
-                bitrate is not None and bitrate < 1_500_000
+                bitrate_kbps is not None and bitrate_kbps < 1_500
             ):
                 return self.COMPRESSED_PLATFORM_WEIGHTS
         return self.weights

@@ -228,18 +228,7 @@ class AudioDetector(BaseDetector):
 
         audio_fake_score = round(max(0.0, min(1.0, audio_fake_score)), 3)
         voice_cloned = int(audio_fake_score > 0.50 and cutoff_usable)
-
-        if voice_cloned:
-            vocoder_type = "NeuralVocoder_HiFiGAN" if cutoff_khz <= 8.5 else "ElevenLabs_Synthetic"
-            reasons.append(
-                f"Combined vocoder evidence {audio_fake_score:.2f} exceeds the 0.50 flag."
-            )
-        elif not probeable:
-            vocoder_type = "Inconclusive_Bandlimited"
-        elif profile.genre == "music":
-            vocoder_type = "Inconclusive_NonSpeech"
-        else:
-            vocoder_type = "Human_NaturalVocalTract"
+        vocoder_type: str | None = None
 
         mode = "heuristic"
         model_id = None
@@ -292,10 +281,29 @@ class AudioDetector(BaseDetector):
 
         if model_fake_prob is not None and cutoff_usable:
             metrics["model_fake_probability"] = model_fake_prob
+            spectral_score = audio_fake_score
             audio_fake_score = round(
                 max(0.0, min(1.0, 0.5 * audio_fake_score + 0.5 * model_fake_prob)), 3
             )
             voice_cloned = int(audio_fake_score > 0.50)
+            reasons.append(
+                f"Blended spectral score {spectral_score:.2f} with model probability "
+                f"{model_fake_prob:.2f} to {audio_fake_score:.2f}."
+            )
+
+        if voice_cloned:
+            vocoder_type = (
+                "NeuralVocoder_HiFiGAN" if cutoff_khz <= 8.5 else "ElevenLabs_Synthetic"
+            )
+            reasons.append(
+                f"Combined vocoder evidence {audio_fake_score:.2f} exceeds the 0.50 flag."
+            )
+        elif not probeable:
+            vocoder_type = "Inconclusive_Bandlimited"
+        elif profile.genre == "music":
+            vocoder_type = "Inconclusive_NonSpeech"
+        else:
+            vocoder_type = "Human_NaturalVocalTract"
 
         return AudioDetectorResult(
             audio_fake_score=audio_fake_score,

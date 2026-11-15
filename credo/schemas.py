@@ -251,5 +251,6 @@ class TrustScoreCard(BaseModel):
     platform: PlatformSource = PlatformSource.UNKNOWN
     manipulation_class: str | None = None
     generated_at: str
+    run_id: str | None = None
     content: ContentMetadata | None = None
     transcript: TranscriptPayload | None = None

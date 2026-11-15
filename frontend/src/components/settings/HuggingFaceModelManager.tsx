@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { CardPill, SettingsLoader } from './SettingsUIComponents';
+import { DropdownSelect } from '../common/DropdownSelect';
 import { HuggingFaceLogo } from '../common/Logos';
 
 interface HfInstalledModel {
@@ -232,7 +233,11 @@ export const HuggingFaceModelManager: React.FC<HuggingFaceModelManagerProps> = (
   };
 
   if (loading && !snapshot) {
-    return <SettingsLoader label="Connecting to Hugging Face stack…" compact />;
+    return (
+      <div className="animate-state-in">
+        <SettingsLoader label="Connecting to Hugging Face stack…" compact />
+      </div>
+    );
   }
 
   const installed = snapshot?.installed ?? [];
@@ -240,7 +245,7 @@ export const HuggingFaceModelManager: React.FC<HuggingFaceModelManagerProps> = (
   const isSelectedInstalled = installedIds.has(selectedModel);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 animate-state-in">
       {!hideHeader && (
         <div className="space-y-3 pb-1">
           <div className="flex items-start justify-between gap-3">
@@ -319,8 +324,13 @@ export const HuggingFaceModelManager: React.FC<HuggingFaceModelManagerProps> = (
         </div>
 
         {installed.length === 0 ? (
-          <div className="p-4 rounded-2xl bg-[var(--bg-app)] text-xs text-[var(--text-muted)] leading-relaxed">
-            No models cached locally. Browse models below or enter any Hugging Face repo ID to download.
+          <div className="p-5 rounded-2xl bg-[var(--bg-app)] text-sm text-[var(--text-secondary)] leading-relaxed">
+            <span className="block font-semibold text-[var(--text-primary)]">
+              No models cached locally.
+            </span>
+            <span className="block mt-1 text-xs text-[var(--text-muted)]">
+              Browse the Hub below or enter any Hugging Face repo ID to download.
+            </span>
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
@@ -494,17 +504,13 @@ export const HuggingFaceModelManager: React.FC<HuggingFaceModelManagerProps> = (
 
           <div className="flex items-center gap-1.5 self-start sm:self-auto">
             <SlidersHorizontal className="w-3 h-3 text-[var(--text-muted)]" />
-            <select
+            <DropdownSelect
               value={selectedSort}
-              onChange={(e) => setSelectedSort(e.target.value)}
-              className="bg-[var(--bg-app)] border border-[var(--border-subtle)] text-[11px] font-mono text-[var(--text-primary)] rounded-xl px-2.5 py-1.5 focus:outline-none focus:border-[var(--accent-lime)]"
-            >
-              {SORTS.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
+              options={SORTS}
+              onChange={setSelectedSort}
+              className="w-44"
+              buttonClassName="bg-[var(--bg-app)] hover:bg-[var(--bg-pill)] font-mono text-[var(--text-primary)]"
+            />
           </div>
         </div>
 
@@ -546,16 +552,23 @@ export const HuggingFaceModelManager: React.FC<HuggingFaceModelManagerProps> = (
         </div>
 
         {isSearchingHub && hubModels.length === 0 ? (
-          <div className="flex items-center justify-center p-8 text-xs font-mono text-[var(--text-muted)] gap-2">
-            <Loader2 className="w-4 h-4 animate-spin text-[var(--accent-lime)]" />
-            <span>Searching Hugging Face Hub…</span>
+          <div className="flex items-center justify-center p-9 gap-3 animate-state-in">
+            <Loader2 className="w-6 h-6 shrink-0 animate-spin text-[var(--accent-lime)]" />
+            <span className="text-sm sm:text-[15px] font-semibold text-[var(--text-secondary)]">
+              Searching Hugging Face Hub…
+            </span>
           </div>
         ) : hubModels.length === 0 ? (
-          <div className="p-6 rounded-2xl bg-[var(--bg-app)] text-center text-xs text-[var(--text-muted)]">
-            No models found matching that search. Try another keyword or category.
+          <div className="p-8 rounded-2xl bg-[var(--bg-app)] text-center animate-state-in">
+            <p className="text-sm sm:text-base font-semibold text-[var(--text-primary)]">
+              No models found matching that search.
+            </p>
+            <p className="text-xs text-[var(--text-muted)] mt-1">
+              Try another keyword or category.
+            </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 animate-state-in">
             {hubModels.map((m) => {
               const isInstalled = installedIds.has(m.id) || m.is_downloaded;
               const isSelected = selectedModel === m.id;

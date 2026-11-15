@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, Cpu, Download, Loader2, Search, Sparkles, Trash2, X } from 'lucide-react';
 import type { OllamaCatalog, OllamaPull, OllamaStatus } from '../../types/credo';
 import { AUTO_OLLAMA_MODEL, DEFAULT_OLLAMA_URL, isAutoModel, isModelInstalled } from '../../utils/ollama';
+import { SettingsInlineLoader } from './SettingsUIComponents';
 
 interface OllamaModelManagerProps {
   /** Ollama daemon address to probe and download into. */
@@ -230,9 +231,8 @@ export const OllamaModelManager: React.FC<OllamaModelManagerProps> = ({
   return (
     <div className="space-y-3">
       {isChecking && !status && (
-        <div className="p-3 rounded-2xl bg-[var(--bg-app)] text-xs text-[var(--text-muted)] flex items-center gap-2">
-          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          <span>Checking Ollama…</span>
+        <div className="p-3.5 rounded-2xl bg-[var(--bg-app)] animate-state-in">
+          <SettingsInlineLoader label="Checking Ollama…" />
         </div>
       )}
 
@@ -401,7 +401,7 @@ export const OllamaModelManager: React.FC<OllamaModelManagerProps> = ({
             )}
 
             {!isSearching && query.trim() && !catalogError && catalog.length === 0 && (
-              <p className="mt-2 text-[10px] text-[var(--text-muted)]">
+              <p className="mt-2.5 text-sm text-[var(--text-secondary)]">
                 No library models match “{query.trim()}”.
               </p>
             )}

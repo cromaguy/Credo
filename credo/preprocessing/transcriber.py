@@ -103,44 +103,6 @@ def parse_vtt_subtitles(vtt_path: Path) -> List[TranscriptSegment]:
     return segments
 
 
-def synthesize_transcript(
-    title: str = "", description: str = "", duration_s: float = 30.0
-) -> Tuple[List[TranscriptSegment], str]:
-    """Builds a timestamped transcript from metadata text when no speech audio can be read."""
-    text_source = f"{title}. {description}".strip()
-    if not text_source or text_source == ".":
-        text_source = "Uncaptioned media recording."
-
-    sentences = [s.strip() for s in re.split(r"[.!?]+", text_source) if s.strip()]
-    if not sentences:
-        sentences = [text_source]
-
-    duration_ms = int(max(1.0, duration_s) * 1000)
-    step_ms = duration_ms // len(sentences)
-    segments: List[TranscriptSegment] = []
-
-    for idx, sentence in enumerate(sentences):
-        seg_start = idx * step_ms
-        seg_end = min(duration_ms, (idx + 1) * step_ms)
-        words_list = sentence.split()
-        word_step = (seg_end - seg_start) // max(1, len(words_list))
-
-        words = [
-            TranscriptWord(
-                word=w,
-                start_ms=seg_start + w_i * word_step,
-                end_ms=seg_start + (w_i + 1) * word_step,
-            )
-            for w_i, w in enumerate(words_list)
-        ]
-        segments.append(
-            TranscriptSegment(text=sentence, start_ms=seg_start, end_ms=seg_end, words=words)
-        )
-
-    full_text = " ".join(s.text for s in segments)
-    return segments, full_text
-
-
 def _load_faster_whisper(model_size: str, compute_type: str, device: str) -> Any:
     """Loads one CTranslate2 model per process and reuses it across scans with CUDA-to-CPU fallback."""
     from faster_whisper import WhisperModel
@@ -503,8 +465,8 @@ def extract_transcript(
             return segments, full_text, "vtt"
 
     if not config.enabled:
-        segments, full_text = synthesize_transcript(title, description, duration_s)
-        return segments, full_text, "metadata"
+        logger.info("Speech transcription is disabled; returning no transcript.")
+        return [], "", "disabled"
 
     provider = config.provider
     auto_fallback = config.auto_fallback
@@ -619,15 +581,6 @@ def extract_transcript(
             except Exception as fb_err:
                 logger.warning(f"Fallback OpenAI Whisper also failed: {_describe_error(fb_err)}")
 
-        # Metadata synthesis is a deliberate choice, never an implicit safety net:
-        # inventing speech from the title would hide a failed ASR and hand the
-        # detectors a transcript of content that was never heard.
-        if fallback_provider == "metadata":
-            segments, full_text = synthesize_transcript(title, description, duration_s)
-            return segments, full_text, "metadata"
-
-        # 'subtitles' can only fall back to real VTT tracks, and the VTT pass above
-        # already found none; 'none' means fail loudly. Both end here.
         raise PipelineToolError(
             "transcription",
             f"Speech transcription failed with primary engine '{provider}': {error_detail}. "

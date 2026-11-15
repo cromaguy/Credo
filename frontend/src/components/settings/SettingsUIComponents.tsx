@@ -94,17 +94,32 @@ export const ToggleSwitch: React.FC<{ checked: boolean; onChange: (value: boolea
   </label>
 );
 
-/** One loading state for every settings surface: centred in its pane, same type scale. */
+/**
+ * One loading state for every settings surface: a larger spinner and its one-line
+ * label sit side by side, centred in the pane.
+ */
 export const SettingsLoader: React.FC<{ label: string; compact?: boolean }> = ({
   label,
   compact = false,
 }) => (
   <div
-    className={`w-full flex flex-col items-center justify-center gap-2.5 text-center ${
-      compact ? 'min-h-[6rem]' : 'min-h-[18rem]'
+    className={`w-full flex items-center justify-center gap-3.5 px-4 ${
+      compact ? 'min-h-[5.5rem]' : 'min-h-[16rem]'
     }`}
   >
-    <Loader2 className="w-5 h-5 animate-spin text-[var(--accent-lime)]" />
-    <span className="text-xs font-mono text-[var(--text-muted)]">{label}</span>
+    <Loader2 className="w-8 h-8 shrink-0 animate-spin text-[var(--accent-lime)]" />
+    <span className="min-w-0 truncate text-sm sm:text-[15px] font-semibold text-[var(--text-secondary)]">
+      {label}
+    </span>
+  </div>
+);
+
+/** Panel-local refresh state: same row layout as SettingsLoader, sized for dense panes. */
+export const SettingsInlineLoader: React.FC<{ label: string }> = ({ label }) => (
+  <div className="flex items-center gap-2.5 px-1 py-1.5">
+    <Loader2 className="w-5 h-5 shrink-0 animate-spin text-[var(--accent-lime)]" />
+    <span className="min-w-0 truncate text-sm font-medium text-[var(--text-secondary)]">
+      {label}
+    </span>
   </div>
 );

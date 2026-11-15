@@ -8,6 +8,7 @@ import {
   RefreshCw,
   Trash2,
 } from 'lucide-react';
+import { SettingsInlineLoader } from './SettingsUIComponents';
 
 interface SecretEntry {
   name: string;
@@ -141,12 +142,9 @@ export const ApiKeysPanel: React.FC<{ compact?: boolean }> = ({ compact = false 
         )}
 
         {loading && keys.length === 0 ? (
-          <span className="flex items-center gap-2 text-[11px] font-mono text-[var(--text-muted)]">
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            Reading credential status…
-          </span>
+          <div className="animate-state-in"><SettingsInlineLoader label="Reading credential status…" /></div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 animate-state-in">
             {keys.map((entry) => {
               const shown = visible[entry.name] ?? false;
               const working = busy[entry.name] ?? false;
@@ -246,9 +244,8 @@ export const ApiKeysPanel: React.FC<{ compact?: boolean }> = ({ compact = false 
       </div>
 
       {loading && keys.length === 0 ? (
-        <div className="flex items-center gap-2 text-[11px] font-mono text-[var(--text-muted)] p-4">
-          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          Reading credential status…
+        <div className="p-4">
+          <div className="animate-state-in"><SettingsInlineLoader label="Reading credential status…" /></div>
         </div>
       ) : (
         keys.map((entry) => {

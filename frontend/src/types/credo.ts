@@ -281,7 +281,7 @@ export interface TranscriptionConfig {
   language: string;
   task: 'transcribe' | 'translate';
   auto_fallback: boolean;
-  fallback_provider: 'openai' | 'subtitles' | 'metadata' | 'none';
+  fallback_provider: 'openai' | 'subtitles' | 'none';
   duration_mode?: 'capped' | 'smart_sample' | 'full';
   max_duration_seconds?: number;
   available_duration_modes?: string[];

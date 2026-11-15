@@ -96,6 +96,38 @@ def test_reports_api():
     assert isinstance(data["reports"], list)
 
 
+def test_report_read_never_invents_a_transcript_and_exposes_versions(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "reports_dir", str(tmp_path))
+    video_id = "vid_versioned_001"
+    report = {
+        "video_id": video_id,
+        "source_url": "local_clip.mp4",
+        "credibility_score": 0.81,
+        "verdict": "CREDIBLE",
+        "confidence_level": 0.9,
+        "generated_at": "2026-11-01T00:00:00+00:00",
+        "run_id": "20261101T000000000000Z",
+        "platform": "unknown",
+    }
+    (tmp_path / f"report_{video_id}.json").write_text(json.dumps(report), encoding="utf-8")
+    history = tmp_path / "history"
+    history.mkdir()
+    (history / f"report_{video_id}__20261101T000000000000Z.json").write_text(
+        json.dumps(report), encoding="utf-8"
+    )
+
+    detail = client.get(f"/api/v1/reports/{video_id}")
+    assert detail.status_code == 200
+    assert detail.json()["transcript"] is None
+
+    versions = client.get(f"/api/v1/reports/{video_id}/versions").json()
+    assert versions["count"] == 1
+    assert versions["versions"][0]["run_id"] == "20261101T000000000000Z"
+
+    # A run id is a filename component, so anything path-like is rejected.
+    assert client.get(f"/api/v1/reports/{video_id}?run_id=../../etc/passwd").status_code == 400
+
+
 def test_media_settings_persist_to_disk(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "credo_data_dir", str(tmp_path))
 

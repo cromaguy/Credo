@@ -346,6 +346,15 @@ def clear_reports_cache(response: Response):
             except Exception as e:
                 logger.warning(f"Could not delete {file.name}: {e}")
 
+    history_dir = _report_history_dir()
+    if history_dir.exists():
+        for file in history_dir.glob("report_*.*"):
+            try:
+                file.unlink()
+                deleted_count += 1
+            except Exception as e:
+                logger.warning(f"Could not delete {file.name}: {e}")
+
     lake_dir = Path(settings.content_lake_dir)
     if lake_dir.exists():
         for item in lake_dir.iterdir():
@@ -383,6 +392,15 @@ def delete_single_report(video_id: str, response: Response):
                 deleted = True
             except Exception as e:
                 logger.warning(f"Failed to delete {f.name}: {e}")
+
+    history_dir = _report_history_dir()
+    if history_dir.is_dir():
+        for archived in history_dir.glob(f"report_{video_id}__*.*"):
+            try:
+                archived.unlink()
+                deleted = True
+            except Exception as e:
+                logger.warning(f"Failed to delete {archived.name}: {e}")
 
     lake_folder = Path(settings.content_lake_dir) / video_id
     if lake_folder.exists() and lake_folder.is_dir():
@@ -460,6 +478,30 @@ def get_system_status(response: Response):
     }
 
 
+def _report_history_dir() -> Path:
+    """Directory holding one archived file pair per audit run."""
+    return Path(settings.reports_dir) / "history"
+
+
+def _run_id_is_safe(run_id: str) -> bool:
+    """Accept only the ids this service writes, so a query cannot escape the folder."""
+    return bool(re.fullmatch(r"[0-9A-Za-z_-]{4,64}", run_id or ""))
+
+
+def _report_json_path(video_id: str, run_id: str | None = None) -> Path:
+    """Path of the newest report, or of one archived run when ``run_id`` is given."""
+    if run_id:
+        if not _run_id_is_safe(run_id):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid run_id."
+            )
+        archived = _report_history_dir() / f"report_{video_id}__{run_id}.json"
+        if not archived.exists() and run_id in ("latest", "canonical"):
+            return Path(settings.reports_dir) / f"report_{video_id}.json"
+        return archived
+    return Path(settings.reports_dir) / f"report_{video_id}.json"
+
+
 def _read_lake_metadata(video_id: str) -> dict[str, Any]:
     """Reads the ingestion metadata stored alongside a video's cached artifacts."""
     meta_path = Path(settings.content_lake_dir) / video_id / "metadata.json"
@@ -535,9 +577,12 @@ def _report_title(data: dict[str, Any], lake_meta: dict[str, Any]) -> Optional[s
 
 
 def _hydrate_report(report: dict[str, Any], video_id: str) -> dict[str, Any]:
-    """Backfills content details and a transcript for reports written without them."""
-    from credo.preprocessing.transcriber import synthesize_transcript
+    """Backfills content details and a stored transcript for older reports.
 
+    Only a transcript that was actually captured (ASR, captions, cloud Whisper) is
+    attached. When none exists the field stays ``None``: synthesising speech from the
+    title and description would present text the media never contained.
+    """
     meta = _read_lake_metadata(video_id)
     title = _report_title(report, meta) or report.get("source_url") or video_id
     description = meta.get("description") or ""
@@ -575,13 +620,7 @@ def _hydrate_report(report: dict[str, Any], video_id: str) -> dict[str, Any]:
                 "word_count": len(full_text.split()),
             }
         else:
-            segments, full_text = synthesize_transcript(title, description, duration or 30.0)
-            transcript = {
-                "source": "metadata",
-                "segments": [segment.model_dump() for segment in segments],
-                "full_text": full_text,
-                "word_count": len(full_text.split()),
-            }
+            transcript = None
 
         report["transcript"] = transcript
 
@@ -642,14 +681,17 @@ async def rerun_report(video_id: str, background_tasks: BackgroundTasks):
 
 
 @app.get("/api/v1/reports/{video_id}")
-def get_report(video_id: str, response: Response):
-    """Retrieves full TrustScoreCard JSON for a verified video."""
+def get_report(
+    video_id: str,
+    response: Response,
+    run_id: str | None = Query(default=None, description="Archived run to read"),
+):
+    """Retrieves a TrustScoreCard: the newest run, or one archived ``run_id``."""
     response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate, max-age=0"
     response.headers["Pragma"] = "no-cache"
     response.headers["Expires"] = "0"
 
-    reports_dir = Path(settings.reports_dir)
-    json_path = reports_dir / f"report_{video_id}.json"
+    json_path = _report_json_path(video_id, run_id)
     if not json_path.exists():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -662,11 +704,64 @@ def get_report(video_id: str, response: Response):
     return _hydrate_report(report, video_id)
 
 
+@app.get("/api/v1/reports/{video_id}/versions")
+def list_report_versions(video_id: str, response: Response):
+    """Lists every archived run of one audit, newest first."""
+    response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
+
+    history_dir = _report_history_dir()
+    versions: list[dict[str, Any]] = []
+    if history_dir.is_dir():
+        for json_file in history_dir.glob(f"report_{video_id}__*.json"):
+            try:
+                with open(json_file, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+            except Exception as e:
+                logger.warning(f"Failed to parse archived report {json_file.name}: {e}")
+                continue
+            versions.append(
+                {
+                    "run_id": data.get("run_id") or json_file.stem.split("__")[-1],
+                    "generated_at": data.get("generated_at"),
+                    "credibility_score": data.get("credibility_score"),
+                    "verdict": data.get("verdict"),
+                    "confidence_level": data.get("confidence_level"),
+                    "manipulation_class": data.get("manipulation_class"),
+                }
+            )
+
+    if not versions:
+        canonical_file = Path(settings.reports_dir) / f"report_{video_id}.json"
+        if canonical_file.is_file():
+            try:
+                with open(canonical_file, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                versions.append(
+                    {
+                        "run_id": data.get("run_id") or "latest",
+                        "generated_at": data.get("generated_at"),
+                        "credibility_score": data.get("credibility_score"),
+                        "verdict": data.get("verdict"),
+                        "confidence_level": data.get("confidence_level"),
+                        "manipulation_class": data.get("manipulation_class"),
+                    }
+                )
+            except Exception as e:
+                logger.warning(f"Failed to parse canonical report {canonical_file.name}: {e}")
+
+    versions.sort(key=lambda v: v.get("generated_at") or "", reverse=True)
+    return {"video_id": video_id, "versions": versions, "count": len(versions)}
+
+
 @app.get("/api/v1/reports/{video_id}/markdown", response_class=PlainTextResponse)
-def get_report_markdown(video_id: str):
-    """Retrieves the Markdown audit trail for a verified video."""
-    reports_dir = Path(settings.reports_dir)
-    md_path = reports_dir / f"report_{video_id}.md"
+def get_report_markdown(
+    video_id: str,
+    run_id: str | None = Query(default=None, description="Archived run to read"),
+):
+    """Retrieves the Markdown audit trail for a video: newest or one archived run."""
+    md_path = _report_json_path(video_id, run_id).with_suffix(".md")
     if not md_path.exists():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -951,7 +1046,9 @@ def get_task_models():
 
     installed_ollama = []
     try:
-        clean_url = (getattr(settings, "ollama_url", None) or "http://localhost:11434").rstrip("/")
+        clean_url = (getattr(settings, "ollama_base_url", None) or "http://localhost:11434").rstrip(
+            "/"
+        )
         resp = requests.get(f"{clean_url}/api/tags", timeout=1.5)
         if resp.status_code == 200:
             installed_ollama = [m.get("name") for m in resp.json().get("models", []) if m.get("name")]
