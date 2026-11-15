@@ -72,6 +72,36 @@ interface EngineInfo {
   has_anthropic_key?: boolean;
 }
 
+interface HardwareTelemetry {
+  profile?: {
+    tier?: string;
+    summary?: string;
+    memory?: { total_gb?: number; available_gb?: number; used_gb?: number; percent?: number };
+    cpu?: { cores?: number; threads?: number; arch?: string; processor?: string };
+    gpu?: { devices?: Array<{ name?: string; total_vram_gb?: number }>; mps_available?: boolean; has_gpu?: boolean };
+  };
+  recommendations?: {
+    whisper?: { device?: string; model_size?: string; compute_type?: string };
+    llm?: { recommended_family?: string; note?: string };
+  };
+}
+
+interface AsrSettings {
+  enabled?: boolean;
+  provider?: string;
+  model?: string;
+  duration_mode?: string;
+  max_duration_seconds?: number;
+  language?: string;
+}
+
+interface TranslationSettings {
+  enabled?: boolean;
+  provider?: string;
+  source_language?: string;
+  target_language?: string;
+}
+
 const formatUsage = (mb: number): string => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb} MB`);
 
 const providerLabel = (provider?: string): string => {
@@ -86,6 +116,8 @@ const providerLabel = (provider?: string): string => {
       return 'Anthropic';
     case 'custom_openai':
       return 'Custom OpenAI-compatible';
+    case 'google-translate':
+      return 'Google Cloud Translation';
     default:
       return provider || 'Not set';
   }
@@ -125,6 +157,9 @@ export const MonitoringView: React.FC<MonitoringViewProps> = ({
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [tools, setTools] = useState<ToolsTelemetry | null>(null);
   const [engine, setEngine] = useState<EngineInfo | null>(null);
+  const [hardware, setHardware] = useState<HardwareTelemetry | null>(null);
+  const [asr, setAsr] = useState<AsrSettings | null>(null);
+  const [translation, setTranslation] = useState<TranslationSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [clearing, setClearing] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -142,12 +177,18 @@ export const MonitoringView: React.FC<MonitoringViewProps> = ({
 
   const fetchTelemetry = useCallback(async () => {
     try {
-      const [toolsResp, llmResp] = await Promise.all([
+      const [toolsResp, llmResp, hwResp, asrResp, translationResp] = await Promise.all([
         fetch('/api/v1/system/tools', { cache: 'no-store' }),
         fetch('/api/v1/settings/llm', { cache: 'no-store' }),
+        fetch('/api/v1/system/hardware', { cache: 'no-store' }),
+        fetch('/api/v1/settings/transcription', { cache: 'no-store' }),
+        fetch('/api/v1/settings/translation', { cache: 'no-store' }),
       ]);
       if (toolsResp.ok) setTools(await toolsResp.json());
       if (llmResp.ok) setEngine(await llmResp.json());
+      if (hwResp.ok) setHardware(await hwResp.json());
+      if (asrResp.ok) setAsr(await asrResp.json());
+      if (translationResp.ok) setTranslation(await translationResp.json());
     } catch {}
   }, []);
 
@@ -197,15 +238,10 @@ export const MonitoringView: React.FC<MonitoringViewProps> = ({
 
   return (
     <div className="space-y-8 select-none animate-fade-in">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl sm:text-2xl font-extrabold font-display uppercase tracking-tight text-[var(--text-primary)]">
-            System Health & Engine Telemetry
-          </h2>
-          <p className="text-xs text-[var(--text-secondary)] mt-2">
-            Live backend state, storage, tool health and the engines this machine can actually use.
-          </p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-4 py-2">
+        <h2 className="text-2xl sm:text-3xl font-extrabold font-display uppercase tracking-tight text-[var(--text-primary)]">
+          System Health
+        </h2>
 
         <div className="flex items-center gap-2">
           <button
@@ -219,7 +255,7 @@ export const MonitoringView: React.FC<MonitoringViewProps> = ({
           <button
             onClick={handlePurge}
             disabled={clearing}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 transition-colors cursor-pointer disabled:opacity-60"
+            className="flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold bg-[var(--accent-danger-bg)] hover:opacity-80 text-[var(--accent-danger)] transition-colors cursor-pointer disabled:opacity-60"
           >
             {clearing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
             <span>Purge Lake & Cache</span>
@@ -341,6 +377,73 @@ export const MonitoringView: React.FC<MonitoringViewProps> = ({
         </div>
       </div>
 
+      <section className="p-6 rounded-2xl bg-[var(--bg-card)] space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="text-sm font-bold text-[var(--text-primary)] uppercase tracking-wider font-mono flex items-center gap-2">
+            <Cpu className="w-4 h-4 text-[var(--accent-lime)]" />
+            Hardware & Runtime
+          </h3>
+          <StatusPill
+            text={hardware?.profile?.tier ? `${hardware.profile.tier.toUpperCase()} TIER` : 'Detecting'}
+            tone={hardware?.profile?.tier ? 'ok' : 'neutral'}
+          />
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-x-8 gap-y-5">
+          <div className="space-y-1.5">
+            <span className="text-[11px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
+              Host
+            </span>
+            <p className="text-sm font-bold text-[var(--text-primary)]">
+              {hardware?.profile?.summary ?? 'Hardware profile unavailable'}
+            </p>
+            <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+              {hardware?.profile
+                ? `${hardware.profile.memory?.available_gb ?? 0} GB free of ${hardware.profile.memory?.total_gb ?? 0} GB · ${hardware.profile.cpu?.arch ?? 'unknown arch'}`
+                : 'Start the backend to read CPU, memory and GPU telemetry.'}
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <span className="text-[11px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
+              Model Routing
+            </span>
+            <p className="text-sm font-bold text-[var(--text-primary)]">
+              {hardware?.recommendations?.whisper
+                ? `Whisper ${hardware.recommendations.whisper.model_size} · ${hardware.recommendations.whisper.device}`
+                : 'Auto resolution'}
+            </p>
+            <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+              {hardware?.recommendations?.llm?.recommended_family
+                ? `LLM tier ${hardware.recommendations.llm.recommended_family} · ${hardware.recommendations.whisper?.compute_type ?? 'int8'} compute`
+                : 'Recommendations appear once the hardware probe completes.'}
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <span className="text-[11px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
+              Speech & Translation
+            </span>
+            <p className="text-sm font-bold text-[var(--text-primary)]">
+              {asr?.enabled === false
+                ? 'Speech recognition off'
+                : `ASR ${asr?.model ?? 'auto'} · ${asr?.duration_mode ?? 'capped'}`}
+            </p>
+            <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+              {translation?.enabled
+                ? `${providerLabel(translation.provider)} → ${(translation.target_language ?? 'en').toUpperCase()}`
+                : 'Translation disabled'}
+            </p>
+          </div>
+        </div>
+
+        <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+          Google Cloud Translation is the only wired translation engine; a failed call leaves the
+          transcript in its source language and the report records the passthrough. Speech windows
+          default to {asr?.max_duration_seconds ?? 120} seconds.
+        </p>
+      </section>
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <section className="p-6 rounded-2xl bg-[var(--bg-card)] space-y-4">
           <h3 className="text-sm font-bold text-[var(--text-primary)] uppercase tracking-wider font-mono flex items-center gap-2">
@@ -460,7 +563,7 @@ export const MonitoringView: React.FC<MonitoringViewProps> = ({
             </span>
             <p className="text-sm font-bold text-[var(--text-primary)]">Frames, audio, transcript</p>
             <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-              16 kHz speech, STFT spectrogram, 128-band mel, faster-whisper / OpenAI / VTT
+              16 kHz speech, STFT + 128-band mel, Whisper / OpenAI / VTT, then translation to English
             </p>
           </div>
 

@@ -407,23 +407,23 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-semibold text-[var(--text-primary)] uppercase tracking-wider">
-                  Conditioned Mel-Spectrogram & Audio Stream
+                  Conditioned Audio & STFT Spectrogram
                 </h4>
-                <span className="text-xs text-[var(--text-muted)] font-mono">16kHz Demo Isolate</span>
+                <span className="text-xs text-[var(--text-muted)] font-mono">16 kHz conditioned audio</span>
               </div>
 
               <div className="p-4 rounded-xl bg-[var(--bg-pill)] border border-[var(--border-subtle)] space-y-4">
                 <div className="relative rounded-lg overflow-hidden bg-[var(--bg-card)] border border-[var(--border-subtle)] flex items-center justify-center max-h-48">
                   <img
                     src={`/lake/${video_id}/audio/mel_spectrogram.png`}
-                    alt="Mel Spectrogram"
+                    alt="STFT spectrogram"
                     className="w-full h-auto object-contain"
                     onError={(e) => {
                       (e.target as HTMLElement).style.display = 'none';
                     }}
                   />
                   <div className="absolute top-2 right-2 px-2.5 py-0.5 rounded-full bg-[var(--bg-pill)] text-[10px] font-mono text-[var(--accent-lime)] border border-[var(--border-subtle)]">
-                    STFT Mel-Scale (80 bins)
+                    Log-power STFT · 1024-pt
                   </div>
                 </div>
 

@@ -133,7 +133,7 @@ export const AudioVoiceCard: React.FC<AudioVoiceCardProps> = ({
               ? cutoffKhz != null
                 ? `${cutoffKhz.toFixed(1)}kHz Spectral Envelope`
                 : 'Spectral envelope not measured'
-              : '16kHz Demucs Audio Isolate'}
+              : '16 kHz conditioned speech'}
           </span>
           <span className={`font-semibold flex items-center gap-1.5 ${hasData && isClone ? 'text-[var(--accent-orange)]' : 'text-[var(--accent-lime)]'}`}>
             <Activity className="w-3 h-3" />

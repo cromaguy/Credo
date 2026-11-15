@@ -267,6 +267,8 @@ export function App() {
 
   const handleSelectReport = async (videoId: string) => {
     setErrorMsg(null);
+    setIsHistoryOpen(false);
+    setActiveTab('verify');
     try {
       const resp = await fetch(`/api/v1/reports/${videoId}?_t=${Date.now()}`, { cache: 'no-store' });
       if (resp.ok) {
@@ -873,22 +875,10 @@ export function App() {
         />
 
         <main className="flex-1 px-6 sm:px-12 py-6 sm:py-8 max-w-[1500px] w-full mx-auto flex flex-col gap-8">
-          {!(activeTab === 'verify' && (mode === 'idle' || mode === 'report')) && (
+          {activeTab === 'verify' && mode === 'analyzing' && (
             <Subheader
-              title={
-                activeTab === 'monitoring'
-                  ? 'SYSTEM HEALTH'
-                  : activeTab === 'support'
-                    ? 'HOW CREDO WORKS'
-                    : 'VERIFICATION'
-              }
-              devTitle={
-                activeTab === 'monitoring'
-                  ? 'ENGINE TELEMETRY'
-                  : activeTab === 'support'
-                    ? 'METHODOLOGY & SIGNALS'
-                    : 'FORENSIC AUDIT'
-              }
+              title="VERIFICATION"
+              devTitle="FORENSIC AUDIT"
               onRefresh={handleReset}
               developerMode={preferences.developerMode}
             />
@@ -987,7 +977,6 @@ export function App() {
                       <div className="animate-fade-up">
                         <ScorecardHero
                           scorecard={scorecard}
-                          onReset={handleReset}
                           onRerun={handleRerunReport}
                           developerMode={preferences.developerMode}
                         />

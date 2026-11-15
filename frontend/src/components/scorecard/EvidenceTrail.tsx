@@ -78,7 +78,8 @@ export const EvidenceTrail: React.FC<EvidenceTrailProps> = ({ evidence }) => {
                   </span>
                   {item.timestamp_start_s !== undefined && item.timestamp_start_s !== null && (
                     <span className="text-[10px] font-mono text-[var(--text-muted)]">
-                      {item.timestamp_start_s.toFixed(1)}s - {item.timestamp_end_s?.toFixed(1) || '0'}s
+                      {item.timestamp_start_s.toFixed(1)}s
+                      {item.timestamp_end_s != null ? ` – ${item.timestamp_end_s.toFixed(1)}s` : ''}
                     </span>
                   )}
                 </div>

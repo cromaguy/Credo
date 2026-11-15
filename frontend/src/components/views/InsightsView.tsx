@@ -5,14 +5,9 @@ export const InsightsView: React.FC = () => {
   return (
     <div className="space-y-8 select-none animate-fade-in">
       <div>
-        <h2 className="text-xl sm:text-2xl font-extrabold font-display uppercase tracking-tight text-[var(--text-primary)]">
+        <h2 className="text-2xl sm:text-3xl font-extrabold font-display uppercase tracking-tight text-[var(--text-primary)]">
           Credo Methodology & Verification Guide
         </h2>
-        <p className="text-xs text-[var(--text-secondary)] mt-2 max-w-3xl leading-relaxed">
-          Every scan runs four cascading levels and reports what each one actually measured. A
-          required tool that fails stops the scan with a typed error instead of substituting
-          placeholder media.
-        </p>
       </div>
 
       <section className="space-y-5">
@@ -71,10 +66,11 @@ export const InsightsView: React.FC = () => {
               </h3>
             </div>
             <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-              Transcribes the speech (faster-whisper locally, OpenAI Whisper, or embedded VTT) and
-              asks a language model whether the spoken claims hold up, passing it the measured
-              detector numbers. The title and channel are treated as authoritative, so the summary
-              cannot attribute the clip to an unrelated show. Choose a local Ollama model, OpenAI,
+              Transcribes the speech (faster-whisper locally, OpenAI Whisper, or embedded VTT),
+              translates non-English speech to English, and asks a language model whether the
+              spoken claims hold up, passing it the measured detector numbers. The title and channel
+              are treated as authoritative, so the summary cannot attribute the clip to an unrelated
+              show. Choose a local Ollama model, OpenAI,
               Anthropic, or the deterministic offline rule engine. Google Fact Check supplies
               ClaimReview evidence when keyed, and an attributed Wikipedia lookup adds series/channel
               context without being presented as a primary fact-check.
@@ -203,9 +199,11 @@ export const InsightsView: React.FC = () => {
       </div>
 
       <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-        Not implemented: source separation (Demucs), vector retrieval or embeddings for claims,
-        trained visual/audio detector heads, and multi-worker queueing. These appear in the
-        architecture design, not in the running scan path.
+        Not yet wired: WhisperX forced alignment, dense vector retrieval over fact-check corpora,
+        and distributed multi-node queueing (the API runs a three-worker local pool). Source
+        separation and the Mel-ResNet/AASIST audio heads do run, but their weights are not yet
+        trained on a labelled corpus, so their scores sit beside the heuristics rather than
+        replacing them.
       </p>
     </div>
   );
