@@ -43,7 +43,7 @@ cat << 'EOF'
   ╚██████╗██║  ██║███████╗██████╔╝╚██████╔╝
    ╚═════╝╚═╝  ╚═╝╚══════╝╚═════╝  ╚═════╝
 
-  Credo Platform v0.3.1 Alpha
+  Credo Platform v0.4.6 Alpha
 EOF
 
 echo ""
@@ -210,6 +210,8 @@ if [ ! -f .env ] && [ -f .env.example ]; then
 else
   echo -e "      ${GREEN}[+]${NC} Configuration:   .env loaded"
 fi
+
+python scripts/bootstrap_models.py --auto
 
 FRONTEND_SYNC_NEEDED=0
 if [ "$REPAIR_FRONTEND_FLAG" -eq 1 ]; then

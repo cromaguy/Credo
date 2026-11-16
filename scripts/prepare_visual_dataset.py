@@ -51,22 +51,21 @@ def extract_features_from_video(
 
         gray = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
         face_extractor._lazy_init()
-        boundary_seam = 0.0
+        has_face = False
+        face_count = 0
         if face_extractor._yunet is not None:
             face_extractor._yunet.setInputSize((frame_bgr.shape[1], frame_bgr.shape[0]))
             _, detected = face_extractor._yunet.detect(frame_bgr)
             if detected is not None and len(detected) > 0:
-                bx, by, bw, bh = detected[0][:4]
-                boundary_seam = face_extractor._measure_boundary_inconsistency(
-                    gray, int(bx), int(by), int(bw), int(bh)
-                )
+                has_face = True
+                face_count = len(detected)
         elif face_extractor._cascade is not None:
             faces = face_extractor._cascade.detectMultiScale(
                 gray, scaleFactor=1.1, minNeighbors=4, minSize=(60, 60)
             )
             if len(faces) > 0:
-                x, y, w, h = faces[0]
-                boundary_seam = face_extractor._measure_boundary_inconsistency(gray, x, y, w, h)
+                has_face = True
+                face_count = len(faces)
 
         return {
             "fft_anomaly": metrics.get("fft_anomaly", 0.0),
@@ -77,7 +76,8 @@ def extract_features_from_video(
             "noise_uniformity": metrics.get("noise_uniformity", 0.0),
             "chroma_smoothness": metrics.get("chroma_smoothness", 0.0),
             "smoothness": metrics.get("smoothness", 0.0),
-            "boundary_seam": boundary_seam,
+            "has_face": 1.0 if has_face else 0.0,
+            "face_count": float(face_count),
         }
     except Exception as e:
         logger.debug("Extraction failed for %s: %s", video_path, e)

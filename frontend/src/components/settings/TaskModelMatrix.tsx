@@ -1,4 +1,5 @@
 ﻿import React, { useEffect, useState } from 'react';
+import { playSettingsSavedVoice } from '../../utils/credoVoice';
 import {
   ArrowLeftRight,
   Bot,
@@ -639,6 +640,7 @@ export const TaskModelMatrix: React.FC<{ onTasksUpdated?: () => void }> = ({ onT
       }
       setDirty(false);
       setSavedNotice(true);
+      void playSettingsSavedVoice();
       setTimeout(() => setSavedNotice(false), 2400);
       onTasksUpdated?.();
     } catch (e: any) {
@@ -695,7 +697,7 @@ export const TaskModelMatrix: React.FC<{ onTasksUpdated?: () => void }> = ({ onT
   const providersByTask = data?.available_providers_by_task || {};
 
   return (
-    <div className="space-y-6 animate-state-in">
+    <div className="space-y-8 animate-state-in">
       <div className="space-y-2">
         <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono block">
           Routing Strategy
@@ -761,59 +763,58 @@ export const TaskModelMatrix: React.FC<{ onTasksUpdated?: () => void }> = ({ onT
           Forensic Tasks Routing
         </span>
 
-        {Object.entries(tasks).map(([taskKey, taskCfg]) => {
-          const meta = TASK_META[taskKey] || {
-            title: taskKey,
-            description: 'Forensic analysis pipeline module.',
-            icon: Shield,
-          };
-          const Icon = meta.icon;
-          const taskCatalog = catalog[taskKey] || [];
-          const taskProviders = Array.from(
-            new Set(
-              providersByTask[taskKey] || [
-                taskCfg.primary.provider,
-                taskCfg.fallback?.provider || 'offline',
-              ]
-            )
-          );
-          const hasFallback = Boolean(taskCfg.fallback);
+        <div className="space-y-8">
+          {Object.entries(tasks).map(([taskKey, taskCfg]) => {
+            const meta = TASK_META[taskKey] || {
+              title: taskKey,
+              description: 'Forensic analysis pipeline module.',
+              icon: Shield,
+            };
+            const Icon = meta.icon;
+            const taskCatalog = catalog[taskKey] || [];
+            const taskProviders = Array.from(
+              new Set(
+                providersByTask[taskKey] || [
+                  taskCfg.primary.provider,
+                  taskCfg.fallback?.provider || 'offline',
+                ]
+              )
+            );
+            const hasFallback = Boolean(taskCfg.fallback);
 
-          return (
-            <div
-              key={taskKey}
-              className="space-y-3"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <span className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)]">
-                    <Icon className="w-4 h-4 text-[var(--accent-lime)] stroke-[2.2]" />
-                    {meta.title}
-                  </span>
-                  <p className="text-[11px] text-[var(--text-muted)] mt-0.5 leading-snug">
-                    {meta.description}
-                  </p>
+            return (
+              <div
+                key={taskKey}
+                className="space-y-4 pb-7 border-b border-[var(--border-subtle)]/40 last:border-b-0 last:pb-0"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <h4 className="text-xs font-bold font-display uppercase tracking-wider text-[var(--text-primary)] flex items-center gap-1.5">
+                      <Icon className="w-3.5 h-3.5 text-[var(--accent-lime)] stroke-[2.2]" />
+                      <span>{meta.title}</span>
+                    </h4>
+                    <div className="h-1 w-14 bg-[var(--accent-lime)] rounded-full mt-1.5" />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSwap(taskKey)}
+                    disabled={swapping === taskKey || !hasFallback}
+                    title={
+                      hasFallback
+                        ? 'Swap Primary and Fallback engines'
+                        : 'Enable failover engine below to swap'
+                    }
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[10px] font-bold bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+                  >
+                    <ArrowLeftRight
+                      className={`w-3 h-3 text-[var(--accent-lime)] ${
+                        swapping === taskKey ? 'animate-spin' : ''
+                      }`}
+                    />
+                    <span>Swap</span>
+                  </button>
                 </div>
-
-                <button
-                  type="button"
-                  onClick={() => handleSwap(taskKey)}
-                  disabled={swapping === taskKey || !hasFallback}
-                  title={
-                    hasFallback
-                      ? 'Swap Primary and Fallback engines'
-                      : 'Enable failover engine below to swap'
-                  }
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[10px] font-bold bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
-                >
-                  <ArrowLeftRight
-                    className={`w-3 h-3 text-[var(--accent-lime)] ${
-                      swapping === taskKey ? 'animate-spin' : ''
-                    }`}
-                  />
-                  <span>Swap</span>
-                </button>
-              </div>
 
               <div className="space-y-3">
                 <div className="space-y-1.5">
@@ -895,6 +896,7 @@ export const TaskModelMatrix: React.FC<{ onTasksUpdated?: () => void }> = ({ onT
             </div>
           );
         })}
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-end gap-3 pt-2">

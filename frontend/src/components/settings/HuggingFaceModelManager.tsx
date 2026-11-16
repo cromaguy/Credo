@@ -318,9 +318,12 @@ export const HuggingFaceModelManager: React.FC<HuggingFaceModelManagerProps> = (
 
       <div className="space-y-3">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-bold font-mono uppercase tracking-wider text-[var(--text-muted)]">
-            Downloaded On-Device Models ({installed.length})
-          </span>
+          <div>
+            <h4 className="text-xs font-bold font-display uppercase tracking-wider text-[var(--text-primary)]">
+              Downloaded On-Device Models ({installed.length})
+            </h4>
+            <div className="h-1 w-14 bg-[var(--accent-lime)] rounded-full mt-1.5" />
+          </div>
         </div>
 
         {installed.length === 0 ? (
@@ -407,10 +410,13 @@ export const HuggingFaceModelManager: React.FC<HuggingFaceModelManagerProps> = (
       </div>
 
       {pulls.length > 0 && (
-        <div className="space-y-2.5 pt-1">
-          <span className="text-xs font-bold text-[var(--text-muted)] uppercase tracking-wider font-mono block">
-            Active & Recent Downloads
-          </span>
+        <div className="space-y-3 pt-1">
+          <div>
+            <h4 className="text-xs font-bold font-display uppercase tracking-wider text-[var(--text-primary)]">
+              Active & Recent Downloads
+            </h4>
+            <div className="h-1 w-14 bg-[var(--accent-lime)] rounded-full mt-1.5" />
+          </div>
           {pulls.slice(0, 5).map((pull) => {
             const isActive = pull.state === 'pulling';
             const isError = pull.state === 'error';
@@ -493,10 +499,11 @@ export const HuggingFaceModelManager: React.FC<HuggingFaceModelManagerProps> = (
       <div className="space-y-3.5 pt-2">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div>
-            <h3 className="text-xs font-bold font-mono uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
+            <h3 className="text-xs font-bold font-display uppercase tracking-wider text-[var(--text-primary)] flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-[var(--accent-lime)]" />
               <span>Browse Hugging Face Hub</span>
             </h3>
+            <div className="h-1 w-14 bg-[var(--accent-lime)] rounded-full mt-1.5 mb-1.5" />
             <p className="text-[11px] text-[var(--text-muted)]">
               Real-time model discovery and direct downloads into your local cache.
             </p>

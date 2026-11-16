@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { playSettingsSavedVoice } from '../../utils/credoVoice';
 import {
   AlertTriangle,
   Check,
@@ -74,6 +75,7 @@ export const ApiKeysPanel: React.FC<{ compact?: boolean }> = ({ compact = false 
   const applyResult = (data: { keys?: SecretEntry[]; message?: string }) => {
     if (data.keys) setKeys(data.keys);
     setFeedback({ ok: true, text: data.message || 'Saved.' });
+    void playSettingsSavedVoice();
     window.setTimeout(() => setFeedback(null), 3200);
   };
 
@@ -211,7 +213,7 @@ export const ApiKeysPanel: React.FC<{ compact?: boolean }> = ({ compact = false 
   }
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <div className="flex items-center justify-between gap-2 pb-1">
         <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
           API Keys

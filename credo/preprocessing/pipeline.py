@@ -104,7 +104,7 @@ class PreprocessingPipeline:
         extract_native_audio(
             video_path=ingestion.local_video_path,
             output_wav_path=native_wav_path,
-            max_duration_s=audio_max_duration_s if audio_max_duration_s else 300.0,
+            max_duration_s=audio_max_duration_s,
         )
 
         if notify_fn:

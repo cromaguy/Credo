@@ -40,9 +40,6 @@ export const CredoVoicePanel: React.FC<CredoVoicePanelProps> = ({
 
   const isMasterEnabled = preferences.credoVoiceEnabled;
   const mutedCues = preferences.credoVoiceMutedCues || [];
-  const activeCount = isMasterEnabled
-    ? ALL_VOICE_CUES.filter((c) => !mutedCues.includes(c.id)).length
-    : 0;
 
   const handleToggleMaster = (enabled: boolean) => {
     onUpdatePreference('credoVoiceEnabled', enabled);
@@ -96,40 +93,13 @@ export const CredoVoicePanel: React.FC<CredoVoicePanelProps> = ({
 
   return (
     <div className="space-y-6 animate-fade-in">
-      <div className="p-5 rounded-2xl bg-[var(--bg-app)]">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <span className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
-              <Volume2 className="w-4 h-4 text-[var(--accent-lime)] stroke-[2.2]" />
-              Credo Voice Audio Narration
-              <span
-                className={`text-[10px] font-mono px-2 py-0.5 rounded-full font-bold uppercase tracking-wider ${
-                  isMasterEnabled
-                    ? 'bg-[var(--accent-lime-bg)] text-[var(--accent-lime)]'
-                    : 'bg-[var(--bg-pill)] text-[var(--text-muted)]'
-                }`}
-              >
-                {isMasterEnabled ? `${activeCount} / 10 Active` : 'Muted'}
-              </span>
-            </span>
-            <div className="text-xs text-[var(--text-muted)] mt-1 leading-snug">
-              Spoken voice cues across pipeline scans, engine health, dependency updates, and platform recovery.
-            </div>
-          </div>
-          <div className="shrink-0">
-            <ToggleSwitch
-              checked={isMasterEnabled}
-              onChange={handleToggleMaster}
-            />
-          </div>
-        </div>
-
-        {isMasterEnabled && (
-          <div className="flex items-center justify-between text-xs pt-3 mt-3">
-            <span className="text-[11px] font-mono text-[var(--text-muted)]">
-              Volume: 85% · Concurrency cancellation · Autoplay protected
-            </span>
-            <div className="flex items-center gap-2">
+      <div className="flex items-center justify-between pb-1">
+        <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
+          Credo Voice
+        </h4>
+        <div className="flex items-center gap-2">
+          {isMasterEnabled && (
+            <>
               <button
                 type="button"
                 onClick={handleEnableAll}
@@ -144,19 +114,26 @@ export const CredoVoicePanel: React.FC<CredoVoicePanelProps> = ({
                 disabled={mutedCues.length === ALL_VOICE_CUES.length}
                 className="px-2.5 py-1 rounded-lg bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
-                Mute All
+                Disable All
               </button>
-            </div>
-          </div>
-        )}
+            </>
+          )}
+          <ToggleSwitch
+            checked={isMasterEnabled}
+            onChange={handleToggleMaster}
+          />
+        </div>
       </div>
 
       <div className="space-y-6">
         {categories.map((cat) => (
           <div key={cat.title} className="space-y-3">
-            <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
-              {cat.title}
-            </h4>
+            <div>
+              <h4 className="text-xs font-bold font-display uppercase tracking-wider text-[var(--text-primary)]">
+                {cat.title}
+              </h4>
+              <div className="h-1 w-14 bg-[var(--accent-lime)] rounded-full mt-1.5" />
+            </div>
 
             <div className="space-y-2.5">
               {cat.cues.map((cue) => {

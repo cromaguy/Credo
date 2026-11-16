@@ -66,7 +66,7 @@ import { ApiKeysPanel } from './ApiKeysPanel';
 import { UpdatesManager } from './UpdatesManager';
 import { ConfigImportExport } from './ConfigImportExport';
 import { CredoVoicePanel } from './CredoVoicePanel';
-import { testCredoVoice, playSettingsSavedVoice } from '../../utils/credoVoice';
+import { playSettingsSavedVoice } from '../../utils/credoVoice';
 import { CredoLogo } from '../common/CredoLogo';
 import { OllamaLogo } from '../common/Logos';
 import { EngineRecoveryPanel } from '../system/EngineRecoveryPanel';
@@ -427,6 +427,7 @@ const NAV: NavNode[] = [
         id: 'productivity.automation',
         label: 'Automation',
         keywords: 'paste export auto analyze',
+        description: 'Auto-analyze clipboard on paste and automatic JSON report exports.',
       },
       {
         id: 'productivity.voice',
@@ -438,6 +439,7 @@ const NAV: NavNode[] = [
         id: 'productivity.shortcuts',
         label: 'Keyboard shortcuts',
         keywords: 'hotkeys keys ctrl',
+        description: 'Global keyboard shortcuts and navigation bindings.',
       },
     ],
   },
@@ -755,6 +757,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const saved = await saveTranscriptionSettings(newConfig);
       setTranscription((prev) => ({ ...prev, ...saved }));
       setTranscriptionNotice('Saved.');
+      void playSettingsSavedVoice(preferences.credoVoiceEnabled);
       setTimeout(() => setTranscriptionNotice(null), 2500);
       void loadTools();
     } catch (e: any) {
@@ -779,6 +782,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const saved = await saveTranslationSettings(newConfig);
       setTranslation((prev) => ({ ...prev, ...saved }));
       setTranslationNotice('Saved.');
+      void playSettingsSavedVoice(preferences.credoVoiceEnabled);
       setTimeout(() => setTranslationNotice(null), 2500);
       void loadTools();
     } catch (e: any) {
@@ -803,6 +807,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     try {
       const res = await saveFFmpegConfig(ffmpegInput);
       setFfmpegFeedback({ ok: res.ok, text: res.message });
+      if (res.ok) {
+        void playSettingsSavedVoice(preferences.credoVoiceEnabled);
+      }
       if (res.ok) {
         await loadTools();
       }
@@ -1018,6 +1025,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       }
       setMedia(await resp.json());
       setMediaNotice('Saved for new scans.');
+      void playSettingsSavedVoice(preferences.credoVoiceEnabled);
       window.setTimeout(() => setMediaNotice(null), 2400);
     } catch {
       setMediaNotice('Backend offline — settings not saved.');
@@ -1030,6 +1038,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         max_video_duration_seconds: maxDurationSeconds,
         max_download_size_mb: maxDownloadSizeMb,
       });
+      void playSettingsSavedVoice(preferences.credoVoiceEnabled);
       if (toolsData?.ytdlp) {
         setToolsData({
           ...toolsData,
@@ -1293,10 +1302,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       }
 
       const isLocalLLMRoot = currentNode.id === 'engine.llm';
+      const leaves = leavesOf(currentNode).filter(
+        (leaf) => !(currentNode.id === 'productivity' && leaf.id === 'productivity.voice')
+      );
 
       return (
         <div className="space-y-8">
-          {leavesOf(currentNode).map((leaf) => (
+          {leaves.map((leaf) => (
             <section key={leaf.id} className="space-y-3">
               {!isLocalLLMRoot && (
                 <div className="flex items-center justify-between">
@@ -1509,7 +1521,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="flex flex-col items-center justify-center text-center gap-3 py-8">
               <CredoLogo size="xl" />
               <span className="px-2.5 py-1 rounded-full bg-[var(--bg-pill)] text-[11px] font-mono font-semibold text-[var(--text-secondary)]">
-                v{appInfo?.version ? appInfo.version.replace(/^v/i, '') : '0.3.1 Alpha'}
+                v{appInfo?.version ? appInfo.version.replace(/^v/i, '') : '0.4.6 Alpha'}
               </span>
             </div>
 
@@ -1827,9 +1839,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             <div className="space-y-3 pt-1">
               <div className="flex items-center justify-between gap-2 pb-1">
-                <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
-                  Provider Credentials
-                </h4>
+                <div>
+                  <h4 className="text-xs font-bold font-display uppercase tracking-wider text-[var(--text-primary)]">
+                    Provider Credentials
+                  </h4>
+                  <div className="h-1 w-14 bg-[var(--accent-lime)] rounded-full mt-1.5" />
+                </div>
                 <button
                   type="button"
                   onClick={() => void loadCloudModels(provider)}
@@ -2006,42 +2021,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <SettingCard
               icon={<Volume2 className="w-4 h-4 text-[var(--accent-lime)] stroke-[2.2]" />}
               title="Credo Voice Audio Narration"
-              description={
-                <div className="space-y-2.5">
-                  <p>
-                    Authentic spoken voice alerts across forensic scans, engine health, dependency updates, and platform recovery (10 cues).
-                  </p>
-                  <div className="flex items-center gap-2 pt-0.5 flex-wrap">
-                    <button
-                      type="button"
-                      onClick={() => goToNode('productivity.voice')}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-xs font-semibold text-[var(--text-primary)] transition-colors cursor-pointer"
-                    >
-                      <Volume2 className="w-3.5 h-3.5" />
-                      <span>Configure All 10 Voice Cues →</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void testCredoVoice('scan_start')}
-                      className="px-2.5 py-1 rounded-full bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[10px] font-mono text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
-                    >
-                      ▶ "Initializing Scan"
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void testCredoVoice('scan_complete')}
-                      className="px-2.5 py-1 rounded-full bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[10px] font-mono text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
-                    >
-                      ▶ "Scan Complete"
-                    </button>
-                  </div>
-                </div>
-              }
+              description="Spoken voice alerts across forensic scans, engine health, dependency updates, and platform recovery."
               right={
-                <ToggleSwitch
-                  checked={preferences.credoVoiceEnabled}
-                  onChange={(value) => onUpdatePreference('credoVoiceEnabled', value)}
-                />
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => goToNode('productivity.voice')}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-xs font-semibold text-[var(--text-primary)] transition-colors cursor-pointer"
+                  >
+                    <Volume2 className="w-3.5 h-3.5" />
+                    <span>Configure Voices →</span>
+                  </button>
+                  <ToggleSwitch
+                    checked={preferences.credoVoiceEnabled}
+                    onChange={(value) => onUpdatePreference('credoVoiceEnabled', value)}
+                  />
+                </div>
               }
             />
 
@@ -2444,9 +2439,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             <div className={transcription.enabled ? 'space-y-4' : 'space-y-4 opacity-40 pointer-events-none'}>
               <div>
-                <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono mb-2">
-                  Primary Engine
-                </h4>
+                <div>
+                  <h4 className="text-xs font-bold font-display uppercase tracking-wider text-[var(--text-primary)]">
+                    Primary Engine
+                  </h4>
+                  <div className="h-1 w-14 bg-[var(--accent-lime)] rounded-full mt-1.5 mb-2.5" />
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   {providers.map((prov) => {
                     const Icon = prov.icon;
@@ -2467,9 +2465,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               {transcription.provider === 'faster-whisper' && (
                 <div>
-                  <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono mb-2">
-                    Model Size
-                  </h4>
+                  <div>
+                    <h4 className="text-xs font-bold font-display uppercase tracking-wider text-[var(--text-primary)]">
+                      Model Size
+                    </h4>
+                    <div className="h-1 w-14 bg-[var(--accent-lime)] rounded-full mt-1.5 mb-2.5" />
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                     {modelsList.map((m) => (
                       <ChoiceCard
@@ -2486,9 +2487,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               )}
 
               <div>
-                <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono mb-2">
-                  Coverage & Duration Mode
-                </h4>
+                <div>
+                  <h4 className="text-xs font-bold font-display uppercase tracking-wider text-[var(--text-primary)]">
+                    Coverage & Duration Mode
+                  </h4>
+                  <div className="h-1 w-14 bg-[var(--accent-lime)] rounded-full mt-1.5 mb-2.5" />
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <ChoiceCard
                     icon={<Zap className="w-5 h-5 stroke-[2]" />}
@@ -2514,9 +2518,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
                 {(transcription.duration_mode ?? 'capped') === 'capped' && (
                   <div className="mt-3">
-                    <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono mb-2">
-                      Capped limit
-                    </h4>
+                    <div>
+                      <h4 className="text-xs font-bold font-display uppercase tracking-wider text-[var(--text-primary)]">
+                        Capped limit
+                      </h4>
+                      <div className="h-1 w-14 bg-[var(--accent-lime)] rounded-full mt-1.5 mb-2.5" />
+                    </div>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                       {[60, 120, 180, 300].map((sec) => (
                         <ChoiceCard
@@ -2558,9 +2565,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               <div>
                 <div className="flex items-center justify-between pb-1 mb-2">
-                  <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
-                    Fallback Chain
-                  </h4>
+                  <div>
+                    <h4 className="text-xs font-bold font-display uppercase tracking-wider text-[var(--text-primary)]">
+                      Fallback Chain
+                    </h4>
+                    <div className="h-1 w-14 bg-[var(--accent-lime)] rounded-full mt-1.5" />
+                  </div>
                   <div className="flex items-center gap-2">
                     <span className="text-[10px] font-mono text-[var(--text-muted)]">Auto-fallback:</span>
                     <ToggleSwitch
@@ -2656,9 +2666,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </p>
 
             <div>
-              <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono mb-2">
-                Translation Provider
-              </h4>
+              <div>
+                <h4 className="text-xs font-bold font-display uppercase tracking-wider text-[var(--text-primary)]">
+                  Translation Provider
+                </h4>
+                <div className="h-1 w-14 bg-[var(--accent-lime)] rounded-full mt-1.5 mb-2.5" />
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 {providers.map((prov) => {
                   const Icon = prov.icon;
@@ -2704,9 +2717,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             <div>
               <div className="flex items-center justify-between pb-1 mb-2">
-                <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
-                  Fallback Chain
-                </h4>
+                <div>
+                  <h4 className="text-xs font-bold font-display uppercase tracking-wider text-[var(--text-primary)]">
+                    Fallback Chain
+                  </h4>
+                  <div className="h-1 w-14 bg-[var(--accent-lime)] rounded-full mt-1.5" />
+                </div>
                 <div className="flex items-center gap-2">
                   <span className="text-[10px] font-mono text-[var(--text-muted)]">Auto-fallback:</span>
                   <ToggleSwitch
@@ -2784,9 +2800,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-3">
-                <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
-                  Max video duration
-                </h4>
+                <div>
+                  <h4 className="text-xs font-bold font-display uppercase tracking-wider text-[var(--text-primary)]">
+                    Max video duration
+                  </h4>
+                  <div className="h-1 w-14 bg-[var(--accent-lime)] rounded-full mt-1.5" />
+                </div>
                 <span className="text-xs font-mono font-bold text-[var(--accent-cyan)]">
                   {currentDuration === 0 ? 'Unlimited' : `${Math.round(currentDuration / 60)} min`}
                 </span>
@@ -2808,9 +2827,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-3">
-                <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
-                  Max download size
-                </h4>
+                <div>
+                  <h4 className="text-xs font-bold font-display uppercase tracking-wider text-[var(--text-primary)]">
+                    Max download size
+                  </h4>
+                  <div className="h-1 w-14 bg-[var(--accent-lime)] rounded-full mt-1.5" />
+                </div>
                 <span className="text-xs font-mono font-bold text-[var(--accent-cyan)]">
                   {currentSize === 0
                     ? 'Unlimited'
@@ -2846,9 +2868,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               Calibrated frame sampling depth and computer vision forensics.
             </p>
             <div>
-              <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono mb-2">
-                Frame Sampling
-              </h4>
+              <div>
+                <h4 className="text-xs font-bold font-display uppercase tracking-wider text-[var(--text-primary)]">
+                  Frame Sampling
+                </h4>
+                <div className="h-1 w-14 bg-[var(--accent-lime)] rounded-full mt-1.5 mb-2.5" />
+              </div>
               <div className="grid grid-cols-3 gap-2.5">
                 {FRAME_SAMPLE_OPTIONS.map((count) => (
                   <ChoiceCard

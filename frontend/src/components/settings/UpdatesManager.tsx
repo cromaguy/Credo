@@ -364,9 +364,12 @@ export const UpdatesManager: React.FC = () => {
       {(filter === 'all' || filter === 'missing') && missingItems.length > 0 && (
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-amber-400 font-mono block">
-              Missing Requirements ({missingItems.length})
-            </span>
+            <div>
+              <h4 className="text-xs font-bold font-display uppercase tracking-wider text-amber-400">
+                Missing Requirements ({missingItems.length})
+              </h4>
+              <div className="h-1 w-14 bg-amber-400 rounded-full mt-1.5" />
+            </div>
             <span className="text-[10px] font-mono text-[var(--text-muted)]">
               Components not yet installed on this system
             </span>
@@ -493,9 +496,12 @@ export const UpdatesManager: React.FC = () => {
       {(filter === 'all' || filter === 'updates') && updateItems.length > 0 && (
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-[var(--accent-lime)] font-mono block">
-              Available Updates ({updateItems.length})
-            </span>
+            <div>
+              <h4 className="text-xs font-bold font-display uppercase tracking-wider text-[var(--accent-lime)]">
+                Available Updates ({updateItems.length})
+              </h4>
+              <div className="h-1 w-14 bg-[var(--accent-lime)] rounded-full mt-1.5" />
+            </div>
             <span className="text-[10px] font-mono text-[var(--text-muted)]">
               New versions ready to download and install sequentially
             </span>

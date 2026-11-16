@@ -24,7 +24,7 @@ echo   ██║     ██╔══██╗██╔══╝  ██║  █�
 echo   ╚██████╗██║  ██║███████╗██████╔╝╚██████╔╝
 echo    ╚═════╝╚═╝  ╚═╝╚══════╝╚═════╝  ╚═════╝
 echo.
-echo   Credo Platform v0.3.1 Alpha
+echo   Credo Platform v0.4.6 Alpha
 echo.
 
 echo   [*] Checking prerequisites...
@@ -177,6 +177,8 @@ if not exist ".env" (
 ) else (
   echo       [+] Configuration:   .env loaded
 )
+
+python "%~dp0scripts\bootstrap_models.py" --auto
 
 set "FRONTEND_SYNC_NEEDED="
 if defined REPAIR_FRONTEND_FLAG (

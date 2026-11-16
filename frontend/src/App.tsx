@@ -38,9 +38,11 @@ import { installConsoleCapture } from './utils/consoleBuffer';
 import {
   playScanStartVoice,
   playScanCompleteVoice,
+  playScanFailedVoice,
   playReportOpenVoice,
   playBackendStartedVoice,
   playSystemOfflineVoice,
+  playUpdateAvailableVoice,
 } from './utils/credoVoice';
 import type { BatchProgress, JobProgress, ReportSummary, TrustScoreCard } from './types/credo';
 
@@ -117,7 +119,12 @@ export function App() {
           const avail = data?.summary?.updates_available || 0;
           const updating = (data?.items || []).filter((it: any) => it.status === 'update_available');
           if (avail > 0) {
-            setUpdatesSummary({ count: avail, items: updating });
+            setUpdatesSummary((prev) => {
+              if (!prev || prev.count < avail) {
+                void playUpdateAvailableVoice(preferences.credoVoiceEnabled);
+              }
+              return { count: avail, items: updating };
+            });
           } else {
             setUpdatesSummary(null);
           }
@@ -235,6 +242,7 @@ export function App() {
           streamRef.current = null;
           jobIdRef.current = null;
           setErrorMsg(data.error || 'Verification job failed.');
+          void playScanFailedVoice(preferences.credoVoiceEnabled);
           setMode('idle');
         }
       } catch (err) {
@@ -671,6 +679,7 @@ export function App() {
           sessionStorage.removeItem('credo_scan_started_at');
           setScanStartedAt(null);
           setErrorMsg(data.error || 'Verification job failed.');
+          void playScanFailedVoice(preferences.credoVoiceEnabled);
           eventSource.close();
           streamRef.current = null;
           jobIdRef.current = null;
@@ -731,6 +740,7 @@ export function App() {
           sessionStorage.removeItem('credo_scan_started_at');
           setScanStartedAt(null);
           setErrorMsg(data.message || 'Verification job failed.');
+          void playScanFailedVoice(preferences.credoVoiceEnabled);
           eventSource.close();
           streamRef.current = null;
           jobIdRef.current = null;
