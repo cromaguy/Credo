@@ -337,12 +337,17 @@ TECH_TERMS = (
     "product review",
     "unboxing",
     "smartphone",
+    "phone",
+    "mobile",
     "laptop",
     "gadget",
     "iphone",
+    "android",
     "android phone",
     "camera review",
     "benchmark",
+    "specs",
+    "processor",
 )
 
 REACTION_TERMS = (
@@ -653,142 +658,163 @@ def detect_content_profile(
                 reasons=("Satire confirmed via reference context.",),
             )
 
-    matched, where, conf = _match(_ANIMATION_RE, title_text, description_text, transcript_text)
-    if not matched and any(name in (uploader or "").lower() for name in KNOWN_ANIMATION_CREATORS):
-        matched, where, conf = True, "creator", 0.85
-    if matched:
-        return ContentProfile(
+    candidates: list[ContentProfile] = []
+
+    anim_matched, anim_where, anim_conf = _match(_ANIMATION_RE, title_text, description_text, transcript_text)
+    if not anim_matched and any(name in (uploader or "").lower() for name in KNOWN_ANIMATION_CREATORS):
+        anim_matched, anim_where, anim_conf = True, "creator", 0.85
+    if anim_matched:
+        candidates.append(ContentProfile(
             genre="animation",
             is_entertainment=True,
             is_animated=True,
             is_performance=True,
-            confidence=conf,
-            reasons=(f"Animation/cartoon signal in the {where}.",),
-        )
+            confidence=anim_conf,
+            reasons=(f"Animation/cartoon signal in the {anim_where}.",),
+        ))
 
-    matched, where, conf = _match(_STANDUP_RE, title_text, description_text, transcript_text)
-    if not matched:
+    standup_matched, standup_where, standup_conf = _match(_STANDUP_RE, title_text, description_text, transcript_text)
+    if not standup_matched:
         laughter_hits = sum(marker in transcript_text.lower() for marker in LAUGHTER_MARKERS)
         if laughter_hits >= 2:
-            matched, where, conf = True, "transcript", 0.62
-    if matched:
-        return ContentProfile(
+            standup_matched, standup_where, standup_conf = True, "transcript", 0.62
+    if standup_matched:
+        candidates.append(ContentProfile(
             genre="standup",
             is_entertainment=True,
             is_performance=True,
-            confidence=conf,
-            reasons=(f"Standup/live-comedy signal in the {where}.",),
-        )
+            confidence=standup_conf,
+            reasons=(f"Standup/live-comedy signal in the {standup_where}.",),
+        ))
 
-    matched, where, conf = _match(_SATIRE_RE, title_text, description_text, transcript_text)
-    if matched:
-        return ContentProfile(
+    satire_matched, satire_where, satire_conf = _match(_SATIRE_RE, title_text, description_text, transcript_text)
+    if satire_matched:
+        candidates.append(ContentProfile(
             genre="satire",
             is_entertainment=True,
             is_performance=True,
-            confidence=conf,
-            reasons=(f"Satire/parody signal in the {where}.",),
-        )
+            confidence=satire_conf,
+            reasons=(f"Satire/parody signal in the {satire_where}.",),
+        ))
 
-    matched, where, conf = _match(_FILM_RE, title_text, description_text, transcript_text)
-    if matched:
+    reaction_matched, reaction_where, reaction_conf = _match(_REACTION_RE, title_text, description_text, transcript_text)
+    if reaction_matched:
+        candidates.append(ContentProfile(
+            genre="reaction",
+            confidence=reaction_conf,
+            reasons=(f"Reaction signal in the {reaction_where}.",),
+        ))
+
+    trailer_matched, trailer_where, trailer_conf = _match(_TRAILER_RE, title_text, description_text, transcript_text)
+    if trailer_matched:
+        candidates.append(ContentProfile(
+            genre="trailer",
+            is_entertainment=True,
+            is_performance=True,
+            confidence=trailer_conf,
+            reasons=(f"Trailer signal in the {trailer_where}.",),
+        ))
+
+    tech_matched, tech_where, tech_conf = _match(_TECH_RE, title_text, description_text, transcript_text)
+    if tech_matched:
+        candidates.append(ContentProfile(
+            genre="tech",
+            confidence=tech_conf,
+            reasons=(f"Tech signal in the {tech_where}.",),
+        ))
+
+    film_matched, film_where, film_conf = _match(_FILM_RE, title_text, description_text, transcript_text)
+    if film_matched:
         film_text = f"{title_text} {description_text}"
         if not _FILM_DISTRACTOR_RE.search(film_text):
-            return ContentProfile(
+            candidates.append(ContentProfile(
                 genre="movie",
                 is_entertainment=True,
                 is_performance=True,
-                confidence=conf,
-                reasons=(f"Film/movie signal in the {where}.",),
-            )
+                confidence=film_conf,
+                reasons=(f"Film/movie signal in the {film_where}.",),
+            ))
 
-    matched, where, conf = _match(_COMEDY_RE, title_text, description_text, transcript_text)
+    comedy_matched, comedy_where, comedy_conf = _match(_COMEDY_RE, title_text, description_text, transcript_text)
     if any(name in (uploader or "").lower() for name in KNOWN_COMEDY_CREATORS):
-        matched, where, conf = True, "creator", 0.85
-    if matched:
-        return ContentProfile(
+        comedy_matched, comedy_where, comedy_conf = True, "creator", 0.85
+    if comedy_matched:
+        candidates.append(ContentProfile(
             genre="comedy",
             is_entertainment=True,
             is_performance=True,
-            confidence=conf,
-            reasons=(f"Comedy/sketch signal in the {where}.",),
-        )
+            confidence=comedy_conf,
+            reasons=(f"Comedy/sketch signal in the {comedy_where}.",),
+        ))
 
-    matched, where, conf = _match(_MUSIC_RE, title_text, description_text, transcript_text)
-    if matched:
-        return ContentProfile(
+    music_matched, music_where, music_conf = _match(_MUSIC_RE, title_text, description_text, transcript_text)
+    if music_matched:
+        candidates.append(ContentProfile(
             genre="music",
             is_entertainment=True,
             is_performance=True,
-            confidence=conf,
-            reasons=(f"Music/performance signal in the {where}.",),
-        )
+            confidence=music_conf,
+            reasons=(f"Music/performance signal in the {music_where}.",),
+        ))
 
-    matched, where, conf = _match(_GAMING_RE, title_text, description_text, transcript_text)
-    if matched:
-        return ContentProfile(
+    gaming_matched, gaming_where, gaming_conf = _match(_GAMING_RE, title_text, description_text, transcript_text)
+    if gaming_matched:
+        candidates.append(ContentProfile(
             genre="gaming",
             is_entertainment=True,
-            confidence=conf,
-            reasons=(f"Gaming/screen-capture signal in the {where}.",),
-        )
+            confidence=gaming_conf,
+            reasons=(f"Gaming/screen-capture signal in the {gaming_where}.",),
+        ))
 
-    matched, where, conf = _match(_SPORTS_RE, title_text, description_text, transcript_text)
-    if matched:
-        return ContentProfile(
+    sports_matched, sports_where, sports_conf = _match(_SPORTS_RE, title_text, description_text, transcript_text)
+    if sports_matched:
+        candidates.append(ContentProfile(
             genre="sports",
-            confidence=conf,
-            reasons=(f"Sports/highlights signal in the {where}.",),
-        )
+            confidence=sports_conf,
+            reasons=(f"Sports/highlights signal in the {sports_where}.",),
+        ))
 
-    matched, where, conf = _match(_NEWS_RE, title_text, description_text, transcript_text)
-    if matched:
-        return ContentProfile(
+    news_matched, news_where, news_conf = _match(_NEWS_RE, title_text, description_text, transcript_text)
+    if news_matched:
+        candidates.append(ContentProfile(
             genre="news",
             is_news=True,
-            confidence=conf,
-            reasons=(f"News/public-affairs signal in the {where}.",),
-        )
+            confidence=news_conf,
+            reasons=(f"News/public-affairs signal in the {news_where}.",),
+        ))
 
-    matched, where, conf = _match(_EDUCATION_RE, title_text, description_text, transcript_text)
-    if matched:
-        return ContentProfile(
+    edu_matched, edu_where, edu_conf = _match(_EDUCATION_RE, title_text, description_text, transcript_text)
+    if edu_matched:
+        candidates.append(ContentProfile(
             genre="education",
-            confidence=conf,
-            reasons=(f"Education/documentary signal in the {where}.",),
-        )
+            confidence=edu_conf,
+            reasons=(f"Education/documentary signal in the {edu_where}.",),
+        ))
 
-    for genre, pattern in (
-        ("podcast", _PODCAST_RE),
-        ("vlog", _VLOG_RE),
-        ("tech", _TECH_RE),
-        ("reaction", _REACTION_RE),
-        ("commentary", _COMMENTARY_RE),
-        ("diy", _DIY_RE),
-        ("fitness", _FITNESS_RE),
-        ("food", _FOOD_RE),
-        ("dance", _DANCE_RE),
-        ("fashion", _FASHION_RE),
-        ("trailer", _TRAILER_RE),
-    ):
-        matched, where, conf = _match(pattern, title_text, description_text, transcript_text)
-        if matched:
-            is_performance = genre in ("dance", "trailer")
-            return ContentProfile(
-                genre=genre,
-                is_entertainment=is_performance,
-                is_performance=is_performance,
-                confidence=conf,
-                reasons=(f"{genre.replace('_', ' ').title()} signal in the {where}.",),
-            )
+    simple_candidates = (
+        ("podcast", _PODCAST_RE, False, False),
+        ("vlog", _VLOG_RE, False, False),
+        ("commentary", _COMMENTARY_RE, False, False),
+        ("diy", _DIY_RE, False, False),
+        ("fitness", _FITNESS_RE, False, False),
+        ("food", _FOOD_RE, False, False),
+        ("dance", _DANCE_RE, True, True),
+        ("fashion", _FASHION_RE, False, False),
+        ("advertisement", _AD_RE, False, False),
+    )
+    for g_name, g_pat, g_ent, g_perf in simple_candidates:
+        m, w, c = _match(g_pat, title_text, description_text, transcript_text)
+        if m:
+            candidates.append(ContentProfile(
+                genre=g_name,
+                is_entertainment=g_ent,
+                is_performance=g_perf,
+                confidence=c,
+                reasons=(f"{g_name.replace('_', ' ').title()} signal in the {w}.",),
+            ))
 
-    matched, where, conf = _match(_AD_RE, title_text, description_text, transcript_text)
-    if matched:
-        return ContentProfile(
-            genre="advertisement",
-            confidence=conf,
-            reasons=(f"Advertisement/promo signal in the {where}.",),
-        )
+    if candidates:
+        return max(candidates, key=lambda c: c.confidence)
 
     return ContentProfile(genre="other", confidence=0.25)
 

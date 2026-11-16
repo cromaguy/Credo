@@ -220,8 +220,10 @@ class IngestionBroker:
             resolution = probed.get("resolution")
             bitrate_kbps = float(probed.get("bitrate_kbps") or 1200.0)
 
+            existing_meta = self.content_lake.load_metadata(video_id) or {}
             meta = {
-                "source": "local_file",
+                **existing_meta,
+                "source": existing_meta.get("source") or "local_file",
                 "filename": local_src.name,
                 "size_bytes": local_src.stat().st_size,
                 "duration": actual_duration,
@@ -230,12 +232,17 @@ class IngestionBroker:
                 "bitrate_kbps": bitrate_kbps,
             }
             self.content_lake.save_metadata(video_id, meta)
+            resolved_title = existing_meta.get("title") or (
+                None if local_src.stem == "raw_video" else local_src.stem
+            )
             return IngestionResult(
                 video_id=video_id,
-                source_url=str(local_src.absolute()),
+                source_url=existing_meta.get("webpage_url") or str(local_src.absolute()),
                 platform=platform,
                 local_video_path=str(dest_video_path),
-                title=local_src.stem,
+                title=resolved_title,
+                description=existing_meta.get("description") or "",
+                uploader=existing_meta.get("uploader") or "",
                 duration_seconds=actual_duration,
                 fps=actual_fps,
                 bitrate_kbps=bitrate_kbps,

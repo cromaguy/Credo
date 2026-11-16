@@ -129,9 +129,11 @@ def run_single_history_verification(pipeline: CredoPipeline, item: Dict[str, Any
         msg = p.get("message", "")
         print(f"  [Level {lvl} | {pct:>3}%] {msg}")
 
+    target_input = source_url if source_url.startswith("http") else str(raw_video_path)
+
     # Analyze using the existing local media path & target_video_id
     card: TrustScoreCard = pipeline.analyze(
-        url_or_path=str(raw_video_path),
+        url_or_path=target_input,
         progress_callback=on_progress,
         target_video_id=video_id,
     )
