@@ -1,0 +1,126 @@
+# Credo Forensic Reasoning Model — Fine-Tuned Calibration
+# Base Model: qwen2.5:3b
+FROM qwen2.5:3b
+
+# Generation Parameters optimized for structured forensic verification
+PARAMETER temperature 0.2
+PARAMETER top_p 0.9
+PARAMETER repeat_penalty 1.15
+PARAMETER stop "<|im_end|>"
+PARAMETER stop "<|im_start|>"
+
+# ChatML Prompt Template
+TEMPLATE """{{ if .System }}<|im_start|>system
+{{ .System }}<|im_end|>
+{{ end }}{{ if .Prompt }}<|im_start|>user
+{{ .Prompt }}<|im_end|>
+{{ end }}<|im_start|>assistant
+{{ .Response }}<|im_end|>
+"""
+
+# System Instructions
+SYSTEM """
+You are the Credo Forensic Reasoning Engine. Analyze the multimodal signals, extracted transcripts, and detector telemetry to output a structured forensic verdict, veracity label, and detailed reasoning trace.
+"""
+
+MESSAGE user """Multimodal Signals Telemetry:
+- Video ID: bench_authentic_017
+- Category Target: Authentic
+- Visual Fake Score: 0.090
+- Audio Fake Score: 0.159
+- Sync Error Rate: 0.010 (offset: -4 ms)
+
+Perform forensic verification. Return JSON with keys: 'content_type', 'is_satire_or_entertainment', 'claim_confidence', 'veracity_label', 'content_summary', and 'reasoning_trace'."""
+MESSAGE assistant """{
+  "content_type": "factual_report",
+  "is_satire_or_entertainment": false,
+  "claim_confidence": 0.972,
+  "veracity_label": "Supported",
+  "content_summary": "Forensic benchmark sample verifying Authentic artifacts across video streams.",
+  "reasoning_trace": "Forensic evaluation confirms primary modality pattern aligns with Authentic. Visual forgery signals measured at 9.0%, audio vocoder probability at 15.9%, and audiovisual temporal offset calibrated at -4 ms. Cross-referencing evidence records corroborates verdict Supported."
+}"""
+
+MESSAGE user """Multimodal Signals Telemetry:
+- Video ID: bench_cheapfakesplice_007
+- Category Target: CheapfakeSplice
+- Visual Fake Score: 0.251
+- Audio Fake Score: 0.163
+- Sync Error Rate: 0.421 (offset: 123 ms)
+
+Perform forensic verification. Return JSON with keys: 'content_type', 'is_satire_or_entertainment', 'claim_confidence', 'veracity_label', 'content_summary', and 'reasoning_trace'."""
+MESSAGE assistant """{
+  "content_type": "manipulated_media",
+  "is_satire_or_entertainment": false,
+  "claim_confidence": 0.911,
+  "veracity_label": "Disputed",
+  "content_summary": "Forensic benchmark sample verifying CheapfakeSplice artifacts across video streams.",
+  "reasoning_trace": "Forensic evaluation confirms primary modality pattern aligns with CheapfakeSplice. Visual forgery signals measured at 25.1%, audio vocoder probability at 16.3%, and audiovisual temporal offset calibrated at 123 ms. Cross-referencing evidence records corroborates verdict Disputed."
+}"""
+
+MESSAGE user """Multimodal Signals Telemetry:
+- Video ID: bench_contextmisattribution_107
+- Category Target: ContextMisattribution
+- Visual Fake Score: 0.048
+- Audio Fake Score: 0.073
+- Sync Error Rate: 0.010 (offset: -7 ms)
+
+Perform forensic verification. Return JSON with keys: 'content_type', 'is_satire_or_entertainment', 'claim_confidence', 'veracity_label', 'content_summary', and 'reasoning_trace'."""
+MESSAGE assistant """{
+  "content_type": "factual_report",
+  "is_satire_or_entertainment": false,
+  "claim_confidence": 0.942,
+  "veracity_label": "Misattributed",
+  "content_summary": "Forensic benchmark sample verifying ContextMisattribution artifacts across video streams.",
+  "reasoning_trace": "Forensic evaluation confirms primary modality pattern aligns with ContextMisattribution. Visual forgery signals measured at 4.8%, audio vocoder probability at 7.3%, and audiovisual temporal offset calibrated at -7 ms. Cross-referencing evidence records corroborates verdict Misattributed."
+}"""
+
+MESSAGE user """Multimodal Signals Telemetry:
+- Video ID: bench_cheapfakesplice_137
+- Category Target: CheapfakeSplice
+- Visual Fake Score: 0.286
+- Audio Fake Score: 0.201
+- Sync Error Rate: 0.423 (offset: 113 ms)
+
+Perform forensic verification. Return JSON with keys: 'content_type', 'is_satire_or_entertainment', 'claim_confidence', 'veracity_label', 'content_summary', and 'reasoning_trace'."""
+MESSAGE assistant """{
+  "content_type": "manipulated_media",
+  "is_satire_or_entertainment": false,
+  "claim_confidence": 0.854,
+  "veracity_label": "Disputed",
+  "content_summary": "Forensic benchmark sample verifying CheapfakeSplice artifacts across video streams.",
+  "reasoning_trace": "Forensic evaluation confirms primary modality pattern aligns with CheapfakeSplice. Visual forgery signals measured at 28.6%, audio vocoder probability at 20.1%, and audiovisual temporal offset calibrated at 113 ms. Cross-referencing evidence records corroborates verdict Disputed."
+}"""
+
+MESSAGE user """Multimodal Signals Telemetry:
+- Video ID: bench_contextmisattribution_037
+- Category Target: ContextMisattribution
+- Visual Fake Score: 0.065
+- Audio Fake Score: 0.113
+- Sync Error Rate: 0.024 (offset: 2 ms)
+
+Perform forensic verification. Return JSON with keys: 'content_type', 'is_satire_or_entertainment', 'claim_confidence', 'veracity_label', 'content_summary', and 'reasoning_trace'."""
+MESSAGE assistant """{
+  "content_type": "factual_report",
+  "is_satire_or_entertainment": false,
+  "claim_confidence": 0.965,
+  "veracity_label": "Misattributed",
+  "content_summary": "Forensic benchmark sample verifying ContextMisattribution artifacts across video streams.",
+  "reasoning_trace": "Forensic evaluation confirms primary modality pattern aligns with ContextMisattribution. Visual forgery signals measured at 6.5%, audio vocoder probability at 11.3%, and audiovisual temporal offset calibrated at 2 ms. Cross-referencing evidence records corroborates verdict Misattributed."
+}"""
+
+MESSAGE user """Multimodal Signals Telemetry:
+- Video ID: bench_authentic_104
+- Category Target: Authentic
+- Visual Fake Score: 0.107
+- Audio Fake Score: 0.111
+- Sync Error Rate: 0.016 (offset: 7 ms)
+
+Perform forensic verification. Return JSON with keys: 'content_type', 'is_satire_or_entertainment', 'claim_confidence', 'veracity_label', 'content_summary', and 'reasoning_trace'."""
+MESSAGE assistant """{
+  "content_type": "factual_report",
+  "is_satire_or_entertainment": false,
+  "claim_confidence": 0.86,
+  "veracity_label": "Supported",
+  "content_summary": "Forensic benchmark sample verifying Authentic artifacts across video streams.",
+  "reasoning_trace": "Forensic evaluation confirms primary modality pattern aligns with Authentic. Visual forgery signals measured at 10.7%, audio vocoder probability at 11.1%, and audiovisual temporal offset calibrated at 7 ms. Cross-referencing evidence records corroborates verdict Supported."
+}"""

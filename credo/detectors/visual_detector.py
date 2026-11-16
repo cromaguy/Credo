@@ -365,6 +365,68 @@ class HFImageScorer:
 _HF_SCORERS: dict[str, HFImageScorer] = {}
 
 
+class LocalVisualScorer:
+    """Loads locally trained FaceForensics++ classifier for fast, zero-network artifact scoring."""
+
+    def __init__(self, model_path: Path | None = None):
+        self.model = None
+        self.scaler = None
+        self.feature_names = None
+        self.threshold = 0.5
+        self._load(model_path)
+
+    def _load(self, model_path: Path | None = None) -> None:
+        import pickle
+
+        search_paths = [
+            model_path,
+            Path("data/models/visual_detector_rf.pkl"),
+            Path("configs/weights/visual/visual_detector_rf.pkl"),
+        ]
+        for p in search_paths:
+            if p and Path(p).exists():
+                try:
+                    with open(p, "rb") as f:
+                        data = pickle.load(f)
+                    self.model = data.get("model")
+                    self.scaler = data.get("scaler")
+                    self.feature_names = data.get(
+                        "feature_names",
+                        [
+                            "fft_anomaly",
+                            "ela_score",
+                            "sharpness",
+                            "high_frequency_ratio",
+                            "blockiness",
+                            "noise_uniformity",
+                            "chroma_smoothness",
+                            "smoothness",
+                            "boundary_seam",
+                        ],
+                    )
+                    self.threshold = data.get("optimal_threshold", 0.5)
+                    logger.info("Loaded local FaceForensics++ visual detector from %s", p)
+                    break
+                except Exception as e:
+                    logger.debug("Failed loading local visual detector from %s: %s", p, e)
+
+    @property
+    def available(self) -> bool:
+        return self.model is not None and self.scaler is not None
+
+    def score_metrics(self, metrics: dict[str, float]) -> float | None:
+        if not self.available:
+            return None
+        try:
+            vec = [float(metrics.get(k, 0.0)) for k in self.feature_names]
+            X = np.array([vec], dtype=np.float32)
+            X_scaled = self.scaler.transform(X)
+            prob = float(self.model.predict_proba(X_scaled)[0, 1])
+            return round(prob, 4)
+        except Exception:
+            return None
+
+
 def _get_hf_scorer(model_id: str, device: str) -> HFImageScorer:
     key = f"{model_id}::{device}"
     if key not in _HF_SCORERS:
@@ -413,6 +475,7 @@ class VisualDetector(BaseDetector):
         self.model_id = str(self.config.get("model_id") or settings.hf_visual_model)
         self.device = str(self.config.get("device") or settings.device)
         self._scorer: HFImageScorer | None = None
+        self._local_scorer: LocalVisualScorer = LocalVisualScorer()
 
     def _scorer_for_run(self) -> HFImageScorer | None:
         if not self.use_hf:
@@ -461,7 +524,11 @@ class VisualDetector(BaseDetector):
 
         scorer = self._scorer_for_run()
         model_scores = scorer.score_paths(usable_paths) if scorer else [None] * len(usable_paths)
-        model_used = bool(scorer and scorer.available and any(s is not None for s in model_scores))
+        local_available = bool(self._local_scorer and self._local_scorer.available)
+        model_used = bool(
+            (scorer and scorer.available and any(s is not None for s in model_scores))
+            or local_available
+        )
 
         is_animated_medium = profile.is_animated
         if not is_animated_medium and usable_paths:
@@ -493,8 +560,15 @@ class VisualDetector(BaseDetector):
                 None,
             )
             heuristic = float(metrics.get("heuristic_score", 0.0))
+            local_prob = self._local_scorer.score_metrics(metrics) if local_available else None
+
             if model_prob is not None and not is_animated_medium:
-                frame_score = 0.75 * float(model_prob) + 0.25 * heuristic
+                if local_prob is not None:
+                    frame_score = 0.50 * float(model_prob) + 0.30 * float(local_prob) + 0.20 * heuristic
+                else:
+                    frame_score = 0.75 * float(model_prob) + 0.25 * heuristic
+            elif local_prob is not None and not is_animated_medium:
+                frame_score = 0.70 * float(local_prob) + 0.30 * heuristic
             elif is_animated_medium:
                 frame_score = min(heuristic, 0.30)
             else:
@@ -615,7 +689,13 @@ class VisualDetector(BaseDetector):
             compression_rate=means["compression_rate"],
             suspicious_frame_indices=suspicious,
             mode=mode,
-            model_id=self.model_id if mode == "hybrid_model" else None,
+            model_id=(
+                self.model_id
+                if (scorer and scorer.available)
+                else ("FaceForensics++ C23 Local Classifier" if local_available else None)
+            )
+            if mode == "hybrid_model"
+            else None,
             model_error=medium_note or (scorer.error if scorer and not model_used else None),
             frame_inspections=inspections,
             signal_summary=means,

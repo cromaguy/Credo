@@ -340,14 +340,19 @@ def recommend_llm_for_hardware(installed_models: Optional[Dict[str, float]] = No
 
     best_installed = None
     if installed_models:
-        if tier in ("high", "ultra"):
-            best_installed = max(installed_models.items(), key=lambda x: x[1])[0]
-        else:
-            cpu_candidates = {k: v for k, v in installed_models.items() if 0 < v <= 8.0}
-            if cpu_candidates:
-                best_installed = max(cpu_candidates.items(), key=lambda x: x[1])[0]
+        for name in installed_models:
+            if "credo-forensic" in name.lower():
+                best_installed = name
+                break
+        if not best_installed:
+            if tier in ("high", "ultra"):
+                best_installed = max(installed_models.items(), key=lambda x: x[1])[0]
             else:
-                best_installed = min(installed_models.items(), key=lambda x: x[1])[0]
+                cpu_candidates = {k: v for k, v in installed_models.items() if 0 < v <= 8.0}
+                if cpu_candidates:
+                    best_installed = max(cpu_candidates.items(), key=lambda x: x[1])[0]
+                else:
+                    best_installed = min(installed_models.items(), key=lambda x: x[1])[0]
 
     return {
         "tier": tier,

@@ -52,7 +52,7 @@ WEIGHTS_REGISTRY: Dict[str, WeightEntry] = {
     "syncnet": WeightEntry(
         key="syncnet",
         relative_path="configs/weights/syncnet/syncnet.pth",
-        sha256="41daebd418ba25c1d6e3a47c3dcfb962b7845a8c36216129a230a8e39a4c58d2",
+        sha256="ea9c915eb52a364e3e2b7d40a8b69af81244d8900240cb65a3cbf69d82a42aba",
         size_bytes=380355,
         description="SyncNet 3D CNN audiovisual synchrony head",
         mirror_filename="syncnet.pth",
@@ -64,6 +64,14 @@ WEIGHTS_REGISTRY: Dict[str, WeightEntry] = {
         size_bytes=57677,
         description="XGBoost multimodal fusion meta-learner",
         mirror_filename="meta_learner.json",
+    ),
+    "visual_detector": WeightEntry(
+        key="visual_detector",
+        relative_path="configs/weights/visual/visual_detector.pth",
+        sha256="97d7df51cdb9c11ed45fe9951d5a9affa4044259e960a7a6677ae0e05b2d0117",
+        size_bytes=56464,
+        description="FaceForensics++ C23 Visual Artifact Classifier",
+        mirror_filename="visual_detector.pth",
     ),
 }
 

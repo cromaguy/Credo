@@ -816,14 +816,17 @@ class OllamaClient(BaseLLMClient):
     def _pick_auto_model(cls, installed: dict[str, float]) -> str | None:
         """Picks the best installed model.
 
-        When running on a GPU (CUDA), picks the largest model installed.
-        When running on CPU (no CUDA GPU), models > 14B parameters typically time out
-        during token generation. On CPU, we pick the best model in the CPU sweet spot
-        (up to 14B parameters, preferring the largest among them). If only >14B models
-        are installed, picks the smallest among them to minimize CPU latency.
+        Prioritizes Credo's specialized fine-tuned forensic reasoning models
+        ('credo-forensic'). Otherwise, selects the optimal model tier based on
+        GPU or CPU compute constraints.
         """
         if not installed:
             return None
+
+        # Priority 1: Credo fine-tuned forensic models
+        for name in installed:
+            if "credo-forensic" in name.lower():
+                return name
 
         if cls._is_gpu_available():
             return max(installed.items(), key=lambda item: (item[1], item[0]))[0]

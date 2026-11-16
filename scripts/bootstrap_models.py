@@ -161,7 +161,7 @@ def bootstrap_hardware_and_models(auto_provision: bool = False, check_only: bool
     weights_report = inspect_all_weights()
     missing_weights = [k for k, v in weights_report.items() if not v.get("valid")]
     if not missing_weights:
-        print("       [+] Neural Weights:  All forensic models verified (Mel-ResNet, AASIST, SyncNet, Meta-Learner)")
+        print("       [+] Neural Weights:  All forensic models verified (Mel-ResNet, AASIST, SyncNet, Meta-Learner, Visual Detector)")
     else:
         print(f"       [-] Neural Weights:  Missing or unverified weights: {', '.join(missing_weights)}")
         all_ready = False
