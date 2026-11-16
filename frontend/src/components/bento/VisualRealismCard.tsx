@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Eye, ArrowUp, ArrowDown, Activity } from 'lucide-react';
 import type { TrustScoreCard } from '../../types/credo';
+import { WidgetFrame } from './WidgetFrame';
 
 interface VisualRealismCardProps {
   scorecard: TrustScoreCard | null;
@@ -63,186 +64,184 @@ export const VisualRealismCard: React.FC<VisualRealismCardProps> = ({
   const activeHover = hoveredIdx !== null && points[hoveredIdx] ? points[hoveredIdx] : null;
 
   return (
-    <div className="flex flex-col justify-between flex-1 select-none">
-      <div className="flex items-center justify-between gap-3 mb-6">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <Eye className="w-4 h-4 text-[var(--accent-lime)] shrink-0" />
-          <h3 className="text-base font-bold font-display tracking-tight text-[var(--text-primary)] truncate">
-            {developerMode ? 'GAN & ELA Spectrum' : 'Visual Realism'}
-          </h3>
-        </div>
-        <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] shrink-0">
-          {developerMode ? 'SPECTRAL' : 'VISUAL'}
-        </span>
-      </div>
-
-      <div className="grid grid-cols-2 gap-5">
-        <div>
-          <div className="flex items-center gap-1.5 text-xs text-[var(--accent-lime)] font-semibold mb-1">
-            <ArrowUp className="w-3.5 h-3.5 fill-current" />
-            <span className="text-3xl font-extrabold text-[var(--text-primary)] font-display">
-              {hasData ? `${naturalRate}%` : '--'}
-            </span>
-          </div>
-          <p className="text-xs text-[var(--text-muted)]">
-            {hasData ? (developerMode ? 'Organic Pixel Density' : 'Natural Footage') : 'Awaiting Video'}
-          </p>
-        </div>
-
-        <div>
-          <div className="flex items-center gap-1.5 text-xs text-[var(--accent-orange)] font-semibold mb-1">
-            <ArrowDown className="w-3.5 h-3.5 fill-current" />
-            <span className="text-3xl font-extrabold text-[var(--text-primary)] font-display">
-              {hasData ? `${anomalyRate}%` : '--'}
-            </span>
-          </div>
-          <p className="text-xs text-[var(--text-muted)]">
-            {hasData ? (developerMode ? `Laplacian Error (${forgeryType})` : 'Visual Anomalies') : 'No Anomalies'}
-          </p>
-        </div>
-      </div>
-
-      <div className="relative h-28 w-full mt-6">
-        <svg
-          viewBox="0 0 300 100"
-          preserveAspectRatio="none"
-          className="w-full h-full overflow-visible"
-          onMouseLeave={() => setHoveredIdx(null)}
-        >
-          <defs>
-            <linearGradient id="visualGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--accent-lime)" stopOpacity="0.30" />
-              <stop offset="100%" stopColor="var(--accent-lime)" stopOpacity="0.0" />
-            </linearGradient>
-            <linearGradient id="visualLineGrad" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor="var(--accent-lime)" />
-              <stop offset="100%" stopColor={isAnomalous ? 'var(--accent-orange)' : 'var(--accent-lime)'} />
-            </linearGradient>
-          </defs>
-
-          <line x1="0" y1="25" x2="300" y2="25" stroke="var(--border-subtle)" strokeDasharray="3 3" />
-          <line x1="0" y1="50" x2="300" y2="50" stroke="var(--border-subtle)" strokeDasharray="3 3" />
-          <line x1="0" y1="75" x2="300" y2="75" stroke="var(--border-subtle)" strokeDasharray="3 3" />
-
-          {!hasData ? (
-            <line
-              x1="0"
-              y1="50"
-              x2="300"
-              y2="50"
-              stroke="var(--border-subtle)"
-              strokeWidth="2"
-              strokeDasharray="6 6"
-              className="opacity-50"
-            />
-          ) : (
-            <>
-              {areaPath && (
-                <path d={areaPath} fill="url(#visualGrad)" className="transition-all duration-300" />
-              )}
-
-              <path
-                d={linePath}
-                fill="none"
-                stroke="url(#visualLineGrad)"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="transition-all duration-300"
-              />
-
-              {flaggedDots.map((pt, i) => (
-                <circle
-                  key={i}
-                  cx={pt.x}
-                  cy={pt.y}
-                  r="3.5"
-                  className="fill-[var(--accent-orange)] stroke-[var(--bg-surface)] stroke-1 animate-pulse"
-                />
-              ))}
-
-              {points.map((pt, idx) => (
-                <rect
-                  key={idx}
-                  x={Math.max(0, pt.x - 5)}
-                  y="0"
-                  width="10"
-                  height="100"
-                  fill="transparent"
-                  className="cursor-pointer"
-                  onMouseEnter={() => setHoveredIdx(idx)}
-                />
-              ))}
-
-              {activeHover && (
-                <g className="transition-all duration-100">
-                  <line
-                    x1={activeHover.x}
-                    y1="0"
-                    x2={activeHover.x}
-                    y2="95"
-                    stroke="var(--text-muted)"
-                    strokeWidth="1"
-                    strokeDasharray="2 2"
-                  />
-                  <circle
-                    cx={activeHover.x}
-                    cy={activeHover.y}
-                    r="4"
-                    fill={activeHover.insp.fake_probability >= 0.5 ? 'var(--accent-orange)' : 'var(--accent-lime)'}
-                    stroke="var(--bg-app)"
-                    strokeWidth="1.5"
-                  />
-                </g>
-              )}
-            </>
-          )}
-        </svg>
-
-        {activeHover && (
-          <div
-            className="absolute top-1 pointer-events-none transform -translate-x-1/2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--bg-surface-acrylic)] backdrop-blur-xl border border-[var(--border-subtle)] text-[11px] font-mono text-[var(--text-primary)] shadow-xl whitespace-nowrap z-30 animate-fade-in"
-            style={{
-              left: `${Math.max(12, Math.min(88, (activeHover.x / 300) * 100))}%`,
-            }}
-          >
-            <span
-              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                activeHover.insp.fake_probability >= 0.5
-                  ? 'bg-[var(--accent-orange)] animate-pulse'
-                  : 'bg-[var(--accent-lime)]'
-              }`}
-            />
-            <span className="font-bold text-[var(--text-primary)]">
-              #{activeHover.insp.index}
-            </span>
-            {activeHover.insp.timestamp_s != null && (
-              <span className="text-[var(--text-muted)] font-sans">
-                {activeHover.insp.timestamp_s.toFixed(1)}s
+    <WidgetFrame
+      icon={<Eye />}
+      title={developerMode ? 'GAN & ELA Spectrum' : 'Visual Realism'}
+      meta={developerMode ? 'SPECTRAL' : 'VISUAL'}
+    >
+      <div className="flex flex-col justify-between flex-1">
+        <div className="grid grid-cols-2 gap-5">
+          <div>
+            <div className="flex items-center gap-1.5 text-xs text-[var(--accent-lime)] font-semibold mb-1">
+              <ArrowUp className="w-3.5 h-3.5 fill-current" />
+              <span className="text-3xl font-extrabold text-[var(--text-primary)] font-display">
+                {hasData ? `${naturalRate}%` : '--'}
               </span>
-            )}
-            <span className="text-[var(--text-muted)] opacity-40">·</span>
-            <span
-              className={`font-semibold ${
-                activeHover.insp.fake_probability >= 0.5
-                  ? 'text-[var(--accent-orange)]'
-                  : 'text-[var(--accent-lime)]'
-              }`}
+            </div>
+            <p className="text-xs text-[var(--text-muted)]">
+              {hasData ? (developerMode ? 'Organic Pixel Density' : 'Natural Footage') : 'Awaiting Video'}
+            </p>
+          </div>
+
+          <div>
+            <div className="flex items-center gap-1.5 text-xs text-[var(--accent-orange)] font-semibold mb-1">
+              <ArrowDown className="w-3.5 h-3.5 fill-current" />
+              <span className="text-3xl font-extrabold text-[var(--text-primary)] font-display">
+                {hasData ? `${anomalyRate}%` : '--'}
+              </span>
+            </div>
+            <p className="text-xs text-[var(--text-muted)]">
+              {hasData ? (developerMode ? `Laplacian Error (${forgeryType})` : 'Visual Anomalies') : 'No Anomalies'}
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-6">
+          <div className="relative h-28 w-full">
+            <svg
+              viewBox="0 0 300 100"
+              preserveAspectRatio="none"
+              className="w-full h-full overflow-visible"
+              onMouseLeave={() => setHoveredIdx(null)}
             >
-              {(activeHover.insp.fake_probability * 100).toFixed(0)}% fake
+              <defs>
+                <linearGradient id="visualGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="var(--accent-lime)" stopOpacity="0.30" />
+                  <stop offset="100%" stopColor="var(--accent-lime)" stopOpacity="0.0" />
+                </linearGradient>
+                <linearGradient id="visualLineGrad" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stopColor="var(--accent-lime)" />
+                  <stop offset="100%" stopColor={isAnomalous ? 'var(--accent-orange)' : 'var(--accent-lime)'} />
+                </linearGradient>
+              </defs>
+
+              {!hasData ? (
+                <line
+                  x1="0"
+                  y1="50"
+                  x2="300"
+                  y2="50"
+                  stroke="var(--text-muted)"
+                  strokeWidth="2"
+                  strokeDasharray="6 6"
+                  className="opacity-35"
+                />
+              ) : (
+                <>
+                  {areaPath && (
+                    <path d={areaPath} fill="url(#visualGrad)" className="transition-all duration-300" />
+                  )}
+
+                  <path
+                    d={linePath}
+                    fill="none"
+                    stroke="url(#visualLineGrad)"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="transition-all duration-300"
+                  />
+
+                  {points.map((pt, idx) => (
+                    <rect
+                      key={idx}
+                      x={Math.max(0, pt.x - 5)}
+                      y="0"
+                      width="10"
+                      height="100"
+                      fill="transparent"
+                      className="cursor-pointer"
+                      onMouseEnter={() => setHoveredIdx(idx)}
+                    />
+                  ))}
+
+                  {activeHover && (
+                    <line
+                      x1={activeHover.x}
+                      y1="0"
+                      x2={activeHover.x}
+                      y2="95"
+                      stroke="var(--text-muted)"
+                      strokeWidth="1"
+                      strokeDasharray="2 2"
+                    />
+                  )}
+                </>
+              )}
+            </svg>
+
+            <div className="absolute inset-0 pointer-events-none">
+              {flaggedDots.map((pt, i) => (
+                <span
+                  key={`${pt.insp.index}-${i}`}
+                  className="absolute w-2 h-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--accent-orange)] animate-pulse"
+                  style={{
+                    left: `${(pt.x / 300) * 100}%`,
+                    top: `${pt.y}%`,
+                  }}
+                />
+              ))}
+              {activeHover && (
+                <span
+                  className="absolute w-2.5 h-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full"
+                  style={{
+                    left: `${(activeHover.x / 300) * 100}%`,
+                    top: `${activeHover.y}%`,
+                    backgroundColor:
+                      activeHover.insp.fake_probability >= 0.5
+                        ? 'var(--accent-orange)'
+                        : 'var(--accent-lime)',
+                  }}
+                />
+              )}
+            </div>
+
+            {activeHover && (
+              <div
+                className="absolute top-1 pointer-events-none transform -translate-x-1/2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--bg-surface-acrylic)] backdrop-blur-xl text-[11px] font-mono text-[var(--text-primary)] shadow-xl whitespace-nowrap z-30 animate-fade-in"
+                style={{
+                  left: `${Math.max(12, Math.min(88, (activeHover.x / 300) * 100))}%`,
+                }}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                    activeHover.insp.fake_probability >= 0.5
+                      ? 'bg-[var(--accent-orange)] animate-pulse'
+                      : 'bg-[var(--accent-lime)]'
+                  }`}
+                />
+                <span className="font-bold text-[var(--text-primary)]">
+                  #{activeHover.insp.index}
+                </span>
+                {activeHover.insp.timestamp_s != null && (
+                  <span className="text-[var(--text-muted)] font-sans">
+                    {activeHover.insp.timestamp_s.toFixed(1)}s
+                  </span>
+                )}
+                <span className="text-[var(--text-muted)] opacity-40">·</span>
+                <span
+                  className={`font-semibold ${
+                    activeHover.insp.fake_probability >= 0.5
+                      ? 'text-[var(--accent-orange)]'
+                      : 'text-[var(--accent-lime)]'
+                  }`}
+                >
+                  {(activeHover.insp.fake_probability * 100).toFixed(0)}% fake
+                </span>
+              </div>
+            )}
+          </div>
+
+          <div className="mt-3 flex items-center justify-end gap-1.5 text-[11px] font-mono text-[var(--text-muted)]">
+            <Activity className={`w-3 h-3 ${hasData ? 'text-[var(--accent-lime)]' : 'text-[var(--text-muted)]'}`} />
+            <span>
+              {hasData
+                ? `Radial FFT: ${forgeryType} · ${inspections.length > 0 ? `${inspections.length} frames plotted` : modelActive ? 'HF model' : 'heuristic'}`
+                : 'Standby'}
             </span>
           </div>
-        )}
-
-        <div className="absolute top-2 right-2 flex items-center gap-1.5 text-[11px] font-mono text-[var(--text-muted)]">
-          <Activity className={`w-3 h-3 ${hasData ? 'text-[var(--accent-lime)]' : 'text-[var(--text-muted)]'}`} />
-          <span>
-            {hasData
-              ? `Radial FFT: ${forgeryType} · ${inspections.length > 0 ? `${inspections.length} frames plotted` : modelActive ? 'HF model' : 'heuristic'}`
-              : 'Standby'}
-          </span>
         </div>
       </div>
-    </div>
+    </WidgetFrame>
   );
 };

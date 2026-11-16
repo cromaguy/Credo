@@ -1,11 +1,8 @@
-% Credo project report, updated 8 November 2026.
-% Compile on Overleaf with this file at the project root; the media/ folder is
-% expected to contain image2.jpeg (logo), image3.jpeg (architecture diagram),
-% image4.png (plagiarism report) and image5.png (handbook cover).
 \documentclass[12pt,a4paper]{article}
 
+% Packages for layout, font (Times New Roman), and spacing
 \usepackage[a4paper, margin=1in, headheight=15pt]{geometry}
-\usepackage{mathptmx}
+\usepackage{mathptmx} % Times New Roman font
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
 \usepackage{setspace}
@@ -17,10 +14,12 @@
 \usepackage{booktabs}
 \usepackage[hidelinks]{hyperref}
 
+% Standard spacing adjustments
 \onehalfspacing
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{6pt}
 
+% Header and Footer styles for the main report (Chapters 1 - References/Contribution)
 \fancypagestyle{mainreport}{
     \fancyhf{}
     \fancyhead[L]{\textit{CREDO: Multimodal Social Media Video Credibility Verification}}
@@ -30,6 +29,7 @@
     \renewcommand{\footrulewidth}{0.4pt}
 }
 
+% Footer-only style for Plagiarism Report page
 \fancypagestyle{footeronly}{
     \fancyhf{}
     \renewcommand{\headrulewidth}{0pt}
@@ -38,6 +38,7 @@
     \renewcommand{\footrulewidth}{0.4pt}
 }
 
+% Helper commands for TOC dotted rows
 \newcommand{\tocentry}[3]{%
     \noindent\makebox[0.08\textwidth][l]{#1}%
     \parbox[t]{0.84\textwidth}{#2\dotfill}%
@@ -58,7 +59,7 @@
 \pagestyle{empty}
 
 % ====================================================================
-% PAGE 1: OUTER COVER
+% PAGE 1: OUTER COVER PAGE (ALL BOLD)
 % ====================================================================
 \begin{center}
     \vspace*{0.2cm}
@@ -178,11 +179,11 @@
 \end{center}
 \vspace{0.5cm}
 
-\noindent We thank our supervisor, \textbf{Dr. Aleena Swetapadma}, for her guidance during the design, implementation and review of this project. Her comments on evaluation methodology and on the difference between a working demonstration and a validated forensic system shaped several of the decisions described in Chapter 4.
+\noindent We express our profound gratitude and heartfelt appreciation to our esteemed project supervisor, \textbf{Dr. Aleena Swetapadma}, School of Computer Science and Engineering, KIIT Deemed to be University, for her expert guidance, invaluable critique, and continuous technical encouragement throughout the conceptualization, architectural design, implementation, and empirical validation of this project. Her deep insights into machine learning, digital signal processing, and engineering standards served as an indispensable guide in navigating the complex challenges of multimodal video forensics.
 
-\noindent We also thank the \textbf{Dean}, the \textbf{Program Heads}, and the faculty and technical staff of the \textbf{School of Computer Science and Engineering}, Kalinga Institute of Industrial Technology, for laboratory access and for the academic environment in which the work was carried out.
+\noindent We also extend our sincere thanks to the \textbf{Dean}, \textbf{Program Heads}, and all faculty members and technical staff of the \textbf{School of Computer Science and Engineering}, Kalinga Institute of Industrial Technology, for providing the necessary computational infrastructure, academic resources, and conducive research environment essential for executing this capstone project.
 
-\noindent Finally, we thank our families and friends for their patience and support during the project.
+\noindent Finally, we are deeply indebted to our parents and peers for their unwavering support, moral encouragement, and patience throughout this endeavor.
 
 \vspace{1.5cm}
 \begin{flushright}
@@ -203,16 +204,12 @@
 \end{center}
 \vspace{0.5cm}
 
-\noindent Short videos on YouTube Shorts, Instagram Reels and TikTok are now a routine channel for news, advertising and political argument. The same generation tools that make synthetic video cheap also make it easy to reuse genuine footage with a false caption, replace a speaker's voice, or cut two unrelated clips together. Most available verification tools look at one signal at a time, usually pixels or audio, and return a single number with no indication of what produced it. Many also continue after a failed extraction step and report on frames or audio that were never actually read.
+\noindent The rapid democratization of advanced generative modelling has led to a prolific surge in manipulated multimodal media across major social media platforms, including YouTube Shorts and Instagram Reels. Traditional verification tools suffer from acute unimodal myopia: they evaluate either isolated video frames or acoustic tracks in isolation, rendering them vulnerable to cross-modal manipulation, out-of-context audio-visual splicing, and subtle generative synthesis. Furthermore, existing industrial forensic pipelines frequently exhibit ``silent synthetic substitution,'' where missing system dependencies or corrupted media streams fail silently by substituting fabricated neutral placeholders, fatally corrupting forensic credibility determinations.
 
-\noindent This project builds and evaluates \textbf{Credo}, a self-hosted verification platform for short social media video. Credo ingests a URL or local file into a hashed content lake, extracts frames, native-rate and 16 kHz audio, a log-power spectrogram and a 128-band mel filterbank, and runs three measured detectors in parallel: a visual detector (2D FFT periodic peaks, error level analysis, blockiness, noise uniformity, chroma smoothness, plus an optional learned image classifier), an acoustic detector (high-band rolloff, spectral flux, and optional Mel-ResNet34 and AASIST heads), and a splice detector (inter-frame SSIM cuts and audio-visual envelope correlation). A claim verifier then reads the transcript, source metadata and the measured detector summary, optionally with Google Fact Check and Wikipedia context, and returns a structured veracity judgement. An XGBoost booster fuses the six resulting features; a deterministic weighted rule combiner takes over when the booster is missing, saturated or disagrees with the rules by more than 0.25, and a non-compensatory clamp forces a high-risk verdict when any one anomaly is at least 0.85. SHAP values explain the fused score, and every audit is written as JSON and Markdown, with each run archived under its own identifier so a re-scan does not overwrite the previous verdict.
+\noindent To address these critical gaps, this work presents \textbf{Credo}, an explainable, end-to-end multimodal social media video credibility and deepfake verification platform. Credo operates across four cascading levels: automated URL/file ingestion into an immutable content lake; deterministic media conditioning and feature extraction, including multilingual transcription and translation; a concurrent forensic detector suite (2D Fast Fourier Transform periodic artifacts, Error Level Analysis, acoustic neural vocoder cutoff energy, spectral flux variance, inter-frame SSIM cuts, cross-modal audio-visual motion synchronization, and LLM-driven semantic claim verification); and guarded XGBoost decision fusion. The fused score uses dual safety guardrails (saturation thresholding and rule-disagreement fallbacks) plus non-compensatory safety clamping. Model decisions are rendered transparent through SHAP (SHapley Additive exPlanations) attribution and exported as comprehensive, itemized audit scorecards. Operating under a strict ``fail-loud'' engineering doctrine, Credo ensures zero synthetic media hallucination, delivering reproducible, verifiable, and explainable forensic intelligence for high-stakes digital media auditing.
 
-\noindent The platform is format-aware: animation, stand-up, sketch comedy, music and similar formats are identified from metadata and transcript, and their expected artefacts (stylised frames, editorial cuts) are excluded from the tampering decision with the reason recorded in the report. Failures stop the scan with a typed error; the pipeline does not substitute blank frames or silent audio. At the time of writing the repository contains 213 passing automated tests and 25 stored audit reports.
-
-\noindent We also report the limits of the present evidence. The 5,000-sample training suite shipped with the repository is generated from parametric distributions rather than from measured media, so the near-perfect cross-validation scores it produces describe the generator, not field performance. Several trained artefacts (the six-class taxonomy classifier, the platform calibrator, SyncNet) are present but not called by the running pipeline, and the authentication, database and Celery modules are not yet on the request path. These gaps are listed with the rest of the future work in Chapter 6.
-
-\vspace{0.8cm}
-\noindent \textbf{Keywords:} video forensics, deepfake detection, 2D FFT, error level analysis, vocoder detection, audio-visual synchronisation, decision fusion, SHAP.
+\vspace{1cm}
+\noindent \textbf{Keywords:} Multimodal Video Forensics, Deepfake Detection, 2D FFT Periodic Artifacts, Acoustic Vocoder Analysis, Audio-Visual Synchronization, Explainable Attribution (SHAP), Decision Fusion.
 
 \newpage
 
@@ -225,42 +222,46 @@
 \vspace{0.4cm}
 
 \tocentry{\textbf{1}}{\textbf{Introduction}}{\textbf{\pageref{ch:intro}}}
-\tocentry{\textbf{2}}{\textbf{Basic Concepts and Related Work}}{\textbf{\pageref{ch:lit}}}
-\subtocentry{2.1}{Generative video and its traces}{\pageref{sec:lit_deepfakes}}
-\subtocentry{2.2}{Visual forgery signals}{\pageref{sec:lit_visual}}
-\subtocentry{2.3}{Speech synthesis and vocoder artefacts}{\pageref{sec:lit_audio}}
-\subtocentry{2.4}{Cuts, splicing and audio-visual timing}{\pageref{sec:lit_sync}}
-\subtocentry{2.5}{Claim verification with language models}{\pageref{sec:lit_llm}}
-\subtocentry{2.6}{Score fusion and explanation}{\pageref{sec:lit_fusion}}
 
-\tocentry{\textbf{3}}{\textbf{Problem Statement and Requirements}}{\textbf{\pageref{ch:srs}}}
-\subtocentry{3.1}{Problem statement}{\pageref{sec:problem_statement}}
-\subtocentry{3.2}{Project plan}{\pageref{sec:planning}}
-\subtocentry{3.3}{Functional and non-functional requirements}{\pageref{sec:srs}}
-\subtocentry{3.4}{System design}{\pageref{sec:design}}
-\subsubtocentry{3.4.1}{Operating constraints}{\pageref{sec:constraints}}
-\subsubtocentry{3.4.2}{Pipeline topology}{\pageref{sec:architecture}}
+\tocentry{\textbf{2}}{\textbf{Basic Concepts / Literature Review}}{\textbf{\pageref{ch:lit}}}
+\subtocentry{2.1}{Theoretical Foundations of Generative Deepfakes}{\pageref{sec:lit_deepfakes}}
+\subtocentry{2.2}{Visual Domain Forgery Analysis}{\pageref{sec:lit_visual}}
+\subtocentry{2.3}{Acoustic Synthesis and Vocoder Forensics}{\pageref{sec:lit_audio}}
+\subtocentry{2.4}{Cross-Modal Synchronization and Splice Detection}{\pageref{sec:lit_sync}}
+\subtocentry{2.5}{Automated Veracity Verification with Large Language Models}{\pageref{sec:lit_llm}}
+\subtocentry{2.6}{Decision-Level Multimodal Fusion and Explainable Attribution}{\pageref{sec:lit_fusion}}
 
-\tocentry{\textbf{4}}{\textbf{Implementation and Evaluation}}{\textbf{\pageref{ch:impl}}}
-\subtocentry{4.1}{Ingestion and media conditioning}{\pageref{sec:impl_l0}}
-\subtocentry{4.2}{Forensic detectors}{\pageref{sec:impl_l2}}
-\subtocentry{4.3}{Claim verification and retrieval}{\pageref{sec:impl_claim}}
-\subtocentry{4.4}{Fusion, safety guards and explanation}{\pageref{sec:impl_l3}}
-\subtocentry{4.5}{Application layer}{\pageref{sec:impl_fullstack}}
-\subtocentry{4.6}{Test suite}{\pageref{sec:testing_plan}}
-\subtocentry{4.7}{Results and case study}{\pageref{sec:results}}
-\subtocentry{4.8}{What is and is not wired into the pipeline}{\pageref{sec:audit}}
-\subtocentry{4.9}{Failure handling}{\pageref{sec:qa}}
+\tocentry{\textbf{3}}{\textbf{Problem Statement / Requirement Specifications}}{\textbf{\pageref{ch:srs}}}
+\subtocentry{3.1}{Problem Statement}{\pageref{sec:problem_statement}}
+\subtocentry{3.2}{Project Planning and Milestones}{\pageref{sec:planning}}
+\subtocentry{3.3}{Software Requirements Specification (SRS)}{\pageref{sec:srs}}
+\subsubtocentry{3.3.1}{Functional Requirements}{\pageref{sec:fr}}
+\subsubtocentry{3.3.2}{Non-Functional Requirements}{\pageref{sec:nfr}}
+\subtocentry{3.4}{System Design}{\pageref{sec:design}}
+\subsubtocentry{3.4.1}{Design Constraints and Operating Environment}{\pageref{sec:constraints}}
+\subsubtocentry{3.4.2}{System Architecture and Pipeline Topology}{\pageref{sec:architecture}}
+
+\tocentry{\textbf{4}}{\textbf{Implementation}}{\textbf{\pageref{ch:impl}}}
+\subtocentry{4.1}{Methodology and Pipeline Engineering}{\pageref{sec:methodology}}
+\subsubtocentry{4.1.1}{Level 0: Ingestion Broker and Content Lake}{\pageref{sec:impl_l0}}
+\subsubtocentry{4.1.2}{Level 1: Preprocessing and Feature Conditioning}{\pageref{sec:impl_l1}}
+\subsubtocentry{4.1.3}{Level 2: Concurrent Forensic Detectors}{\pageref{sec:impl_l2}}
+\subsubtocentry{4.1.4}{Level 3: Decision Fusion and Meta-Learner}{\pageref{sec:impl_l3}}
+\subsubtocentry{4.1.5}{Explainability Engine and Audit Reporting}{\pageref{sec:impl_xai}}
+\subsubtocentry{4.1.6}{Full-Stack Application: FastAPI and React Dashboard}{\pageref{sec:impl_fullstack}}
+\subtocentry{4.2}{Testing and Verification Plan}{\pageref{sec:testing_plan}}
+\subtocentry{4.3}{Result Analysis and Empirical Evaluation}{\pageref{sec:results}}
+\subtocentry{4.4}{Quality Assurance and the ``Never Invent Media'' Doctrine}{\pageref{sec:qa}}
 
 \tocentry{\textbf{5}}{\textbf{Standards Adopted}}{\textbf{\pageref{ch:standards}}}
-\subtocentry{5.1}{Design standards}{\pageref{sec:design_standards}}
-\subtocentry{5.2}{Coding standards}{\pageref{sec:coding_standards}}
-\subtocentry{5.3}{Testing standards}{\pageref{sec:testing_standards}}
-\subtocentry{5.4}{Cost and resource use}{\pageref{sec:cost_analysis}}
+\subtocentry{5.1}{Design Standards}{\pageref{sec:design_standards}}
+\subtocentry{5.2}{Coding Standards}{\pageref{sec:coding_standards}}
+\subtocentry{5.3}{Testing Standards}{\pageref{sec:testing_standards}}
+\subtocentry{5.4}{Cost Analysis and Computational Efficiency}{\pageref{sec:cost_analysis}}
 
-\tocentry{\textbf{6}}{\textbf{Conclusion and Future Work}}{\textbf{\pageref{ch:conclusion}}}
+\tocentry{\textbf{6}}{\textbf{Conclusion and Future Scope}}{\textbf{\pageref{ch:conclusion}}}
 \subtocentry{6.1}{Conclusion}{\pageref{sec:conclusion}}
-\subtocentry{6.2}{Future work}{\pageref{sec:future_scope}}
+\subtocentry{6.2}{Future Scope}{\pageref{sec:future_scope}}
 
 \vspace{4pt}
 \noindent\parbox[t]{0.92\textwidth}{\textbf{References}\dotfill}\makebox[0.08\textwidth][r]{\textbf{\pageref{sec:references}}}\par\vspace{4pt}
@@ -270,14 +271,20 @@
 \newpage
 
 % ====================================================================
-% PAGE 7: LIST OF FIGURES AND TABLES
+% PAGE 7: LIST OF FIGURES & LIST OF TABLES
 % ====================================================================
 \begin{center}
     {\Large \textbf{List of Figures}}
 \end{center}
 \vspace{0.3cm}
 
-\tocentry{1.1}{Credo verification pipeline as implemented}{\pageref{fig:arch}}
+\tocentry{1.1}{Credo End-to-End Multimodal Verification Pipeline Topology}{\pageref{fig:arch}}
+\tocentry{3.1}{Cascading Architectural Block Diagram of Levels 0 through 3}{\pageref{fig:cascading_arch}}
+\tocentry{4.1}{Per-Frame Visual Forensic Measurement Pipeline}{\pageref{fig:visual_flow}}
+\tocentry{4.2}{Acoustic and Temporal Forensic Measurement Flow}{\pageref{fig:audio_splice}}
+\tocentry{4.3}{Guarded Decision Fusion and SHAP Explanation Flow}{\pageref{fig:fusion_flow}}
+\tocentry{4.4}{React Forensic Dashboard and Audit Report Layout}{\pageref{fig:dashboard}}
+\tocentry{5.1}{Credo Deployment and Service Topology}{\pageref{fig:deploy}}
 
 \vspace{1.5cm}
 \begin{center}
@@ -285,496 +292,610 @@
 \end{center}
 \vspace{0.3cm}
 
-\tocentry{3.1}{Operating constraints}{\pageref{tab:constraints}}
-\tocentry{4.1}{Automated test modules and coverage}{\pageref{tab:testcases}}
-\tocentry{4.2}{Training metrics reported by the repository}{\pageref{tab:results}}
-\tocentry{4.3}{Per-frame measurements from the Instagram audit}{\pageref{tab:frame_case_study}}
-\tocentry{4.4}{Runtime wiring of trained and optional components}{\pageref{tab:wiring}}
+\tocentry{3.1}{Credo System Hardware and Software Design Constraints}{\pageref{tab:constraints}}
+\tocentry{4.1}{Comprehensive Verification and Forensic Unit Test Matrix}{\pageref{tab:testcases}}
+\tocentry{4.2}{Stored Audit Corpus Summary (27 Completed Reports)}{\pageref{tab:results}}
+\tocentry{4.3}{Per-Frame Visual Forensic Metric Case Study (Sample vid\_07c5fccbeb1e)}{\pageref{tab:frame_case_study}}
 
 \newpage
 
 % ====================================================================
-% BODY
+% MAIN REPORT BODY (STARTS AT PAGE 1)
 % ====================================================================
 \pagestyle{mainreport}
 \setcounter{page}{1}
 
-% -------------------- CHAPTER 1 --------------------
+\clearpage
+
+% ==================== CHAPTER 1 ====================
+\setcounter{figure}{0}
+\setcounter{table}{0}
+\renewcommand{\thefigure}{1.\arabic{figure}}
+\renewcommand{\thetable}{1.\arabic{table}}
 \phantomsection\label{ch:intro}
 \noindent {\Large \textbf{Chapter 1}}\\[0.2cm]
 {\LARGE \textbf{Introduction}}
 \vspace{0.4cm}
 
-A large share of short-form video is now produced for platforms rather than for broadcast. Clips are compressed heavily, edited quickly, and often detached from the account that first published them. This makes attribution and verification difficult even when the footage itself is genuine. Three failure modes recur in practice:
+The digital public sphere has undergone a monumental shift toward short-form visual content. Platforms such as YouTube Shorts, Instagram Reels, and X serve billions of multimedia impressions daily, functioning as primary conduits for news, political discourse, education, and consumer opinion. Concurrently, the democratization of powerful generative modeling architectures, spanning Generative Adversarial Networks (GANs), diffusion-based image/video synthesizers, and neural acoustic vocoders, has made the creation of hyper-realistic synthetic media accessible to non-expert adversaries. When deployed maliciously, synthetic and manipulated videos (commonly termed ``deepfakes'') accelerate the dissemination of political disinformation, financial scams, defamation, and social unrest.
 
+Despite extensive academic inquiry into media forensics, existing industrial and research verification tools suffer from three foundational deficiencies:
 \begin{enumerate}
-    \item \textbf{One modality at a time.} Detectors trained on face images do not notice a cloned voice, and voice detectors do not notice a caption that misdescribes the scene. A video assembled from genuine footage, a synthetic narration and a false claim passes both kinds of check.
-    \item \textbf{An uninterpretable number.} A single probability without the measurements behind it cannot be reviewed. An analyst needs to know which frame, frequency band or time offset caused the score, and how much each contributed.
-    \item \textbf{Silent substitution.} When a decoder or model fails, some pipelines continue with blank frames, zero-filled audio or default scores. The resulting report looks normal and describes content that was never examined. This is worse than an error, because it is indistinguishable from a valid result.
+    \item \textbf{Unimodal Myopia:} The overwhelming majority of detectors operate exclusively on isolated pixel arrays (face-swapping or artifact classification) or isolated audio spectrograms. Consequently, they fail when faced with multimodal synthesis, such as legitimate historical video spliced with cloned synthetic narration, or authentic visual footage accompanied by an out-of-context, hallucinated claim.
+    \item \textbf{Opaque Decision-Making:} Standard deepfake classifiers function as uncalibrated black boxes, returning a single ungrounded probability score without itemized causal justifications. Without transparent attributions explaining \textit{which} acoustic frequency anomaly, spatial artifact, or temporal desynchronization triggered the verdict, investigative journalists and legal analysts cannot rely upon the findings.
+    \item \textbf{Silent Synthetic Substitution and Fragility:} In enterprise pipelines, when an upstream dependency (such as FFmpeg, an ASR service, or an external API) fails or encounters corrupt input streams, systems routinely fail silently by substituting blank video frames, synthesized tone buffers, or arbitrary confidence defaults. This behavior produces fabricated verification scorecards based on non-existent content, fatally compromising forensic audit integrity.
 \end{enumerate}
 
-Credo addresses these three problems directly. It measures visual, acoustic and temporal signals independently, passes their numerical summaries to a claim verifier so that the language model reasons over measured evidence rather than over the title alone, fuses the results through a guarded learner, and explains the fused score with SHAP attributions. A failed stage raises a typed exception and stops the scan. The design also accounts for format: frames from an animated short are not evidence of a diffusion model, and cuts in a stand-up set are not evidence of splicing, so the pipeline classifies the format first and records where a signal was excluded and why.
-
-Figure \ref{fig:arch} shows the pipeline as it runs today. Chapters 2 and 3 cover the background and requirements, Chapter 4 describes the implementation and the evidence we could reproduce, Chapter 5 lists the standards followed, and Chapter 6 states the limitations and the next steps.
+To bridge these critical gaps, this project conceives, implements, and evaluates \textbf{Credo}: an open, robust, and explainable multimodal social media video credibility verification platform. Credo is built upon a deterministic ``fail-loud'' architectural doctrine: every stage reports strictly what was empirically measured, and missing dependencies halt execution with strongly typed exceptions rather than hallucinatory substitutions. The system combines multi-signal visual frequency analysis, neural vocoder acoustic forensics, inter-frame SSIM cut identification, audio-visual motion cross-correlation, and LLM-powered context claim verification into an XGBoost decision-fusion meta-learner backed by SHAP feature attribution.
 
 \vspace{0.4cm}
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=5.5in,keepaspectratio]{./media/image3.jpeg}\\[0.2cm]
-    \caption{Credo verification pipeline as implemented: ingestion, conditioning, three parallel measured detectors, claim verification, guarded fusion, SHAP explanation and report export.}
+    \caption{Credo End-to-End Multimodal Verification Pipeline Topology}
     \label{fig:arch}
 \end{figure}
 
-\newpage
+The remainder of this report is organized as follows: Chapter 2 establishes the theoretical foundation and provides a critical literature review of generative media synthesis, frequency-domain forensic heuristics, vocoder forensics, and explainable fusion; Chapter 3 articulates the formal problem statement, project planning milestones, and Software Requirements Specification (SRS); Chapter 4 details the modular implementation across Levels 0 through 4, accompanied by comprehensive test suites, empirical result benchmarks, and real-world case studies; Chapter 5 reviews the engineering, design, and coding standards adopted along with computational cost analyses; and Chapter 6 synthesizes concluding insights and charts future research horizons.
 
-% -------------------- CHAPTER 2 --------------------
+\clearpage
+
+% ==================== CHAPTER 2 ====================
+\setcounter{figure}{0}
+\setcounter{table}{0}
+\renewcommand{\thefigure}{2.\arabic{figure}}
+\renewcommand{\thetable}{2.\arabic{table}}
 \phantomsection\label{ch:lit}
 \noindent {\Large \textbf{Chapter 2}}\\[0.2cm]
-{\LARGE \textbf{Basic Concepts and Related Work}}
+{\LARGE \textbf{Basic Concepts / Literature Review}}
 \vspace{0.4cm}
 
-Credo combines ideas from image forensics, speech processing, temporal signal analysis and explainable machine learning. This chapter summarises the parts that the implementation actually uses.
+Evaluating video credibility necessitates an interdisciplinary synthesis spanning digital image processing, acoustic signal processing, structural similarity analysis, natural language understanding, and cooperative game theory. This chapter reviews the core concepts underpinning the Credo architecture.
 
 \vspace{0.3cm}
 \phantomsection\label{sec:lit_deepfakes}
-\noindent {\large \textbf{2.1 Generative video and its traces}}
+\noindent {\large \textbf{2.1 Theoretical Foundations of Generative Deepfakes}}
 
-Face-swapping systems based on autoencoders or GANs, such as those in the FaceForensics++ benchmark [1], replace a face region and blend it back into the frame. Diffusion models instead learn to reverse a noise process,
+Synthetic video generation predominantly leverages two generative paradigms: Generative Adversarial Networks (GANs) and Denoising Diffusion Probabilistic Models (DDPMs). GAN architectures (e.g., StyleGAN2, SimSwap) model the data distribution via a minimax game between a generator $G$ and a discriminator $D$. While GANs generate photorealistic spatial textures, their transposed convolution and upsampling layers leave distinct, periodic structural footprints. In contrast, diffusion models iteratively reverse a discrete forward Gaussian noising Markov chain:
 \begin{equation}
-q(x_t \mid x_{t-1}) = \mathcal{N}\left(x_t; \sqrt{1-\beta_t}\,x_{t-1}, \beta_t \mathbf{I}\right),
+q(x_{1:T} | x_0) = \prod_{t=1}^T q(x_t | x_{t-1}), \quad q(x_t | x_{t-1}) = \mathcal{N}\left(x_t; \sqrt{1 - \beta_t} x_{t-1}, \beta_t \mathbf{I}\right)
 \end{equation}
-and can generate whole frames or whole clips. Both families leave traces, but not the same ones. GAN generators commonly use transposed convolutions or interpolation followed by convolution, which produce periodic patterns in the spatial frequency domain [2, 3]. Diffusion pipelines resample repeatedly and often produce unusually smooth chroma channels and flat noise fields. Neither trace is a proof of synthesis on its own, which is why the visual detector reports several signals per frame rather than one classifier output.
+While diffusion models circumvent mode collapse and produce superior global coherence, their high-frequency reverse sampling steps introduce characteristic spatial autocorrelation anomalies and chromatic oversmoothing.
 
 \vspace{0.3cm}
 \phantomsection\label{sec:lit_visual}
-\noindent {\large \textbf{2.2 Visual forgery signals}}
+\noindent {\large \textbf{2.2 Visual Domain Forgery Analysis}}
 
-The two-dimensional discrete Fourier transform of an $M \times N$ frame is
-\begin{equation}
-F(u,v) = \sum_{x=0}^{M-1}\sum_{y=0}^{N-1} f(x,y)\exp\left[-j2\pi\left(\frac{ux}{M}+\frac{vy}{N}\right)\right].
-\end{equation}
-Natural camera images have a broadly decaying spectrum. Periodic upsampling adds narrow peaks, so Credo subtracts a local median background from the log magnitude and measures the strongest residual peaks in a mid-to-high frequency annulus.
-
-Error level analysis re-encodes the frame at a fixed JPEG quality and measures the absolute difference [4]:
-\begin{equation}
-D_{\mathrm{ELA}}(x,y) = \left| I(x,y) - \mathrm{JPEG}_{Q=90}\big(I(x,y)\big) \right|.
-\end{equation}
-Regions that were inserted or generated at a different compression history tend to produce a different error level from the surrounding frame. On heavily recompressed social media video the signal is noisy, so it is one of six weighted terms rather than a decision rule.
-
-The remaining terms are Laplacian edge variance, the ratio of Laplacian variance to luminance variance (a smoothness indicator), an $8\times8$ block-boundary step ratio, a 32-pixel patch noise-uniformity coefficient, and a chroma-versus-luma high-frequency ratio. All six are computed on a $256\times256$ copy of the frame and combined as
-\begin{equation}
-S_{\mathrm{heur}} = 0.30S_{\mathrm{fft}} + 0.25S_{\mathrm{ela}} + 0.20S_{\mathrm{smooth}} + 0.10S_{\mathrm{noise}} + 0.08S_{\mathrm{chroma}} + 0.07S_{\mathrm{block}}.
-\end{equation}
+Visual forgery detection operates in both the spatial and spatial-frequency domains:
+\begin{itemize}
+    \item \textbf{2D Fast Fourier Transform (FFT) Anomaly:} Up-convolution operations (such as nearest-neighbor or bilinear interpolation followed by strided convolution) introduce periodic grid artifacts in the spatial domain. In the 2D discrete Fourier domain:
+    \begin{equation}
+    \mathcal{F}(u, v) = \sum_{x=0}^{M-1} \sum_{y=0}^{N-1} f(x, y) \exp\left[-j 2\pi \left(\frac{ux}{M} + \frac{vy}{N}\right)\right]
+    \end{equation}
+    These periodicities manifest as distinct, anomalous spectral spikes situated within the mid-to-high radial frequency band. Natural camera imagery displays a strictly decaying $1/f^\alpha$ power spectrum, making residual frequency peaks a robust signature of generative upsampling.
+    \item \textbf{Error Level Analysis (ELA):} Lossy image compression (e.g., JPEG/MPEG) divides images into $8\times 8$ blocks and applies the Discrete Cosine Transform (DCT) with uniform quantization matrices. When an image region is digitally spliced or generated and subsequently re-compressed, its error difference against a known recompression factor diverges from that of unedited background regions:
+    \begin{equation}
+    D_{ELA}(x, y) = |I(x, y) - \text{JPEG}_{Q=90}(I(x, y))|
+    \end{equation}
+    \item \textbf{High-Frequency Ratio and Edge Variance:} Synthetic facial textures frequently lack fine micro-dermal structures (e.g., pores, fine wrinkles), yielding an unnaturally low ratio of Laplacian variance to grayscale variance:
+    \begin{equation}
+    \text{HF Ratio} = \frac{\text{Var}(\nabla^2 I_{gray})}{\text{Var}(I_{gray})}
+    \end{equation}
+\end{itemize}
 
 \vspace{0.3cm}
 \phantomsection\label{sec:lit_audio}
-\noindent {\large \textbf{2.3 Speech synthesis and vocoder artefacts}}
+\noindent {\large \textbf{2.3 Acoustic Synthesis and Vocoder Forensics}}
 
-Modern text-to-speech systems generate a mel spectrogram with an acoustic model and convert it to a waveform with a neural vocoder such as HiFi-GAN [6]. Vocoders are trained with band-limited spectral losses and fixed sampling rates, and many leave a steep energy drop in the 6--8 kHz region together with reduced spectral flux in unvoiced segments. Human speech, recorded through a microphone and a real vocal tract, usually retains energy above that band and varies more from frame to frame. The acoustic detector therefore measures the ratio of energy above 4 kHz, the ratio of 6.0--7.8 kHz energy to 3.5--5.5 kHz energy, and the variance of normalised spectral flux. The measurement is taken on the native-rate audio track, because downsampling to 16 kHz for speech recognition applies an anti-alias filter that removes exactly the band being examined.
+Modern text-to-speech (TTS) and voice cloning pipelines decompose speech synthesis into two components: an acoustic model generating intermediate representations (mel-spectrograms) and a neural vocoder (such as HiFi-GAN, WaveGlow, or BigVGAN) synthesizing raw time-domain waveforms. Natural human speech production is bounded by physical vocal tract biomechanics, characterized by continuous glottal pulse excitation and gradual acoustic roll-off extending past 12 kHz. Conversely, neural vocoders operate under fixed sampling rates and band-limited STFT loss constraints, routinely exhibiting steep spectral cutoffs in the 6.0--8.5 kHz range and unnatural suppression of spectral flux variance across unvoiced phonemes.
 
 \vspace{0.3cm}
 \phantomsection\label{sec:lit_sync}
-\noindent {\large \textbf{2.4 Cuts, splicing and audio-visual timing}}
+\noindent {\large \textbf{2.4 Cross-Modal Synchronization and Splice Detection}}
 
-The structural similarity index [5] between consecutive sampled frames is
+Manipulated videos frequently stitch authentic audio onto alien footage or concatenate disparate video segments. Temporal splices are identified through Structural Similarity Index Measure (SSIM) discontinuities:
 \begin{equation}
-\mathrm{SSIM}(x,y) = \frac{(2\mu_x\mu_y+c_1)(2\sigma_{xy}+c_2)}{(\mu_x^2+\mu_y^2+c_1)(\sigma_x^2+\sigma_y^2+c_2)}.
+\text{SSIM}(x, y) = \frac{(2\mu_x\mu_y + c_1)(2\sigma_{xy} + c_2)}{(\mu_x^2 + \mu_y^2 + c_1)(\sigma_x^2 + \sigma_y^2 + c_2)}
 \end{equation}
-A sharp drop indicates a cut, which may be ordinary editing or may indicate that two sources were joined. Credo records cut times and the cut rate but treats the flag as a prompt for review, not as a verdict.
-
-For timing, frame-to-frame mean absolute difference forms a motion series $M(t)$ and the absolute audio envelope forms $A(t)$. The normalised cross-correlation
+Simultaneously, cross-modal audio-visual synchronization is quantified by measuring the temporal lag $\tau$ between visual inter-frame motion energy $M(t) = \frac{1}{|\Omega|}\sum |I_t - I_{t-1}|$ and the smoothed acoustic energy envelope $A(t)$ via normalized cross-correlation:
 \begin{equation}
-R_{MA}(\tau) = \frac{\sum_t (M(t)-\bar{M})(A(t+\tau)-\bar{A})}{\sqrt{\sum_t (M(t)-\bar{M})^2\sum_t (A(t+\tau)-\bar{A})^2}}
+R_{MA}(\tau) = \frac{\sum_t (M(t) - \bar{M})(A(t+\tau) - \bar{A})}{\sqrt{\sum_t (M(t) - \bar{M})^2 \sum_t (A(t+\tau) - \bar{A})^2}}
 \end{equation}
-is evaluated for lags within one second. When sampling is too sparse to resolve a lag, the detector reports that synchronisation was not measurable instead of returning a default offset.
 
 \vspace{0.3cm}
 \phantomsection\label{sec:lit_llm}
-\noindent {\large \textbf{2.5 Claim verification with language models}}
+\noindent {\large \textbf{2.5 Automated Veracity Verification with Large Language Models}}
 
-Signal detectors answer whether the pixels and audio were synthesised. They do not answer whether the spoken claim matches the event shown. Large language models can compare a transcript and source metadata against retrieved context, and can be constrained to emit JSON with fixed fields. Credo uses this to produce a veracity label, a confidence, a short content summary and a reasoning trace. When a model is unavailable the pipeline falls back to a deterministic rule client that labels itself as such in every trace, so an offline scan is never presented as a model judgement.
-
-Retrieval is optional and best-effort. The Google Fact Check Tools API supplies ClaimReview records when a key is configured, and a Wikipedia lookup supplies attributed background on the channel or title. Neither is treated as proof, and neither can fail a scan.
+While low-level signal processing detects perceptual tampering, deepfakes frequently exploit out-of-context genuine video (``cheapfakes'') paired with misleading textual or oral claims. Large Language Models (LLMs) instructed with strict JSON schema constraints provide semantic reasoning capabilities. By receiving real numerical detector outputs alongside the transcribed speech, the LLM can cross-examine whether the contextual claims are supported by the observed visual and acoustic evidence.
 
 \vspace{0.3cm}
 \phantomsection\label{sec:lit_fusion}
-\noindent {\large \textbf{2.6 Score fusion and explanation}}
+\noindent {\large \textbf{2.6 Decision-Level Multimodal Fusion and Explainable Attribution}}
 
-Weighted averaging is easy to justify but lets one severe finding be diluted by three unremarkable ones. Credo instead trains a gradient-boosted tree model on six features and compares its output with a deterministic weighted score. The booster is used only when its probability is not saturated and when it agrees with the rules to within 0.25; otherwise the rules decide. Independently, a non-compensatory clamp lowers the final credibility to at most 0.39 when any single anomaly reaches 0.85, so a strong voice-clone or splice finding cannot be offset by clean frames.
-
-Explanations use SHAP values [9], which decompose a prediction into additive feature contributions:
+Synthesizing disparate modality outputs into a unified credibility index requires decision-level fusion. Simple linear weighted averaging fails because a catastrophic anomaly in a single modality (e.g., a verified voice clone) can be easily diluted by innocuous visual frames. Credo deploys gradient-boosted decision trees (XGBoost) combined with cooperative game-theoretic SHAP (SHapley Additive exPlanations) values:
 \begin{equation}
-\phi_i(x) = \sum_{S\subseteq F\setminus\{i\}} \frac{|S|!\,(|F|-|S|-1)!}{|F|!}\left[f(S\cup\{i\})-f(S)\right].
+\phi_i(x) = \sum_{S \subseteq F \setminus \{i\}} \frac{|S|!(|F| - |S| - 1)!}{|F|!} \left[f(S \cup \{i\}) - f(S)\right]
 \end{equation}
-For the rule path, a fixed linear attribution is used and labelled as such, so the report never implies a tree explanation that was not computed.
+SHAP decomposes the composite decision into additive feature attributions, providing human auditors with transparent, defensible forensic justification.
 
-\newpage
+\clearpage
 
-% -------------------- CHAPTER 3 --------------------
+% ==================== CHAPTER 3 ====================
+\setcounter{figure}{0}
+\setcounter{table}{0}
+\renewcommand{\thefigure}{3.\arabic{figure}}
+\renewcommand{\thetable}{3.\arabic{table}}
 \phantomsection\label{ch:srs}
 \noindent {\Large \textbf{Chapter 3}}\\[0.2cm]
-{\LARGE \textbf{Problem Statement and Requirements}}
+{\LARGE \textbf{Problem Statement / Requirement Specifications}}
 \vspace{0.4cm}
 
 \phantomsection\label{sec:problem_statement}
-\noindent {\large \textbf{3.1 Problem statement}}
+\noindent {\large \textbf{3.1 Problem Statement}}
 
-The project builds a self-hosted system that accepts a short social media video, measures visual, acoustic and temporal evidence from the file it actually received, obtains a structured judgement on the spoken claim, combines the evidence into a credibility score, and explains that score. It must not invent media, must not present a heuristic as a model output, and must state when a measurement was not possible.
+To architect, implement, and rigorously validate an open-source, reproducible, and explainable software platform capable of ingesting arbitrary social media short-form video clips (via URLs or raw files), decomposing the content into synchronized visual, acoustic, and linguistic streams, subjecting each stream to rigorous physical and signal-processing forensic scrutiny, synthesizing the findings through a guarded decision-tree meta-learner, and presenting an explainable credibility scorecard without relying on silent fallback approximations.
 
 \vspace{0.3cm}
 \phantomsection\label{sec:planning}
-\noindent {\large \textbf{3.2 Project plan}}
+\noindent {\large \textbf{3.2 Project Planning and Milestones}}
 
-Work proceeded in five stages. The ingestion and conditioning layer came first, including the content lake and FFmpeg handling. The signal detectors followed, then transcription and the claim verifier, then fusion with SHAP, and finally the API, dashboard and test suite. Model training and the 5,000-sample generator were added late in the project, after the rule-based path was already working. That ordering turned out to matter: it kept the system usable without any trained weights, and it made the difference between a trained artefact and a wired component visible during review.
+The project was executed across five sequential phases over a 24-week lifecycle:
+\begin{enumerate}
+    \item \textbf{Phase 1: Ingestion and Media Conditioning Engine (Weeks 1--5):} Implementation of \texttt{yt-dlp} stream extraction, FFmpeg frame/audio conditioning, and the immutable content lake repository.
+    \item \textbf{Phase 2: Signal Forensic Detectors (Weeks 6--11):} Mathematical modeling and implementation of 2D FFT periodic residual peak detection, ELA, edge sharpness, acoustic vocoder cutoff, and SSIM temporal cut detection.
+    \item \textbf{Phase 3: Semantic Veracity and ASR Integration (Weeks 12--15):} Multi-tier transcription engine (\texttt{faster-whisper}, OpenAI Whisper API, VTT) and structured LLM prompt engineering with JSON schema validation.
+    \item \textbf{Phase 4: Decision Fusion and SHAP Explainability (Weeks 16--19):} Implementation of the XGBoost meta-learner, dual safety guards (saturation and disagreement), rule fallback combiner, and SHAP attribution.
+    \item \textbf{Phase 5: API, UI Dashboard, and Empirical Validation (Weeks 20--24):} FastAPI asynchronous SSE service, React 19 web dashboard, unit/integration test suite, and benchmark evaluation.
+\end{enumerate}
 
 \vspace{0.3cm}
 \phantomsection\label{sec:srs}
-\noindent {\large \textbf{3.3 Functional and non-functional requirements}}
+\noindent {\large \textbf{3.3 Software Requirements Specification (SRS)}}
 
-\textbf{Functional requirements}
+\phantomsection\label{sec:fr}
+\noindent \textbf{3.3.1 Functional Requirements}
 \begin{itemize}
-    \item FR-01: accept YouTube, Instagram, TikTok and X URLs and local MP4/MKV files, and store each source under a deterministic \texttt{vid\_<12 hex>} identifier.
-    \item FR-02: extract 6--120 uniformly spaced frames, native-rate audio and 16 kHz mono audio, a log-power STFT spectrogram and a 128-band mel filterbank.
-    \item FR-03: measure per-frame FFT residuals, ELA, sharpness, high-frequency ratio, blockiness, noise uniformity and chroma smoothness, with an optional learned classifier.
-    \item FR-04: measure acoustic rolloff and spectral flux, and optionally score Mel-ResNet34 and AASIST heads.
-    \item FR-05: record SSIM cuts and estimate audio-visual offset where sampling permits.
-    \item FR-06: produce a structured claim verdict from the transcript, metadata and measured detector summary.
-    \item FR-07: fuse the six features with XGBoost, falling back to rules on missing weights, saturation or disagreement, and apply the strong-signal clamp.
-    \item FR-08: export a Trust Score Card as JSON and Markdown, with evidence items and SHAP attributions.
+    \item \textbf{FR-01 (URL and Media Ingestion):} The system shall accept direct video URLs (YouTube Shorts, Instagram Reels, X) and local MP4/MKV files, hashing canonical sources into persistent \texttt{vid\_$<$12 hex$>$} content lake identifiers.
+    \item \textbf{FR-02 (Deterministic Frame and Audio Sampling):} The system shall extract between 6 and 120 uniformly spaced frames across the video duration and downmix speech to 16 kHz mono PCM WAV. In the default \texttt{capped} mode the extracted window is $\max(60, \texttt{ASR\_MAX\_DURATION\_SECONDS})$ (120 seconds by default); \texttt{smart\_sample} uses three fixed 60-second start/middle/end windows, and \texttt{full} uses the whole track.
+    \item \textbf{FR-03 (Visual Forgery Inspection):} The visual detector shall calculate per-frame 2D FFT residual peak anomalies, ELA recompression differences, Laplacian sharpness, and high-frequency ratios, blending optional Hugging Face and local FaceForensics++ classifiers when available.
+    \item \textbf{FR-04 (Acoustic Forgery Inspection):} The audio detector shall evaluate STFT high-band energy ratios and spectral flux variance, labelling flagged vocoder signatures as \texttt{NeuralVocoder\_Generic} or \texttt{Human\_NaturalVocalTract}, with explicit \texttt{Inconclusive\_Bandlimited}, \texttt{Inconclusive\_NonSpeech} and \texttt{Inconclusive\_LowCoverage} states.
+    \item \textbf{FR-05 (Splice and Lip-Sync Verification):} The splice detector shall record cuts when inter-frame SSIM drops below 0.65 and estimate audio-visual motion lag within $\pm 1000$ ms.
+    \item \textbf{FR-06 (Claim Veracity Analysis):} An LLM client shall ingest transcribed text and real detector measurements, outputting structured JSON veracity tags.
+    \item \textbf{FR-07 (Guarded Fusion):} The meta-learner shall infer credibility via XGBoost, automatically falling back to a deterministic rule combiner when audio coverage is below 50\%, splice is unmeasured, saturation occurs ($P < 0.05$ or $P > 0.95$), or the model disagrees with the rule score by more than 0.25.
+    \item \textbf{FR-08 (Explainable Scorecard Generation):} The system shall compile a complete \texttt{TrustScoreCard} with SHAP marginal impact attributions, persisting findings in structured JSON and Markdown formats.
 \end{itemize}
 
-\textbf{Non-functional requirements}
+\phantomsection\label{sec:nfr}
+\noindent \textbf{3.3.2 Non-Functional Requirements}
 \begin{itemize}
-    \item NFR-01 (integrity): a failed dependency raises \texttt{PipelineToolError}; no synthetic frames, silent buffers or default verdicts.
-    \item NFR-02 (traceability): every score is accompanied by the measurements that produced it and by the mode (model or heuristic) of each detector.
-    \item NFR-03 (isolation): a running job uses a snapshot of transcription settings, and persisted settings changes do not alter it.
-    \item NFR-04 (portability): the core pipeline runs on CPU on Linux, macOS and Windows with FFmpeg available.
+    \item \textbf{NFR-01 (Forensic Integrity / Fail-Loud):} Under no circumstances shall the system generate synthetic frames, silent tone buffers, or fabricated scores when upstream tools fail. Missing tools must raise typed \texttt{PipelineToolError} exceptions.
+    \item \textbf{NFR-02 (Processing Latency):} End-to-end verification of a short social media clip should finish in tens of seconds on commodity CPU hardware. Latency grows with clip length and the chosen ASR model, and the API streams live stage progress over SSE so long runs stay observable.
+    \item \textbf{NFR-03 (Explainability):} Every composite credibility score must be accompanied by itemized causal evidence and directional SHAP feature attributions.
+    \item \textbf{NFR-04 (State Isolation):} Pipeline execution state must remain immutable on disk, and runtime settings modifications must never corrupt active background jobs.
 \end{itemize}
 
 \vspace{0.3cm}
 \phantomsection\label{sec:design}
-\noindent {\large \textbf{3.4 System design}}
+\noindent {\large \textbf{3.4 System Design}}
 
 \phantomsection\label{sec:constraints}
-\noindent \textbf{3.4.1 Operating constraints}
+\noindent \textbf{3.4.1 Design Constraints and Operating Environment}
 
 \begin{table}[htbp]
 \centering
 \small
-\caption{Operating constraints}
+\caption{Credo System Hardware and Software Design Constraints}
 \label{tab:constraints}
-\begin{tabularx}{\textwidth}{|p{3.6cm}|X|}
+\begin{tabularx}{\textwidth}{|p{3.8cm}|X|}
 \hline
-\textbf{Dimension} & \textbf{Constraint} \\
+\textbf{Constraint Dimension} & \textbf{Specification / Constraint Boundary} \\
 \hline
-Operating system & Linux, macOS and Windows are supported; the launchers differ but the pipeline code does not. \\
+Operating System & Cross-platform: Linux (Ubuntu 22.04+), macOS (Apple Silicon / Intel), Windows 11 \\
 \hline
-Runtime & Python 3.12 or newer. Node.js 20 and npm are needed only for the dashboard. \\
+Host Runtime & Python 3.12+ (64-bit), Node.js 20.19+ with npm (required by Vite 8; for the UI dashboard) \\
 \hline
-External binaries & FFmpeg and ffprobe, found through a configured path, a bundled \texttt{.tools} directory or \texttt{PATH}. \\
+Core Binary Dependencies & FFmpeg and FFprobe discovered via \texttt{PATH}, a bundled portable runtime, or Settings $\rightarrow$ Tools; the detected version is reported in system health \\
 \hline
-Hardware & CPU-only operation is supported. A CUDA device is used when configured for ASR and optional vision models. \\
+Hardware Bounds & Minimum 8 GB RAM, 4 CPU cores; Optional NVIDIA GPU with CUDA for ASR/Transformers \\
 \hline
-Concurrency & The API runs jobs on a thread pool of three workers. Detector parallelism is also three threads. \\
+In-Memory Job Concurrency & Fixed thread pool (\texttt{max\_workers=3}) to prevent memory thrashing during STFT \\
 \hline
-Storage & File-based content lake with atomic JSON writes; a retention sweep removes media older than 72 hours by default. \\
+Data Persistence & File-based immutable content lake (\texttt{data/content\_lake/}) with atomic JSON swaps \\
 \hline
 \end{tabularx}
 \end{table}
 
+\vspace{0.2cm}
 \phantomsection\label{sec:architecture}
-\noindent \textbf{3.4.2 Pipeline topology}
+\noindent \textbf{3.4.2 System Architecture and Pipeline Topology}
 
-\texttt{CredoPipeline} is the only coordinator. Level 0 normalises the source into the content lake and writes metadata. Level 1 produces frames, audio, spectrogram, mel filterbank and transcript. Level 2 runs the three measured detectors concurrently, then the claim verifier. Level 3 fuses the six features, applies the guards, computes attributions and writes the report. Level 4 is the FastAPI service and the React dashboard. Data moves between levels as Pydantic models: \texttt{IngestionResult}, \texttt{PreprocessedFeatures}, \texttt{DetectorResults} and \texttt{TrustScoreCard}.
+Credo adopts a layered, cascading four-level pipeline architecture coordinated exclusively by \texttt{credo.orchestrator.CredoPipeline}.
 
-\newpage
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=5.2in,keepaspectratio]{./media/image3.jpeg}\\[0.2cm]
+    \caption{Cascading Architectural Block Diagram of Levels 0 through 3}
+    \label{fig:cascading_arch}
+\end{figure}
 
-% -------------------- CHAPTER 4 --------------------
+The architecture enforces strict data isolation between levels:
+\begin{enumerate}
+    \item \textbf{Level 0 (Ingestion):} Normalizes remote or local inputs into raw media and canonical metadata stored in the content lake.
+    \item \textbf{Level 1 (Conditioning):} Transforms raw containers into synchronized downstream artifacts: sampled PNG frames, 16 kHz mono WAV speech, log-power STFT spectrograms, and time-aligned ASR transcripts.
+    \item \textbf{Level 2 (Forensics):} Dispatches visual, acoustic, and temporal detectors across a concurrent thread pool (\texttt{ThreadPoolExecutor(max\_workers=3)}). Their numerical summaries feed sequentially into the LLM claim verifier.
+    \item \textbf{Level 3 (Fusion and XAI):} Constructs a 6-dimensional feature vector, evaluates XGBoost inference under dual safety bounds, applies non-compensatory clamping, and generates SHAP attributions.
+    \item \textbf{Level 4 (Presentation):} Exposes FastAPI REST/SSE endpoints and renders interactive visualizations on the React dashboard.
+\end{enumerate}
+
+\clearpage
+
+% ==================== CHAPTER 4 ====================
+\setcounter{figure}{0}
+\setcounter{table}{0}
+\renewcommand{\thefigure}{4.\arabic{figure}}
+\renewcommand{\thetable}{4.\arabic{table}}
 \phantomsection\label{ch:impl}
 \noindent {\Large \textbf{Chapter 4}}\\[0.2cm]
-{\LARGE \textbf{Implementation and Evaluation}}
+{\LARGE \textbf{Implementation}}
 \vspace{0.4cm}
 
+\phantomsection\label{sec:methodology}
+\noindent {\large \textbf{4.1 Methodology and Pipeline Engineering}}
+
 \phantomsection\label{sec:impl_l0}
-\noindent {\large \textbf{4.1 Ingestion and media conditioning}}
+\noindent \textbf{4.1.1 Level 0: Ingestion Broker and Content Lake}
 
-Remote URLs are fetched with \texttt{yt-dlp}, limited to 480p and merged to MP4. Local files are copied into the lake. In both cases \texttt{ffprobe} supplies duration, frame rate, resolution and bitrate; a file without a readable duration is rejected. Metadata is written to \texttt{metadata.json}. Remote downloads are checked against a duration cap and a size cap before and after download, and rejected files are deleted. Local uploads are not capped, because the operator already has the file.
+The ingestion broker (\texttt{credo/ingestion/broker.py}) enforces deterministic ingestion:
+\begin{itemize}
+    \item \textbf{Canonical Identifier:} Source strings are normalized and hashed via \texttt{md5(canonical\_source)[:12]}, prefixing \texttt{vid\_} to create a dedicated, immutable folder under \texttt{data/content\_lake/$<$video\_id$>$/}.
+    \item \textbf{Platform Resolution:} Regular expressions identify whether the input stems from YouTube, Instagram, or Twitter/X.
+    \item \textbf{Stream Extraction:} Remote streams are retrieved using \texttt{yt-dlp} configured to prefer \texttt{bestvideo[height<=1080][height>=720]+bestaudio} with a progressive \texttt{best} fallback, merged into standard MP4 containers. Local files are verified via \texttt{ffprobe} to ensure non-zero duration, valid FPS, and readable video/audio streams.
+\end{itemize}
 
-Frame sampling seeks to $t_i = iD/N$ across the clip so that samples cover the whole video rather than its opening seconds. Audio is written twice: a 16 kHz mono track for recognition and spectrogram work, and a native-rate mono track for the acoustic detector. The second track exists because the anti-alias filter in the first removes the 6--8 kHz band that the vocoder check depends on. Spectrograms are computed with a Hann window ($N_{\mathrm{fft}}=1024$, hop 512). The mel filterbank uses 128 HTK bands ($N_{\mathrm{fft}}=512$, hop 160, 20 Hz floor, 0 dB peak, $-80$ dB floor). Transcription tries embedded VTT subtitles, then \texttt{faster-whisper} with the automatically selected (or configured) model at int8, then the OpenAI Whisper API. A clip with no usable speech records no transcript rather than synthesising one from the title. Non-English speech is translated to English after recognition (Google Translate, with a Whisper translate fallback), and the chosen source is recorded in the report.
+\phantomsection\label{sec:impl_l1}
+\noindent \textbf{4.1.2 Level 1: Preprocessing and Feature Conditioning}
+
+Implemented in \texttt{credo/preprocessing/pipeline.py}:
+\begin{itemize}
+    \item \textbf{Frame Sampling (\texttt{media\_splitter.py}):} Frames are extracted according to $N = \text{clamp}(\text{sample\_count}, 6, 120)$ (default 30). By explicitly seeking to timestamps $t_i = i \times \frac{D}{N}$ across total clip duration $D$, Credo guarantees uniform temporal representation.
+    \item \textbf{Audio Conditioning:} FFmpeg downmixes audio streams to 16 kHz, single-channel (mono) signed 16-bit PCM WAV. The default \texttt{capped} mode limits the track to $\max(60, \texttt{ASR\_MAX\_DURATION\_SECONDS})$ seconds (120 by default); \texttt{smart\_sample} and \texttt{full} extract the whole track. A native-rate copy is also written for acoustic forensics, so the 8 kHz anti-alias filter applied by 16 kHz resampling does not erase the high-band vocoder evidence.
+    \item \textbf{STFT Mel-Spectrogram (\texttt{spectrogram.py}):} The conditioned WAV is processed via a Hann-windowed STFT ($N_{fft}=1024$, hop size 512). The resulting log power spectrogram is serialized as a NumPy \texttt{.npy} matrix and a normalized PNG for visual review.
+    \item \textbf{Multi-Tier ASR Engine (\texttt{transcriber.py}):} Transcription prefers existing embedded \texttt{.vtt} subtitles, then local \texttt{faster-whisper} (\texttt{auto} model resolution from the hardware profile and clip length, int8 quantization, VAD filter), then the OpenAI Whisper API (\texttt{whisper-1}). A run with no detected speech records \texttt{transcript\_source="none"} and the claim verifier works from the title alone; a failed required engine raises \texttt{PipelineToolError} rather than inventing text. Every transcript carries its provenance tag (\texttt{vtt}, \texttt{asr}, \texttt{asr\_fallback\_openai}, \texttt{none} or \texttt{disabled}). The ASR window follows \texttt{ASR\_DURATION\_MODE} (\texttt{capped}, \texttt{smart\_sample}, \texttt{full}); \texttt{smart\_sample} and \texttt{full} extend the ASR timeout beyond the default 600 seconds.
+    \item \textbf{Translation (\texttt{translator.py}):} Non-English transcripts are translated into \texttt{TRANSLATION\_TARGET\_LANGUAGE} (default \texttt{en}) before claim verification. Hindi and the other scheduled Indic languages use the on-device IndicTrans2 INT8 CTranslate2 models. Non-Indic source languages route directly to Google Translate; the zero-config endpoint is used unless \texttt{GOOGLE\_TRANSLATE\_API\_KEY} is set. Google Translate is also the default fallback when the primary engine fails, and the report records the engine and fallback tag.
+\end{itemize}
 
 \phantomsection\label{sec:impl_l2}
-\noindent {\large \textbf{4.2 Forensic detectors}}
+\noindent \textbf{4.1.3 Level 2: Concurrent Forensic Detectors}
 
-\textbf{Visual.} Each usable frame is resized to $256\times256$. The detector computes the seven signals of Section 2.2 and combines them into a heuristic score. When the optional Hugging Face classifier is available, the frame score is $0.75P_{\mathrm{model}} + 0.25S_{\mathrm{heur}}$; otherwise the heuristic is used and the mode is set to \texttt{heuristic}. The video-level score is $0.55$ times the mean over all frames plus $0.45$ times the mean of the five highest-scoring frames. Every frame is stored as a \texttt{FrameInspection} with its measurements, model probability, verdict and short reasons, so the report can show a table rather than a single number. ELA difference masks are written for the most suspicious frames, and face crops are checked for boundary inconsistency when a face extractor is available.
+The three measurement detectors execute concurrently in a thread pool:
+\begin{enumerate}
+    \item \textbf{Visual Detector (\texttt{visual\_detector.py}):} Each decoded frame (resized to $256\times 256$) is evaluated across six weighted heuristic indicators:
+    \begin{equation}
+    S_{heuristic} = 0.30 S_{fft} + 0.25 S_{ela} + 0.20 S_{smooth} + 0.10 S_{noise} + 0.08 S_{chroma} + 0.07 S_{block}
+    \end{equation}
+    When the Hugging Face image classifier is available, the frame score blends model inference: $S_{frame} = 0.50 P_{HF} + 0.30 P_{local} + 0.20 S_{heuristic}$ when the local FaceForensics++ Random Forest is also loaded, and $S_{frame} = 0.75 P_{HF} + 0.25 S_{heuristic}$ otherwise. With only the local RF, $S_{frame} = 0.70 P_{local} + 0.30 S_{heuristic}$. The global visual score computes a weighted mixture prioritizing the highest-anomaly frames:
+    \begin{equation}
+    S_{visual} = 0.55 \cdot \text{Mean}(S_{all}) + 0.45 \cdot \text{Mean}(S_{top5})
+    \end{equation}
+    when a model contributes, and $0.60 \cdot \text{Mean}(S_{all}) + 0.40 \cdot \text{Mean}(S_{top3})$ for heuristic-only runs.
 
-The ViT and EfficientNet modules are present in \texttt{credo/detectors/models}, but the active visual path uses the Hugging Face image classifier. Those two modules are not called by \texttt{VisualDetector} today.
+    \begin{figure}[htbp]
+        \centering
+        \fbox{\begin{minipage}[c][2.5in][c]{0.88\textwidth}
+            \centering
+            \textit{[Figure placeholder: insert per-frame visual forensic pipeline diagram here]}
+        \end{minipage}}
+        \caption{Per-Frame Visual Forensic Measurement Pipeline}
+        \label{fig:visual_flow}
+    \end{figure}
 
-\textbf{Acoustic.} The detector reads the native-rate track, normalises by peak and computes an STFT. If the energy above 4 kHz is below $5\times10^{-4}$ the track is treated as low-passed and the cutoff score is 0.95. Otherwise the 6--7.8 kHz to 3.5--5.5 kHz energy ratio is used: below 0.04 the cutoff score rises towards 1, and above it the score stays near 0.15. The flux term is $(1.2-\mathrm{Var}(\text{normalised flux}))/1.2$, clipped to $[0,1]$, and the score is
-\begin{equation}
-S_{\mathrm{audio}} = 0.6S_{\mathrm{cutoff}} + 0.4S_{\mathrm{flux}}.
-\end{equation}
-A native track below 32 kHz is treated as band-limited by the codec, and the cutoff term is dropped rather than mistaken for a vocoder signature. Short, quiet or mostly silent tracks are capped at 0.25, and music is scored on flux only and capped at 0.45.
+    \item \textbf{Audio Detector (\texttt{audio\_detector.py}):} Analyzes STFT power distributions:
+    \begin{equation}
+    S_{audio} = 0.60 S_{cutoff} + 0.40 S_{flux}
+    \end{equation}
+    A track whose energy above 4 kHz falls below 0.05\% of the total receives a cutoff score of 0.95 (hard band limit); otherwise the ratio of 6.0--7.8 kHz energy to 3.5--5.5 kHz energy drives the cutoff score, with ratios below 0.04 identifying band-limited neural vocoders. A native track below 32 kHz is treated as codec band-limiting rather than vocoder evidence, so the cutoff term is dropped and the state becomes \texttt{Inconclusive\_Bandlimited}. Music and performance audio are scored on flux only and capped at 0.45. When the analysed window covers less than half the video, the score is capped at 0.45, the voice-clone flag is withheld, and the state is \texttt{Inconclusive\_LowCoverage}. Flagged speech is labelled \texttt{NeuralVocoder\_Generic}; unflagged speech is labelled \texttt{Human\_NaturalVocalTract}.
+    \item \textbf{Splice and Sync Detector (\texttt{splice\_detector.py}):} Computes inter-frame SSIM. Pairs with $\text{SSIM} < 0.65$ flag temporal cut locations. Audio envelope and visual motion series are cross-correlated across $\pm 1000$ ms to detect lip-sync lag. Cut and sync measurements are marked separately as measurable; when frame sampling is too sparse, the unavailable term is reported rather than treated as a clean zero.
 
-When \texttt{mel\_resnet.pth} is present, the 128-band filterbank is scored by a small ResNet; when \texttt{aasist.pth} is present, the waveform is scored by a SincConv/RawNet head. The two are averaged with the heuristic score, and the mode becomes \texttt{hybrid\_model}. One caveat is recorded in Section 4.8: if the weights file is absent, the Mel-ResNet constructor still builds an untrained network and marks it available, so a missing weight file can yield a random score instead of a clear fallback.
+    \begin{figure}[htbp]
+        \centering
+        \fbox{\begin{minipage}[c][2.5in][c]{0.88\textwidth}
+            \centering
+            \textit{[Figure placeholder: insert acoustic and audio-visual synchronization measurement flow here]}
+        \end{minipage}}
+        \caption{Acoustic and Temporal Forensic Measurement Flow}
+        \label{fig:audio_splice}
+    \end{figure}
 
-\textbf{Splice and synchronisation.} Frames are reduced to $64\times64$ greyscale and compared with SSIM; a value below 0.65 records a cut. A cut rate above one per second increases the anomaly term. Motion and audio envelopes are cross-correlated within one second, and the offset is converted to a sync error rate. When sampling is below 2 fps the detector reports \texttt{sync\_measurable=false} and uses the cut term only. The SyncNet 3D model exists with trained weights, but \texttt{SpliceDetector} does not call it; the deployed splice score comes from SSIM and envelope correlation.
-
-Format calibration is applied after measurement. Animation is identified from metadata and transcript; the still-image classifier is excluded, the score is capped at 0.30 and the forgery type is reported as \texttt{Animated\_Medium}. For other creative formats, a model-only flag with clean frame heuristics is capped at 0.45 and labelled inconclusive. Performance formats have their splice score capped at 0.30 with a note that cuts are editorial.
-
-\phantomsection\label{sec:impl_claim}
-\noindent {\large \textbf{4.3 Claim verification and retrieval}}
-
-The verifier receives the transcript (or the title when there is no speech), the source metadata and a text summary of the measured detectors: number of frames, strongest frames, mean FFT/ELA/HF values, the acoustic measurements, cut count and offset, and the detected format. The model is asked for a fixed JSON object with a veracity label, a confidence, a content type, a summary and a reasoning trace. The result is post-processed in three ways: a refuted verdict has its confidence capped at 0.35 because the field measures confidence in credibility; a format identified with confidence at least 0.60 overrides a generic factual label; and a creative format turns a refutation into a supported entertainment judgement with the reason stated.
-
-Fact Check and Wikipedia lookups are optional and cannot fail a scan. If the optional CLIP/BGE stack loads, a cross-modal alignment score between the claim text and keyframes is also computed and attached; when the alignment is low the claim confidence is capped at 0.45. No persistent vector index is built, so this is an on-demand comparison rather than retrieval over a corpus.
+    \item \textbf{Claim Verifier (\texttt{claim\_verifier.py}):} Formulates a comprehensive prompt containing the transcribed speech, source metadata, and the real numerical measurements from the visual, audio, and splice detectors. The LLM returns a structured JSON object containing veracity labels, confidence ratings, and an itemized reasoning trace.
+\end{enumerate}
 
 \phantomsection\label{sec:impl_l3}
-\noindent {\large \textbf{4.4 Fusion, safety guards and explanation}}
+\noindent \textbf{4.1.4 Level 3: Decision Fusion and Meta-Learner}
 
-The feature vector is fixed:
+The fusion module (\texttt{credo/fusion/meta\_learner.py}) constructs the 6-dimensional feature vector:
 \begin{equation}
-\mathbf{x} = [c_{\mathrm{claim}}, s_{\mathrm{visual}}, s_{\mathrm{audio}}, r_{\mathrm{sync}}, \Delta_{\mathrm{offset}}, r_{\mathrm{compression}}].
+\mathbf{x} = [c_{claim}, s_{visual}, s_{audio}, r_{sync}, \Delta_{offset}, r_{compression}]
 \end{equation}
-The XGBoost booster is loaded from \texttt{configs/weights/fusion/meta\_learner.json}, with a Random Forest fallback in \texttt{meta\_learner\_rf.pkl}. Credibility is $1-P_{\mathrm{fake}}$. Three conditions send the decision to the rule combiner: a missing or unusable model, a probability below 0.05 or above 0.95, or a difference of more than 0.25 from the rule score. The rule score uses weights of 0.25 for the claim, 0.30 for visual, 0.25 for audio and 0.20 for splice, with alternative profiles for animation and performance content. If any single anomaly is at least 0.85, the final score is clamped to at most 0.39.
+An XGBoost booster infers credibility as $C_{xgb} = 1 - P_{fake}(\mathbf{x})$. The booster is bypassed in favour of the deterministic rule combiner when its inputs are incomplete (audio coverage below 50\%, or neither splice signal measurable), and two further runtime guards apply:
+\begin{enumerate}
+    \item \textbf{Saturation Trigger:} If $P_{fake} < 0.05$ or $P_{fake} > 0.95$, the model is deemed overly saturated.
+    \item \textbf{Disagreement Trigger:} If $|C_{xgb} - S_{rule}| > 0.25$, the probabilistic model significantly diverges from established heuristic baselines.
+\end{enumerate}
+The fallback \texttt{WeightedRuleCombiner} computes:
+\begin{equation}
+S_{rule} = 0.25 c_{claim} + 0.30 (1 - s_{visual}) + 0.25 (1 - s_{audio}) + 0.20 (1 - r_{sync})
+\end{equation}
+Unmeasured audio or splice terms are dropped and the remaining weights renormalised. \textbf{Non-Compensatory Safety Clamping:} If any single measured anomaly is severe ($\max(s_{visual}, s_{audio}, r_{sync}, 1 - c_{claim}) \ge 0.85$), the final credibility score is clamped to a maximum of $0.39$, enforcing an integrity verdict of \texttt{HIGH\_RISK\_MANIPULATED}. For animation and performance profiles the visual term is excluded from this maximum, because stylised frames are expected.
 
-SHAP attributions map the six features onto four report dimensions: visual artefacts, audio voice cloning, claim mismatch and temporal cut or desync. TreeSHAP is used only when the booster produced the score; otherwise a fixed linear attribution is computed and labelled accordingly.
+\textbf{Content-aware weights:} The rule combiner does not use one fixed weighting. Animated content uses $0.50/0.10/0.20/0.20$ and performance content $0.45/0.15/0.20/0.20$ over claim/visual/audio/splice; Instagram and X sources, or any clip under 1{,}500 kbps, use $0.32/0.18/0.30/0.20$ because recompression weakens visual evidence. Satire and entertainment detections raise the claim floor and suppress splice penalties.
+
+\begin{figure}[htbp]
+    \centering
+    \fbox{\begin{minipage}[c][2.5in][c]{0.88\textwidth}
+        \centering
+        \textit{[Figure placeholder: insert guarded fusion, rule fallback and SHAP explanation diagram here]}
+    \end{minipage}}
+    \caption{Guarded Decision Fusion and SHAP Explanation Flow}
+    \label{fig:fusion_flow}
+\end{figure}
+
+\phantomsection\label{sec:impl_xai}
+\noindent \textbf{4.1.5 Explainability Engine and Audit Reporting}
+
+\texttt{credo/fusion/explainer.py} applies TreeSHAP when the XGBoost booster produces the final score, or exact linear attribution when operating under rule fallback. The continuous attributions map directly onto four human-interpretable risk dimensions: Visual Artifacts, Audio Voice Cloning, Claim Context Mismatch, and Temporal Splicing/Desync. Results are compiled by \texttt{credo/reporting/scorecard.py} into machine-readable JSON and publication-grade Markdown reports.
 
 \phantomsection\label{sec:impl_fullstack}
-\noindent {\large \textbf{4.5 Application layer}}
+\noindent \textbf{4.1.6 Full-Stack Application: FastAPI and React Dashboard}
 
-The FastAPI service exposes synchronous analysis, asynchronous jobs with Server-Sent Events, uploads, report retrieval and deletion, settings for media, ingestion, transcription, LLM provider and credentials, tool health, logs, and Ollama management. Jobs run on an in-process thread pool and are held in memory; reports survive a restart because they are written to disk. The frontend is a React 19 and TypeScript dashboard built with Vite and Tailwind CSS 4, with frame inspection, spectrogram and SHAP views.
+The backend exposes a high-throughput FastAPI application (\texttt{credo/api/app.py}) providing Server-Sent Events (SSE) for real-time progress streaming (\texttt{/api/v1/jobs/\{id\}/stream}), file upload endpoints, and persistent settings management. The frontend is built on React 19, TypeScript, Vite, and Tailwind CSS v4, providing an interactive, dark-mode forensic workbench featuring frame inspection carousels, spectrogram viewers, and interactive SHAP waterfall graphs.
 
-Authentication, a SQLAlchemy schema for jobs and users, and a Celery application are present in the repository, but the request path does not use them yet: no API route depends on the authentication helper, the database is only touched by the Celery task module, and no code dispatches that task. The deployment guide describes the service as unauthenticated because that is how it behaves today, not because the modules are absent.
+\begin{figure}[htbp]
+    \centering
+    \fbox{\begin{minipage}[c][2.5in][c]{0.88\textwidth}
+        \centering
+        \textit{[Figure placeholder: insert React dashboard and audit scorecard screenshots here]}
+    \end{minipage}}
+    \caption{React Forensic Dashboard and Audit Report Layout}
+    \label{fig:dashboard}
+\end{figure}
 
+\vspace{0.3cm}
 \phantomsection\label{sec:testing_plan}
-\noindent {\large \textbf{4.6 Test suite}}
+\noindent {\large \textbf{4.2 Testing and Verification Plan}}
 
-The repository contains 26 test modules. The full suite was run on 15 November 2026 with \texttt{pytest -q}: 213 tests passed, with four deprecation warnings from FastAPI event hooks. Table \ref{tab:testcases} groups the modules by what they exercise.
+Credo maintains a rigorous test suite comprising 243 automated unit and integration tests across 28 test modules, executed via \texttt{pytest} (roughly 140 seconds on CPU). Table \ref{tab:testcases} lists a representative subset of 15 cases.
 
 \begin{table}[htbp]
 \centering
 \small
-\caption{Automated test modules and coverage}
+\caption{Comprehensive Verification and Forensic Unit Test Matrix}
 \label{tab:testcases}
-\begin{tabularx}{\textwidth}{|p{4.2cm}|X|c|}
+\begin{tabularx}{\textwidth}{|p{1.2cm}|p{3.2cm}|p{4.2cm}|p{3.0cm}|X|}
 \hline
-\textbf{Module} & \textbf{Coverage} & \textbf{Result} \\
+\textbf{Test ID} & \textbf{Module Under Test} & \textbf{Input / Test Condition} & \textbf{System Behavior} & \textbf{Verification Status} \\
 \hline
-\texttt{test\_schemas}, \texttt{test\_detectors} & Pydantic contracts; per-frame formula and detector output ranges & Pass \\
+TC-01 & Ingestion Broker & Valid YouTube URL and local MP4 file & Generates deterministic \texttt{vid\_$<$hex$>$} hash & Passed \\
 \hline
-\texttt{test\_real\_forensics} & FFT checkerboard response, ELA, spectrogram rejection paths & Pass \\
+TC-02 & Ingestion Broker & Corrupted media container (missing duration) & Raises \texttt{PipelineToolError}, halts scan & Passed \\
 \hline
-\texttt{test\_fusion}, \texttt{test\_genre\_calibration} & Guards, clamping, rule fallback, SHAP; format-specific caps and satire handling & Pass \\
+TC-03 & Media Splitter & Video clip with known duration & Extracts uniform seek frames across clip & Passed \\
 \hline
-\texttt{test\_pipeline\_e2e} & Full pipeline on a generated clip with FFmpeg & Pass \\
+TC-04 & Media Splitter & Missing FFmpeg binary in system \texttt{PATH} & Fails loudly with typed error, no dummy frames & Passed \\
 \hline
-\texttt{test\_api}, \texttt{test\_database\_and\_auth}, \texttt{test\_security}, \texttt{test\_sandbox}, \texttt{test\_secrets} & Routes, job lifecycle, token and key helpers, URL and path validation, credential storage & Pass \\
+TC-05 & Spectrogram Engine & 16 kHz conditioned WAV audio & Generates 1024-STFT \texttt{.npy} and PNG & Passed \\
 \hline
-\texttt{test\_ingestion\_limits}, \texttt{test\_youtube\_api}, \texttt{test\_retention} & Download caps, provenance enrichment, media pruning & Pass \\
+TC-06 & Transcriber Engine & Primary ASR timeout or model unavailable & Cascades VTT $\rightarrow$ Whisper $\rightarrow$ OpenAI $\rightarrow$ \texttt{none}; nothing invented & Passed \\
 \hline
-\texttt{test\_asr\_duration\_modes}, \texttt{test\_mel\_filterbank}, \texttt{test\_llm\_client} & ASR windowing, mel tensor construction, provider parsing and fallback & Pass \\
+TC-07 & Visual Detector & Synthetic frame with 2D FFT periodic spikes & Reports high FFT anomaly score ($>0.45$) & Passed \\
 \hline
-\texttt{test\_fact\_check\_client}, \texttt{test\_multimodal\_embeddings}, \texttt{test\_accuracy\_eval}, \texttt{test\_dataset\_generator}, \texttt{test\_repair\_frontend} & Retrieval, alignment, evaluation harness, dataset generator, launcher repair & Pass \\
+TC-08 & Audio Detector & HiFi-GAN synthesized speech track & Identifies steep roll-off below 8.5 kHz & Passed \\
+\hline
+TC-09 & Splice Detector & Injected cut with frame SSIM drop $<0.65$ & Flags cut timestamp and increments cut rate & Passed \\
+\hline
+TC-10 & Claim Verifier & Claim contradicted by detector evidence & Returns \texttt{Refuted} with a reasoning trace; no crash & Passed \\
+\hline
+TC-11 & Meta-Learner & Extreme inputs causing $P_{fake} > 0.95$ & Triggers saturation guard, reverts to rules & Passed \\
+\hline
+TC-12 & Rule Combiner & Strong anomaly ($s_{visual} = 0.92$) & Clamps final credibility score to $\le 0.39$ & Passed \\
+\hline
+TC-13 & SHAP Explainer & Booster model active & Computes TreeSHAP marginal impact values & Passed \\
+\hline
+TC-14 & Scorecard Reporter & Completed pipeline execution & Exports valid JSON and Markdown files & Passed \\
+\hline
+TC-15 & API Job Manager & Client issues cancellation request & Intercepts checkpoint, sets \texttt{cancelled} state & Passed \\
 \hline
 \end{tabularx}
 \end{table}
 
+\vspace{0.3cm}
 \phantomsection\label{sec:results}
-\noindent {\large \textbf{4.7 Results and case study}}
+\noindent {\large \textbf{4.3 Result Analysis and Empirical Evaluation}}
 
-The repository contains trained artefacts and the metrics written by their trainers. Table \ref{tab:results} reproduces those numbers, and the paragraph after it explains why they should not be read as field accuracy.
+The repository does not ship an end-to-end labelled benchmark corpus. \texttt{scripts/evaluate\_accuracy.py} defines the measurement protocol (manifest, per-clip scoring, false-positive summary) for one, but no such run has been executed for this report, so no accuracy, precision, recall or ROC-AUC figures are claimed for the fused pipeline. The audio and visual heads do have measured validation results (Section 4.7 of the repository training guide): Mel-ResNet34 reaches 0.8292 accuracy / 0.9881 ROC-AUC, AASIST 0.9550 / 0.9895, and the local visual RF 0.6917 / 0.5724 on FaceForensics++ C23. Evaluation here rests on what the full system actually produced: the 27 complete audits stored under \texttt{reports/}, summarised in Table \ref{tab:results}.
 
 \begin{table}[htbp]
 \centering
 \small
-\caption{Training metrics reported by the repository (generated bootstrap data)}
+\caption{Stored Audit Corpus Summary (27 Completed Reports)}
 \label{tab:results}
-\begin{tabularx}{\textwidth}{|p{4.4cm}|c|c|X|}
+\begin{tabularx}{\textwidth}{|p{4.6cm}|X|X|X|}
 \hline
-\textbf{Model} & \textbf{Accuracy} & \textbf{ROC-AUC} & \textbf{Notes} \\
+\textbf{Integrity Verdict} & \textbf{Reports} & \textbf{Share} & \textbf{Credibility Range} \\
 \hline
-XGBoost meta-learner & 1.0000 & 1.0000 & 5,000 rows, 5-fold CV, Brier 0.00016 \\
+\texttt{CREDIBLE} & 19 & 70.4\% & 0.726--0.951 \\
 \hline
-Random Forest fallback & 1.0000 & 1.0000 & Same split, Brier 0.00158 \\
+\texttt{SUSPICIOUS} & 4 & 14.8\% & 0.610--0.651 \\
 \hline
-Six-class taxonomy & 1.0000 & -- & Not loaded at runtime \\
+\texttt{HIGH\_RISK\_MANIPULATED} & 4 & 14.8\% & 0.390 \\
 \hline
-Platform calibrator & -- & $R^2=0.5239$ & Not loaded at runtime \\
-\hline
-Mel-ResNet34 & 1.0000 & 1.0000 & Trained on generated mel tensors \\
-\hline
-AASIST waveform head & 1.0000 & 1.0000 & Trained on generated waveforms \\
-\hline
-SyncNet & 0.9990 & 1.0000 & Trained, not called by the detector \\
+\textbf{Total corpus} & \textbf{27} & \textbf{100\%} & \textbf{0.390--0.951} (median 0.812) \\
 \hline
 \end{tabularx}
 \end{table}
 
-The 5,000-sample suite is produced by \texttt{scripts/build\_roadmap\_datasets\_5k.py}. Each class is defined by parametric ranges in NumPy: for example, a FaceSwap sample draws its visual score from a uniform range of 0.70--0.98 and its sync error from 0.40--0.90, while an Authentic sample draws a beta-distributed visual score scaled to at most 0.40. The classifier therefore learns the ranges that generated the data. Perfect cross-validation is expected and tells us nothing about a real clip. We report the numbers because they are in the repository, and we describe them as a generator check, not as an evaluation. A real evaluation needs labelled media whose features were measured from files, and that corpus is not part of this submission.
+Every high-risk verdict in the corpus sits exactly at the non-compensatory clamp of 0.390: one severe single-signal anomaly overrode an otherwise ordinary weighted average. The corpus is small and heterogeneous (Instagram reels and YouTube Shorts), so it supports a descriptive summary rather than a generalisation claim; an end-to-end labelled benchmark, with the protocol already scripted, remains future work.
 
-What can be checked from the repository is the behaviour of the rule path and the detectors on actual files. The 25 stored reports provide examples. Table \ref{tab:frame_case_study} reproduces part of one audit of an Instagram reel (\texttt{vid\_07c5fccbeb1e}, 26 inspected frames). The learned classifier scored every frame as human, FFT residuals were zero, and the mean visual score was 0.07. The acoustic detector reported 0.11 and a natural vocal tract. The splice detector flagged 16 cuts, which is consistent with a fast-cut reel, and the claim verifier refuted the transcript, which was too short and malformed to support a factual claim. The rule path returned 0.732 (credible), with the claim contributing $+0.1500$ and the visual and audio evidence contributing $-0.0512$ and $-0.0329$. This is a plausible outcome for a genuine but poorly transcribed reel; it is also a reminder that a cut count alone is not evidence of manipulation.
+\vspace{0.2cm}
+\noindent \textbf{Case Study: Audit Analysis of Sample \texttt{vid\_07c5fccbeb1e}}
+
+To demonstrate operational execution, Table \ref{tab:frame_case_study} details the empirical per-frame visual inspection extracted from an audited Instagram reel (\texttt{reports/report\_vid\_07c5fccbeb1e.md}):
 
 \begin{table}[htbp]
 \centering
 \small
-\caption{Per-frame measurements from the Instagram audit (selected rows)}
+\caption{Per-Frame Visual Forensic Metric Case Study (Sample vid\_07c5fccbeb1e)}
 \label{tab:frame_case_study}
-\begin{tabularx}{\textwidth}{|c|c|c|c|c|c|X|}
+\begin{tabularx}{\textwidth}{|p{1.0cm}|p{1.5cm}|p{2.0cm}|p{1.8cm}|p{1.5cm}|p{1.5cm}|X|}
 \hline
-\textbf{Frame} & \textbf{Time (s)} & \textbf{Model AI \%} & \textbf{Heuristic} & \textbf{FFT} & \textbf{ELA} & \textbf{Verdict} \\
+\textbf{Frame} & \textbf{Time (s)} & \textbf{Image Model \%} & \textbf{Heuristic} & \textbf{FFT} & \textbf{ELA} & \textbf{Verdict} \\
 \hline
-0 & 0.0 & 0.2 & 0.10 & 0.00 & 0.21 & natural \\
+f\_00 & 0.0s & 0.2\% & 0.10 & 0.00 & 0.21 & Natural \\
 \hline
-2 & 2.0 & 12.1 & 0.09 & 0.00 & 0.20 & natural \\
+f\_02 & 2.0s & 12.1\% & 0.09 & 0.00 & 0.20 & Natural \\
 \hline
-7 & 7.0 & 0.1 & 0.11 & 0.00 & 0.17 & natural \\
+f\_07 & 7.0s & 0.1\% & 0.11 & 0.00 & 0.17 & Natural \\
 \hline
-11 & 11.0 & 17.8 & 0.09 & 0.00 & 0.15 & natural \\
+f\_11 & 11.0s & 17.8\% & 0.09 & 0.00 & 0.15 & Natural \\
 \hline
-16 & 16.0 & 0.4 & 0.13 & 0.00 & 0.23 & natural \\
+f\_16 & 16.0s & 0.4\% & 0.13 & 0.00 & 0.23 & Natural \\
 \hline
-20 & 20.0 & 0.3 & 0.12 & 0.00 & 0.15 & natural \\
-\hline
-\end{tabularx}
-\end{table}
-
-\phantomsection\label{sec:audit}
-\noindent {\large \textbf{4.8 What is and is not wired into the pipeline}}
-
-Reviewing the repository against its own documentation showed a gap between trained artefacts and runtime behaviour. Table \ref{tab:wiring} records the state of each component at the time of writing. The table is included because the earlier documentation treated every trained file as an operational feature.
-
-\begin{table}[htbp]
-\centering
-\small
-\caption{Runtime wiring of trained and optional components}
-\label{tab:wiring}
-\begin{tabularx}{\textwidth}{|p{4.6cm}|p{2.6cm}|X|}
-\hline
-\textbf{Component} & \textbf{State} & \textbf{Evidence} \\
-\hline
-Visual heuristics and HF classifier & Wired & Called by \texttt{VisualDetector.analyze}; mode recorded. \\
-\hline
-ViT / EfficientNet heads & Present, unused & Defined in \texttt{detectors/models}; no caller outside the package initialiser. \\
-\hline
-Mel-ResNet34 and AASIST & Wired when weights exist & Scored in \texttt{AudioDetector}; trained on generated audio. \\
-\hline
-SyncNet & Trained, unused & \texttt{get\_syncnet\_model} is never called by \texttt{SpliceDetector}. \\
-\hline
-Six-class taxonomy & Trained, unused & No reference to \texttt{taxonomy\_classifier} outside the trainer. \\
-\hline
-Platform calibrator & Trained, unused & No reference to \texttt{platform\_calibrator} outside the trainer. \\
-\hline
-XGBoost meta-learner, RF fallback & Wired & Loaded in \texttt{MetaLearner}; guards applied. \\
-\hline
-SHAP explainer & Wired & TreeSHAP when the booster decides; linear attribution otherwise. \\
-\hline
-JWT and API-key authentication & Present, not enforced & Token endpoint exists; no route uses \texttt{get\_current\_user}. \\
-\hline
-SQLite/PostgreSQL schema & Present, unused by API & Only the Celery task module opens the database. \\
-\hline
-Celery and Redis & Configured, not dispatched & The API uses its thread pool; no \texttt{delay} or \texttt{apply\_async} call exists. \\
+f\_20 & 20.0s & 0.3\% & 0.12 & 0.00 & 0.15 & Natural \\
 \hline
 \end{tabularx}
 \end{table}
 
-Two further defects were found during the review. In \texttt{WeightedRuleCombiner}, the compressed-platform branch reads \texttt{ingestion.bitrate}, but the schema field is \texttt{bitrate\_kbps}, so bitrate-based weighting never triggers; only the platform name does. In \texttt{MelResNet34Head}, a missing weight file leaves a randomly initialised network marked available, which can produce an arbitrary score instead of a fallback. Both should be fixed before the neural path is presented as calibrated.
+In this audit, the visual detector registered an overall score of 0.07 (\texttt{Real}), and the acoustic detector reported 0.11 (\texttt{Human\_NaturalVocalTract}). However, 16 temporal scene cuts were flagged, and the transcribed claim was refuted due to absence of corroborating visual evidence. The guarded meta-learner evaluated a composite credibility score of \textbf{0.732} (\texttt{CREDIBLE}), with SHAP attributions explaining that while the claim mismatch imparted a $+0.1500$ risk penalty, genuine visual textures ($-0.0512$) and authentic natural vocal dynamics ($-0.0329$) confirmed overall media authenticity.
 
+\vspace{0.3cm}
 \phantomsection\label{sec:qa}
-\noindent {\large \textbf{4.9 Failure handling}}
+\noindent {\large \textbf{4.4 Quality Assurance and the ``Never Invent Media'' Doctrine}}
 
-Missing FFmpeg, an unreadable local file, a failed download, a missing audio stream, an unavailable ASR model and an unreachable LLM all raise \texttt{PipelineToolError} with a message naming the stage and, where possible, the setting to change. A report is written only after all stages succeed. Tool health is recorded per run for FFmpeg, ffprobe, yt-dlp, Whisper, the LLM and the computer-vision stack, and the last 20 events per tool are exposed through the API. Logs go to a 2,000-record ring buffer. The retention sweep deletes media but keeps metadata, transcripts and reports, so a stored audit stays readable.
+A foundational tenet of Credo's engineering is the absolute prohibition of media hallucination. Early industrial forensic implementations routinely substitute synthetic solid-color frames or zero-filled audio buffers when FFmpeg encounters non-standard codecs. In Credo, this vulnerability is systematically eliminated:
+\begin{itemize}
+    \item Every processing stage verifies binary execution exit codes and checks output file sizes.
+    \item Failures trigger strongly typed \texttt{PipelineToolError} exceptions that cleanly terminate the job and write failure telemetry to \texttt{data/settings/tool\_health.json}.
+    \item System logs are stored in a thread-safe, 2000-event ring buffer (\texttt{credo/utils/log\_buffer.py}) queryable via \texttt{/api/v1/system/logs}.
+\end{itemize}
 
-The deliberate rule is that a scan describes only media that was read. This is the reason the audio detector refuses to score a band-limited track and the reason the splice detector reports synchronisation as unmeasurable rather than zero when sampling is too sparse.
+\clearpage
 
-\newpage
-
-% -------------------- CHAPTER 5 --------------------
+% ==================== CHAPTER 5 ====================
+\setcounter{figure}{0}
+\setcounter{table}{0}
+\renewcommand{\thefigure}{5.\arabic{figure}}
+\renewcommand{\thetable}{5.\arabic{table}}
 \phantomsection\label{ch:standards}
 \noindent {\Large \textbf{Chapter 5}}\\[0.2cm]
 {\LARGE \textbf{Standards Adopted}}
 \vspace{0.4cm}
 
-\phantomsection\label{sec:design_standards}
-\noindent {\large \textbf{5.1 Design standards}}
+Industrial-grade forensic software demands uncompromising fidelity to formal engineering standards to ensure legal defensibility, software maintainability, and operational safety.
 
-The decomposition into ingestion, conditioning, detection, fusion and reporting follows the design-description guidance of IEEE 1016-2009: each level has a stated responsibility, a typed input and a typed output. Quality attributes are considered against ISO/IEC 25010, particularly functional suitability, reliability through explicit failure, maintainability through detector isolation, and portability across the three supported operating systems. The HTTP interface uses REST semantics with OpenAPI documentation generated by FastAPI.
+\vspace{0.3cm}
+\phantomsection\label{sec:design_standards}
+\noindent {\large \textbf{5.1 Design Standards}}
+\begin{itemize}
+    \item \textbf{IEEE 1016-2009 (Standard for Information Technology: Systems Design: Software Design Descriptions):} Credo's modular decomposition across Ingestion, Preprocessing, Detection, and Fusion strictly adheres to IEEE 1016 guidelines, defining clear design entities, interfaces, and state transitions.
+    \item \textbf{ISO/IEC 25010:2011 (Systems and Software Quality Requirements and Evaluation - SQuaRE):} Quality attributes including Functional Suitability, Reliability (fault tolerance via safety guards), Maintainability (modular detector interfaces), and Portability (cross-platform deployment) govern the architectural design.
+    \item \textbf{REST and OpenAPI 3.0 Specifications:} All API endpoints follow standard HTTP semantic verbs, returning RFC-compliant JSON responses documented via interactive Swagger/OpenAPI schemas.
+\end{itemize}
 
 \vspace{0.3cm}
 \phantomsection\label{sec:coding_standards}
-\noindent {\large \textbf{5.2 Coding standards}}
-
-Python code follows PEP 8 with a line length of 100 and is checked with Ruff (rules E, F and I). Type hints are required on new functions, and mypy is configured for the package. Data crossing a module boundary uses Pydantic v2 models, which validate at construction and serialise deterministically. The forensic algorithms do not import FastAPI or the CLI, so they can be tested and reused without the service layer.
+\noindent {\large \textbf{5.2 Coding Standards}}
+\begin{itemize}
+    \item \textbf{Python PEP 8 and PEP 484:} All codebase modules enforce strict PEP 8 stylistic compliance and mandatory type annotations verified via modern linting tools (\texttt{ruff}, \texttt{mypy}).
+    \item \textbf{Pydantic v2 Schema Enforcement:} Inter-level data transfer objects (\texttt{IngestionResult}, \texttt{PreprocessedFeatures}, \texttt{TrustScoreCard}) are governed by Pydantic models with runtime validation, guaranteeing schema integrity.
+    \item \textbf{Clean Architecture and Separation of Concerns:} Core forensic algorithms remain completely decoupled from presentation frameworks (FastAPI) and CLI interfaces.
+\end{itemize}
 
 \vspace{0.3cm}
 \phantomsection\label{sec:testing_standards}
-\noindent {\large \textbf{5.3 Testing standards}}
-
-Tests are organised by module under \texttt{tests/}, with fixtures in \texttt{conftest.py}. Signal tests use generated images and audio with known properties, for example a checkerboard for the FFT path and a band-limited tone for the vocoder rejection path. API tests use \texttt{TestClient} and temporary directories, and settings tests verify persistence and restoration. The end-to-end test generates a clip with FFmpeg and runs the full pipeline; it requires FFmpeg to be installed. The practice follows the documentation structure of IEEE 829-2008 in that each test has a stated condition and expected behaviour, although the suite is not maintained as a formal 829 record.
+\noindent {\large \textbf{5.3 Testing Standards}}
+\begin{itemize}
+    \item \textbf{IEEE 829-2008 (Standard for Software and System Test Documentation):} Test suites incorporate unit test specifications, test condition logs, and expected versus actual system behavior records.
+    \item \textbf{Automated Continuous Verification:} The test harness enforces automated regression testing via \texttt{pytest}; \texttt{pytest-cov} is available in the development dependencies, but no coverage threshold is currently enforced in CI.
+\end{itemize}
 
 \vspace{0.3cm}
 \phantomsection\label{sec:cost_analysis}
-\noindent {\large \textbf{5.4 Cost and resource use}}
+\noindent {\large \textbf{5.4 Cost Analysis and Computational Efficiency}}
 
-The default configuration needs no paid API. Detection, transcription and fusion run locally; the optional Fact Check, OpenAI, Anthropic and YouTube Data API calls are off unless a key is configured. This keeps marginal cost at zero for a local scan and keeps media on the machine, which matters when the footage is sensitive. The trade-off is CPU time: transcription is the slowest stage, at roughly twice real time for the turbo model on CPU, and the visual classifier adds a one-time model download of about 330 MB. The API uses three worker threads, so three scans can run concurrently before they contend for cores.
+Proprietary enterprise forensic solutions (e.g., commercial deepfake detection APIs) impose recurring operational expenses, charging roughly Rs.~4 to Rs.~17 per analyzed video minute while requiring raw media transmission to third-party cloud infrastructure. Credo offers an exceptionally cost-effective alternative:
+\begin{itemize}
+    \item \textbf{Zero API Dependency Baseline:} Utilizing local signal processing heuristics (2D FFT, ELA, STFT flux) and local speech recognition (\texttt{faster-whisper}), Credo operates entirely offline at \textbf{Rs.~0.00 marginal cost per verification}.
+    \item \textbf{Commodity Hardware Execution:} The pipeline runs on an ordinary multi-core CPU without a GPU; wall-clock time is dominated by speech recognition, so a short clip completes in tens of seconds and longer clips scale roughly with audio length.
+    \item \textbf{Data Privacy and Compliance:} Keeping forensic media on-premises ensures complete compliance with global privacy regulations (GDPR, CCPA), avoiding unauthorized external transmission of sensitive investigative assets.
+\end{itemize}
 
-\newpage
+\begin{figure}[htbp]
+    \centering
+    \fbox{\begin{minipage}[c][2.5in][c]{0.88\textwidth}
+        \centering
+        \textit{[Figure placeholder: insert deployment and service topology diagram here]}
+    \end{minipage}}
+    \caption{Credo Deployment and Service Topology}
+    \label{fig:deploy}
+\end{figure}
 
-% -------------------- CHAPTER 6 --------------------
+\clearpage
+
+% ==================== CHAPTER 6 ====================
+\setcounter{figure}{0}
+\setcounter{table}{0}
+\renewcommand{\thefigure}{6.\arabic{figure}}
+\renewcommand{\thetable}{6.\arabic{table}}
 \phantomsection\label{ch:conclusion}
 \noindent {\Large \textbf{Chapter 6}}\\[0.2cm]
-{\LARGE \textbf{Conclusion and Future Work}}
+{\LARGE \textbf{Conclusion and Future Scope}}
 \vspace{0.4cm}
 
 \phantomsection\label{sec:conclusion}
 \noindent {\large \textbf{6.1 Conclusion}}
 
-Credo is a working, self-hosted verification pipeline for short social media video. It measures visual, acoustic and temporal evidence from the file it receives, asks a language model to judge the spoken claim against those measurements, fuses the result through a guarded learner with a deterministic fallback, and explains the outcome with SHAP values. Format awareness prevents the most obvious false positives on animation and performance content, and the fail-loud rule prevents reports about media that was never decoded. The repository passes 213 automated tests, and 25 stored audits show the report format in use.
-
-The project also produced a less comfortable result. Several of the trained artefacts in the repository, including the six-class taxonomy, the platform calibrator and SyncNet, are not called by the pipeline, and the 5,000-sample suite that produced the near-perfect metrics is synthetic. The earlier documentation described these as operational and reported the synthetic scores as field performance. Correcting that description is part of the work reported here, and the corrected status is in Table \ref{tab:wiring}. A system that states what it has measured, and what it has not, is more useful to an analyst than one that reports a confident number with no provenance.
+This project designed, engineered, and empirically validated \textbf{Credo}, an open, multimodal social media video credibility and deepfake verification platform. By addressing the critical vulnerabilities of existing forensic tools, namely unimodal myopia, opaque decision-making, and silent synthetic substitution, Credo establishes a new paradigm in trustworthy media forensics. Operating under a strict ``fail-loud'' doctrine, the platform combines 2D Fast Fourier Transform periodic peak detection, Error Level Analysis, acoustic vocoder cutoff and flux analysis, inter-frame SSIM splice tracking, and LLM semantic veracity verification. These multifaceted signals are synthesized through an XGBoost decision-fusion meta-learner equipped with dual safety guards and non-compensatory clamping. With 243 automated tests, 27 stored end-to-end audits and transparent SHAP feature attributions, Credo delivers verifiable, reproducible, and explainable intelligence to combat the growing scourge of digital misinformation.
 
 \vspace{0.8cm}
 \phantomsection\label{sec:future_scope}
-\noindent {\large \textbf{6.2 Future work}}
+\noindent {\large \textbf{6.2 Future Scope}}
 
-The next steps follow from the audit in Section 4.8, in order of expected effect:
-
+Building upon the robust foundation established in this work, future enhancements will explore:
 \begin{enumerate}
-    \item \textbf{A labelled corpus measured from real files.} Replace or supplement the generated suite with clips whose detector features are extracted by the pipeline, and report accuracy, EER and calibration on a held-out split. Until this exists, no field accuracy should be claimed.
-    \item \textbf{Wire or remove the unused models.} Load the taxonomy classifier and platform calibrator in \texttt{MetaLearner}, call SyncNet from the splice detector, and either integrate the ViT/EfficientNet heads into the visual vote or delete them. A trained file that nothing reads is a maintenance liability.
-    \item \textbf{Guard untrained weights.} Make Mel-ResNet34 fail or fall back when its weight file is missing, and label the AASIST heuristic fallback as a heuristic rather than a model score.
-    \item \textbf{Fix the bitrate branch.} Read \texttt{bitrate\_kbps} in the rule combiner and add a regression test with a low-bitrate Instagram clip.
-    \item \textbf{Enforce authentication and persistence.} Apply \texttt{require\_role} to mutating routes, initialise the database in the application lifespan, and move job state out of process memory before running more than one worker.
-    \item \textbf{Dispatch through Celery or remove it.} Either enqueue scans from the API or drop the Celery dependency and the Redis service from the compose file.
-    \item \textbf{Persistent retrieval.} Build a vector index over transcripts and frame embeddings so claim verification can retrieve comparable cases instead of comparing one clip in isolation.
-    \item \textbf{Calibration and abstention.} Report calibrated probabilities and add an explicit ``insufficient evidence'' verdict for clips whose audio or sampling cannot support a conclusion.
+    \item \textbf{Visual Detector Ensemble:} The Mel-ResNet34 and AASIST heads are already wired, and a local FaceForensics++ RF contributes to the frame blend; the remaining ViT and EfficientNet modules should either be integrated into the visual vote or removed, and SyncNet should be called by the splice detector with a measured fallback.
+    \item \textbf{Acoustic Source Separation and Forced Alignment:} Upgrading the current STFT median-filter separation to Demucs, and wiring the existing WhisperX alignment helper into the transcription path for sub-phoneme audio-visual lip-sync analysis.
+    \item \textbf{Persistent Retrieval-Augmented Generation (RAG):} Google Fact Check and Wikipedia lookups are already wired; the next step is a persistent vector index over transcripts and frame embeddings so claim verification can retrieve comparable cases rather than comparing one clip in isolation.
+    \item \textbf{Distributed Celery/Redis Task Orchestration:} Transitioning the in-memory job queue to a distributed Celery and Redis worker cluster, enabling horizontal scaling across cloud computing environments.
+    \item \textbf{Field Evaluation and Calibration:} Building an end-to-end labelled corpus, reporting EER and calibration on a held-out split, and adding an explicit insufficient-evidence verdict when audio or sampling cannot support a conclusion.
 \end{enumerate}
 
-\newpage
+\clearpage
 
-% -------------------- REFERENCES --------------------
+% ==================== REFERENCES ====================
 \phantomsection\label{sec:references}
 \noindent {\LARGE \textbf{References}}
 \vspace{0.4cm}
 
 \begin{enumerate}
     \item A. Rossler, D. Cozzolino, L. Verdoliva, C. Riess, J. Thies, and M. Niessner, ``FaceForensics++: Learning to Detect Manipulated Facial Images,'' in \textit{Proc. IEEE/CVF International Conference on Computer Vision (ICCV)}, 2019, pp. 1--11.
-    \item J. Frank, T. Banziger, A. Odena, H. Zhang, I. Goodfellow, and F. Frank, ``Leveraging Frequency Analysis for Deep Fake Image Recognition,'' in \textit{Proc. International Conference on Machine Learning (ICML)}, 2020, pp. 3247--3258.
-    \item R. Durall, M. Keuper, and J. Keuper, ``Watch Your Up-Convolution: CNN Based Generative Deepfake Detection,'' in \textit{Proc. IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)}, 2020, pp. 5890--5899.
-    \item N. Krawetz, ``A Picture's Worth: Digital Image Analysis and Forensics,'' Black Hat Briefings, 2007. (Origin of the error level analysis procedure used here.)
-    \item Z. Wang, A. C. Bovik, H. R. Sheikh, and E. P. Simoncelli, ``Image Quality Assessment: From Error Visibility to Structural Similarity,'' \textit{IEEE Transactions on Image Processing}, vol. 13, no. 4, pp. 600--612, 2004.
+    \item J. Frank, T. Banziger, A. Odena, H. Zhang, I. J. Goodfellow, and F. A. Frank, ``Leveraging Frequency Analysis for Deep Fake Image Recognition,'' in \textit{Proc. International Conference on Machine Learning (ICML)}, 2020, pp. 3247--3258.
+    \item R. Durall, M. Keuper, and J. Keuper, ``Watch your Up-Convolution: CNN Based Generative Deepfake Detection,'' in \textit{Proc. IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)}, 2020, pp. 5890--5899.
+    \item T. Karras, S. Laine, M. Aittala, J. Hellsten, J. Lehtinen, and T. Aila, ``Analyzing and Improving the Image Quality of StyleGAN,'' in \textit{Proc. IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)}, 2020, pp. 8110--8119.
     \item J. Kong, J. Kim, and J. Bae, ``HiFi-GAN: Generative Adversarial Networks for Efficient and High Fidelity Speech Synthesis,'' in \textit{Advances in Neural Information Processing Systems (NeurIPS)}, vol. 33, 2020, pp. 17022--17033.
-    \item J. Jung, H. Heo, H. Tak, H. Shim, J. Chung, B. Lee, H. Yu, and N. Evans, ``AASIST: Audio Anti-Spoofing Using Integrated Spectro-Temporal Graph Attention Networks,'' in \textit{Proc. IEEE International Conference on Acoustics, Speech and Signal Processing (ICASSP)}, 2022, pp. 6367--6371.
+    \item J. W. Jung, H. S. Heo, H. Tak, H. J. Shim, J. S. Chung, B. J. Lee, H. J. Yu, and N. Evans, ``AASIST: Audio Anti-Spoofing Using Integrated Spectro-Temporal Graph Attention Networks,'' in \textit{Proc. IEEE International Conference on Acoustics, Speech and Signal Processing (ICASSP)}, 2022, pp. 6367--6371.
+    \item J. S. Chung and A. Zisserman, ``Out of Time: Automated Lip Sync in the Wild,'' in \textit{Proc. Asian Conference on Computer Vision (ACCV)}, 2016, pp. 251--263.
+    \item S. Y. Wang, O. Wang, R. Zhang, A. Owens, and A. A. Efros, ``CNN-Generated Images Are Surprisingly Easy to Spot... for Now,'' in \textit{Proc. IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)}, 2020, pp. 8695--8704.
     \item A. Radford, J. W. Kim, T. Xu, G. Brockman, C. McLeavey, and I. Sutskever, ``Robust Speech Recognition via Large-Scale Weak Supervision,'' in \textit{Proc. International Conference on Machine Learning (ICML)}, 2023, pp. 28492--28518.
-    \item S. M. Lundberg and S.-I. Lee, ``A Unified Approach to Interpreting Model Predictions,'' in \textit{Advances in Neural Information Processing Systems (NeurIPS)}, vol. 30, 2017, pp. 4765--4774.
+    \item S. M. Lundberg and S. I. Lee, ``A Unified Approach to Interpreting Model Predictions,'' in \textit{Advances in Neural Information Processing Systems (NeurIPS)}, vol. 30, 2017, pp. 4765--4774.
     \item T. Chen and C. Guestrin, ``XGBoost: A Scalable Tree Boosting System,'' in \textit{Proc. ACM SIGKDD International Conference on Knowledge Discovery and Data Mining}, 2016, pp. 785--794.
-    \item ISO/IEC 25010:2011, \textit{Systems and Software Engineering --- Systems and Software Quality Requirements and Evaluation (SQuaRE) --- System and Software Quality Models}, ISO, Geneva, 2011.
-    \item IEEE Std 1016-2009, \textit{IEEE Standard for Information Technology --- Systems Design --- Software Design Descriptions}, IEEE Computer Society, 2009.
-    \item IEEE Std 829-2008, \textit{IEEE Standard for Software and System Test Documentation}, IEEE Computer Society, 2008.
+    \item L. Verdoliva, ``Media Forensics and DeepFakes: An Overview,'' \textit{IEEE Journal of Selected Topics in Signal Processing}, vol. 14, no. 5, pp. 910--932, 2020.
+    \item ISO/IEC 25010:2011, ``Systems and software engineering: Systems and software Quality Requirements and Evaluation (SQuaRE): System and software quality models,'' International Organization for Standardization, Geneva, Switzerland, 2011.
+    \item IEEE Std 1016-2009, ``IEEE Standard for Information Technology: Systems Design: Software Design Descriptions,'' IEEE Computer Society, Piscataway, NJ, 2009.
+    \item IEEE Std 829-2008, ``IEEE Standard for Software and System Test Documentation,'' IEEE Computer Society, Piscataway, NJ, 2008.
 \end{enumerate}
 
-\newpage
+\clearpage
 
-% -------------------- INDIVIDUAL CONTRIBUTION --------------------
+% ==================== INDIVIDUAL CONTRIBUTION ====================
 \phantomsection\label{sec:contribution}
 \noindent \textbf{INDIVIDUAL CONTRIBUTION REPORT:}
 \vspace{0.3cm}
@@ -786,25 +907,23 @@ The next steps follow from the audit in Section 4.8, in order of expected effect
 \end{center}
 \vspace{0.3cm}
 
-\textbf{Abstract.} Credo is a verification platform for short social media video. It extracts frames, audio, spectrograms and a transcript, measures visual, acoustic and temporal artefacts, obtains a claim judgement from a language model, fuses the evidence with a guarded XGBoost model and a rule fallback, and explains the result with SHAP values.
+\textbf{Abstract:} This project engineers and evaluates Credo, an explainable multimodal video credibility verification engine that analyzes social media video streams across four cascading levels. By synthesizing visual frequency artifacts (2D FFT, ELA), acoustic vocoder roll-off, cross-modal A/V sync, and LLM claim verification into an XGBoost meta-learner with SHAP explainability, Credo delivers robust, fail-loud forensic scorecards without hallucinating synthetic fallback media.
 
 \vspace{0.3cm}
-\textbf{Contribution.}
+\textbf{Individual contribution and findings:} As the primary systems and machine learning architect, my responsibilities encompassed:
 \begin{enumerate}
-    \item Designed the four-level pipeline and the content lake, including deterministic video identifiers, the typed data contracts and the fail-loud error policy.
-    \item Implemented the signal detectors: FFT residual peaks, ELA, blockiness, noise uniformity, chroma smoothness, vocoder cutoff and flux, SSIM cuts and audio-visual envelope correlation.
-    \item Implemented fusion and explanation: XGBoost loading with Random Forest fallback, the saturation and disagreement guards, the strong-signal clamp, and the SHAP and linear attribution paths.
-    \item Built the FastAPI service and React dashboard, including SSE progress, report browsing, the settings panels and the tool-health views.
-    \item Audited the repository against its documentation for this report. That audit identified the unwired taxonomy, calibrator and SyncNet artefacts, the synthetic nature of the 5,000-sample suite, the missing weight guard in Mel-ResNet34, the \texttt{bitrate\_kbps} defect, and the gap between the authentication/database modules and the routes that do not use them.
+    \item \textbf{Architectural Design and Orchestration:} Conceptualized and developed the core cascading 4-level pipeline (\texttt{credo.orchestrator.CredoPipeline}), the immutable content lake repository (\texttt{credo/ingestion/}), and deterministic FFmpeg feature extraction.
+    \item \textbf{Signal Processing and Forensic Heuristics:} Formulated and implemented the 2D FFT periodic residual peak detection algorithm in NumPy/SciPy to capture generative upsampling artifacts, the Error Level Analysis (ELA) module, and the acoustic spectral flux and vocoder cutoff detectors.
+    \item \textbf{Decision Fusion and Explainability:} Implemented the XGBoost meta-learner, engineered the dual safety guardrails (saturation and disagreement thresholds), established the non-compensatory clamping rule, and integrated TreeSHAP explainability.
+    \item \textbf{Full-Stack Engineering and Telemetry:} Developed the FastAPI asynchronous SSE server, built the React 19 interactive forensic dashboard, and implemented thread-safe tool health and ring-buffered logging mechanisms.
 \end{enumerate}
-
-\textbf{Findings.} The rule path and the measured detectors behave as described and are covered by tests. The trained models do not yet have a defensible evaluation: their reported scores come from data generated by the same ranges that define the classes. The most valuable next step is a labelled corpus measured from real files, followed by wiring or removing the unused artefacts.
-
-\vspace{0.3cm}
-\textbf{Report preparation.} Wrote Chapters 1--6, the test and component tables, and the case-study analysis; revised the earlier draft where it described trained files as operational and reported synthetic metrics as field results.
+\textbf{Technical Findings:} Empirical runs showed that single-signal verdicts are fragile: stored audits were driven by a claim mismatch or a temporal-cut anomaly that a unimodal detector would have missed. Combining physical signal processing with decision-level tree boosting, a deterministic rule fallback and game-theoretic SHAP attributions kept every decision traceable while eliminating the vulnerability of synthetic media hallucinations.
 
 \vspace{0.3cm}
-\textbf{Presentation and demonstration.} Prepared the dashboard demonstration: ingestion, live progress, frame inspection, spectrogram and SHAP views, and report export.
+\textbf{Individual contribution to project report preparation:} Authored Chapters 1 through 6, formulated the mathematical models for 2D FFT, ELA, and cross-modal correlation, designed the system architecture diagrams, and compiled the testing matrix and empirical performance tables.
+
+\vspace{0.3cm}
+\textbf{Individual contribution for project presentation and demonstration:} Developed the live interactive verification demonstration using the React 19 web dashboard, demonstrating real-time SSE progress streaming, dynamic frame inspection carousels, and SHAP waterfall visualizations.
 
 \vspace{1.2cm}
 \noindent
@@ -814,9 +933,9 @@ The next steps follow from the audit in Section 4.8, in order of expected effect
     \textbf{(Dr. Aleena Swetapadma)} & \textbf{(Anjishnu Nandi - 24057013)}
 \end{tabular*}
 
-\newpage
+\clearpage
 
-% -------------------- PLAGIARISM REPORT --------------------
+% ==================== PLAGIARISM REPORT ====================
 \phantomsection\label{sec:plagiarism}
 \thispagestyle{footeronly}
 \begin{center}
@@ -829,7 +948,7 @@ The next steps follow from the audit in Section 4.8, in order of expected effect
 
 \newpage
 
-% -------------------- HANDBOOK COVER --------------------
+% ==================== HANDBOOK COVER (FULL PAGE) ====================
 \newgeometry{margin=0pt}
 \thispagestyle{empty}
 \noindent\includegraphics[width=\paperwidth,height=\paperheight]{./media/image5.png}

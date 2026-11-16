@@ -24,8 +24,9 @@ export const InsightsView: React.FC = () => {
               Analysis, Laplacian sharpness, high-frequency ratio, blockiness, noise uniformity and
               chroma smoothness. Animation, CGI, standup and gaming capture are format-calibrated:
               the still-image classifier is excluded rather than calling drawn frames synthetic. When
-              the optional Hugging Face classifier is used on camera footage, the report says which
-              mode ran and whether its score was corroborated.
+              the optional Hugging Face classifier or the local FaceForensics++ Random Forest is
+              active on camera footage, the report records which heads ran and whether their scores
+              were corroborated.
             </p>
           </div>
 
@@ -39,8 +40,10 @@ export const InsightsView: React.FC = () => {
             <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
               Analyses the native-rate audio track: STFT high-band energy, the 6–7.8 kHz decay
               ratio and normalized spectral-flux variance. Neural vocoders often leave a cutoff or
-              unnaturally stable flux there. The detector is heuristic — Credo reports it as such
-              rather than presenting it as a trained audio model.
+              unnaturally stable flux there. The trained Mel-ResNet34 (0.829 accuracy, 0.988
+              ROC-AUC) and AASIST (0.955, 0.990) heads run beside those heuristics on the current
+              validation split; a codec-band-limited track is reported as inconclusive rather than
+              flagged as a vocoder.
             </p>
           </div>
 
@@ -105,7 +108,7 @@ export const InsightsView: React.FC = () => {
             {
               level: 'Level 3',
               title: 'Fusion',
-              body: 'The XGBoost meta-learner (Random Forest fallback) fuses the four signals; a weighted-rule guard takes over when no model is available. Feature contributions explain the result.',
+              body: 'The XGBoost meta-learner (Random Forest fallback) fuses the four signals; the weighted-rule guard takes over when audio coverage is under 50%, splice is unmeasured, the model saturates, or the model disagrees with the rules. Feature contributions explain the result.',
             },
           ].map((step) => (
             <div key={step.level} className="space-y-1">
@@ -199,11 +202,12 @@ export const InsightsView: React.FC = () => {
       </div>
 
       <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-        Not yet wired: WhisperX forced alignment, dense vector retrieval over fact-check corpora,
-        and distributed multi-node queueing (the API runs a three-worker local pool). Source
-        separation and the Mel-ResNet/AASIST audio heads do run, but their weights are not yet
-        trained on a labelled corpus, so their scores sit beside the heuristics rather than
-        replacing them.
+        Not yet wired: SyncNet inference, WhisperX forced alignment, a persistent vector index over
+        fact-check corpora, and distributed multi-node queueing (the API runs a three-worker local
+        pool). STFT median-filter source separation runs, but Demucs is not wired. The Mel-ResNet34,
+        AASIST and local visual Random Forest heads now carry measured validation scores; the fusion
+        meta-learner and calibrator are still trained on synthetic data, so the fused score is
+        descriptive rather than a certified probability.
       </p>
     </div>
   );

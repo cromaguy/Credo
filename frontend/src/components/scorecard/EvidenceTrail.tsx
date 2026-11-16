@@ -1,6 +1,7 @@
 import React from 'react';
 import { ShieldAlert, Eye, Volume2, Scissors, MessageSquare, CheckCircle } from 'lucide-react';
 import type { EvidenceItem } from '../../types/credo';
+import { SectionHeading } from '../common/SectionHeading';
 
 interface EvidenceTrailProps {
   evidence: EvidenceItem[];
@@ -39,17 +40,12 @@ export const EvidenceTrail: React.FC<EvidenceTrailProps> = ({ evidence }) => {
 
   return (
     <div className="flex flex-col flex-1 select-none">
-      <div className="flex items-center justify-between gap-3 mb-6">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <ShieldAlert className="w-4 h-4 text-[var(--accent-lime)] shrink-0" />
-          <h3 className="text-base font-bold font-display tracking-tight text-[var(--text-primary)] truncate">
-            Forensic Evidence Trail
-          </h3>
-        </div>
-        <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] shrink-0">
-          {evidence.length} {evidence.length === 1 ? 'ANOMALY' : 'ANOMALIES'}
-        </span>
-      </div>
+      <SectionHeading
+        icon={<ShieldAlert />}
+        title="Forensic Evidence Trail"
+        meta={`${evidence.length} ${evidence.length === 1 ? 'ANOMALY' : 'ANOMALIES'}`}
+        className="mb-6"
+      />
 
       {evidence.length === 0 ? (
         <div className="p-6 rounded-2xl bg-[var(--bg-pill)] text-center flex flex-col items-center justify-center gap-2">

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Check, Copy, FileText } from 'lucide-react';
 import type { TranscriptSegment, TrustScoreCard } from '../../types/credo';
 import { PlatformBadge } from '../common/PlatformBadge';
+import { SectionHeading } from '../common/SectionHeading';
 
 interface ContentTranscriptProps {
   scorecard: TrustScoreCard;
@@ -56,21 +57,28 @@ export const ContentTranscript: React.FC<ContentTranscriptProps> = ({
 
   return (
     <div className="flex flex-col flex-1 select-none">
-      <div className="flex items-center justify-between gap-3 mb-6">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <FileText className="w-4 h-4 text-[var(--accent-lime)] shrink-0" />
-          <h3 className="text-base font-bold font-display tracking-tight text-[var(--text-primary)] truncate">
-            {developerMode ? 'Source Content & ASR Transcript' : 'Content & Transcript'}
-          </h3>
-        </div>
-        <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] shrink-0">
-          {hasTranscript ? `${segments.length} SEGMENTS` : 'NO SPEECH'}
-        </span>
-      </div>
+      <SectionHeading
+        icon={<FileText />}
+        title={developerMode ? 'Source Content & ASR Transcript' : 'Content & Transcript'}
+        right={
+          <span
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono font-semibold ${
+              hasTranscript
+                ? 'bg-[var(--accent-lime-bg)] text-[var(--accent-lime)]'
+                : 'bg-[var(--bg-pill)] text-[var(--text-muted)]'
+            }`}
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-current" />
+            {hasTranscript ? `${segments.length} SEGMENTS` : 'NO SPEECH'}
+          </span>
+        }
+        parent
+        className="mb-6"
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-x-12 gap-y-10 items-start">
         <div className="lg:col-span-5 space-y-5">
-          <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
+          <div className="flex w-full items-center justify-center gap-2.5 text-[13px] font-bold font-mono uppercase tracking-wider text-[var(--text-primary)]">
             <PlatformBadge
               urlOrPath={scorecard.source_url}
               platform={scorecard.platform}
@@ -103,14 +111,14 @@ export const ContentTranscript: React.FC<ContentTranscriptProps> = ({
         </div>
 
         <div className="lg:col-span-7 flex flex-col">
-          <div className="flex items-center justify-between gap-3 mb-3">
-            <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
+          <div className="relative flex items-center justify-center gap-3 mb-3">
+            <span className="text-[13px] font-bold font-mono uppercase tracking-wider text-[var(--text-primary)]">
               Timestamped speech
             </span>
             {hasTranscript && (
               <button
                 onClick={copyTranscript}
-                className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                className="absolute right-0 flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
               >
                 {copied ? (
                   <Check className="w-3.5 h-3.5 text-[var(--accent-lime)]" />

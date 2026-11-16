@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { FrameInspection, TrustScoreCard } from '../../types/credo';
 import { formatReportedGenre, getClaimGenreBadge } from '../../utils/genre';
+import { SectionHeading } from '../common/SectionHeading';
 
 interface ForensicInspectorsProps {
   scorecard: TrustScoreCard;
@@ -201,7 +202,7 @@ const SpliceSsimGraph: React.FC<{
 
   return (
     <div className="space-y-3">
-      <div className="relative h-28 w-full p-2 rounded-xl bg-[var(--bg-pill)] border border-[var(--border-subtle)] overflow-hidden">
+      <div className="relative h-28 w-full p-2 rounded-xl bg-[var(--bg-pill)] overflow-hidden">
         <svg
           viewBox="0 0 300 100"
           preserveAspectRatio="none"
@@ -214,10 +215,6 @@ const SpliceSsimGraph: React.FC<{
               <stop offset="100%" stopColor="var(--accent-lime)" stopOpacity="0.0" />
             </linearGradient>
           </defs>
-
-          <line x1="0" y1="20" x2="300" y2="20" stroke="var(--border-subtle)" strokeDasharray="3 3" opacity="0.6" />
-          <line x1="0" y1="50" x2="300" y2="50" stroke="var(--border-subtle)" strokeDasharray="3 3" opacity="0.6" />
-          <line x1="0" y1="80" x2="300" y2="80" stroke="var(--border-subtle)" strokeDasharray="3 3" opacity="0.6" />
 
           <line
             x1="0"
@@ -254,12 +251,6 @@ const SpliceSsimGraph: React.FC<{
                   strokeWidth="1.5"
                   strokeDasharray="2 2"
                 />
-                <circle
-                  cx={cutX}
-                  cy={88 - 0.48 * 75}
-                  r="4"
-                  className="fill-[var(--accent-orange)] stroke-[var(--bg-app)] stroke-1"
-                />
               </g>
             );
           })}
@@ -289,21 +280,46 @@ const SpliceSsimGraph: React.FC<{
                 strokeWidth="1"
                 strokeDasharray="2 2"
               />
-              <circle
-                cx={hoveredPoint.x}
-                cy={hoveredPoint.y}
-                r="3.5"
-                fill={hoveredPoint.ssim < 0.65 ? 'var(--accent-orange)' : 'var(--accent-lime)'}
-                stroke="var(--bg-app)"
-                strokeWidth="1.5"
-              />
             </g>
           )}
         </svg>
 
+        <div className="absolute inset-2 pointer-events-none">
+          {cuts.map((cutTime, i) => {
+            const cutX = (cutTime / totalDuration) * 300;
+            return (
+              <span
+                key={`cut-dot-${i}`}
+                role="button"
+                tabIndex={0}
+                aria-label={`Seek to cut at ${cutTime.toFixed(1)} seconds`}
+                onClick={() => onSeek(cutTime)}
+                className="absolute w-2 h-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--accent-orange)] cursor-pointer pointer-events-auto"
+                style={{
+                  left: `${(cutX / 300) * 100}%`,
+                  top: `${88 - 0.48 * 75}%`,
+                }}
+              />
+            );
+          })}
+          {hoveredPoint && (
+            <span
+              className="absolute w-2.5 h-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full"
+              style={{
+                left: `${(hoveredPoint.x / 300) * 100}%`,
+                top: `${hoveredPoint.y}%`,
+                backgroundColor:
+                  hoveredPoint.ssim < 0.65
+                    ? 'var(--accent-orange)'
+                    : 'var(--accent-lime)',
+              }}
+            />
+          )}
+        </div>
+
         {hoveredPoint && (
           <div
-            className="absolute top-1 pointer-events-none transform -translate-x-1/2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--bg-surface-acrylic)] backdrop-blur-xl border border-[var(--border-subtle)] text-[11px] font-mono text-[var(--text-primary)] shadow-xl whitespace-nowrap z-30 animate-fade-in"
+            className="absolute top-1 pointer-events-none transform -translate-x-1/2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--bg-surface-acrylic)] backdrop-blur-xl text-[11px] font-mono text-[var(--text-primary)] shadow-xl whitespace-nowrap z-30 animate-fade-in"
             style={{
               left: `${Math.max(12, Math.min(88, (hoveredPoint.x / 300) * 100))}%`,
             }}
@@ -474,17 +490,7 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
 
   return (
     <div className="flex flex-col select-none">
-      <div className="flex items-center justify-between gap-3 mb-6">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <Fingerprint className="w-4 h-4 text-[var(--accent-lime)] shrink-0" />
-          <h3 className="text-base font-bold font-display tracking-tight text-[var(--text-primary)] truncate">
-            Modality Inspectors
-          </h3>
-        </div>
-        <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] shrink-0">
-          DEEP DIVE
-        </span>
-      </div>
+      <SectionHeading icon={<Fingerprint />} title="Modality Inspectors" meta="DEEP DIVE" className="mb-6" />
 
       <div className="flex flex-wrap items-center gap-2 mb-6 overflow-x-auto">
         {tabs.map((t) => {
@@ -587,9 +593,6 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
                 <h4 className="text-xs font-semibold text-[var(--text-primary)] uppercase tracking-wider">
                   Analysed Keyframes ({frames.length} extracted · {flaggedIndices.size} flagged)
                 </h4>
-                <span className="text-xs text-[var(--text-muted)] font-mono">
-                  {inspections.length > 0 ? 'Click a frame for its measurements' : 'Content lake frames'}
-                </span>
               </div>
 
               {frames.length === 0 ? (

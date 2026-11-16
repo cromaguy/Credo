@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { AlertCircle, AlertTriangle } from 'lucide-react';
+import { AlertCircle, AlertTriangle, Fingerprint } from 'lucide-react';
 import { DockNav, type NavItem } from './components/layout/DockNav';
 import { CredoLogo } from './components/common/CredoLogo';
 import { TopBar, type ActiveTab } from './components/layout/TopBar';
@@ -23,6 +23,7 @@ import { OnboardingWizard } from './components/onboarding/OnboardingWizard';
 import { CatastrophicOutageView } from './components/system/CatastrophicOutageView';
 import { AuditDrawer } from './components/history/AuditDrawer';
 import { MonitoringView } from './components/views/MonitoringView';
+import { SectionHeading } from './components/common/SectionHeading';
 import { InsightsView } from './components/views/InsightsView';
 import { useTheme } from './hooks/useTheme';
 import { usePreferences } from './hooks/usePreferences';
@@ -1064,29 +1065,29 @@ export function App() {
                         />
                       </div>
 
-                      <div className="grid grid-cols-1 lg:grid-cols-12 gap-x-12 gap-y-14 items-stretch">
-                        <div className="lg:col-span-7 flex flex-col animate-card-in">
+                      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+                        <div className="lg:col-span-7 flex flex-col animate-card-in h-full">
                           <AuditTimelineCard
                             scorecard={scorecard}
                             developerMode={preferences.developerMode}
                           />
                         </div>
 
-                        <div className="lg:col-span-5 flex flex-col animate-card-in stagger-1">
+                        <div className="lg:col-span-5 flex flex-col animate-card-in stagger-1 h-full">
                           <VisualRealismCard
                             scorecard={scorecard}
                             developerMode={preferences.developerMode}
                           />
                         </div>
 
-                        <div className="lg:col-span-5 flex flex-col animate-card-in stagger-2">
+                        <div className="lg:col-span-5 flex flex-col animate-card-in stagger-2 h-full">
                           <AudioVoiceCard
                             scorecard={scorecard}
                             developerMode={preferences.developerMode}
                           />
                         </div>
 
-                        <div className="lg:col-span-7 flex flex-col animate-card-in stagger-3">
+                        <div className="lg:col-span-7 flex flex-col animate-card-in stagger-3 h-full">
                           <CapsuleEqualizerCard
                             scorecard={scorecard}
                             developerMode={preferences.developerMode}
@@ -1095,15 +1096,13 @@ export function App() {
                       </div>
 
                       {preferences.developerMode && (
-                        <div className="space-y-10 pt-8 border-t border-[var(--border-subtle)] animate-fade-in">
-                          <div className="space-y-2">
-                            <span className="text-[11px] font-bold tracking-wider uppercase text-[var(--text-muted)] font-mono">
-                              Deep Forensic Attribution
-                            </span>
-                            <h3 className="text-lg font-bold font-display text-[var(--text-primary)]">
-                              Inspectors & Attribution
-                            </h3>
-                          </div>
+                        <div className="space-y-10 pt-8 animate-fade-in">
+                          <SectionHeading
+                            icon={<Fingerprint />}
+                            title="Inspectors & Attribution"
+                            meta="DEEP FORENSIC ATTRIBUTION"
+                            parent
+                          />
 
                           <div className="grid grid-cols-1 lg:grid-cols-12 gap-x-12 gap-y-14 items-stretch">
                             <div className="lg:col-span-6 flex flex-col">

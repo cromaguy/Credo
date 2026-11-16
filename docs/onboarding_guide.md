@@ -56,7 +56,7 @@ The launcher:
 4. runs `npm install` in `frontend/`,
 5. starts the API on `127.0.0.1:8000` and Vite on `5173`.
 
-Dependencies are only reinstalled when `.venv/.credo-deps-v3` is missing or
+Dependencies are only reinstalled when `.venv/.credo-deps-v4` is missing or
 `requirements.txt` is newer.
 
 ### Manual path
@@ -93,7 +93,7 @@ served by the backend, which cannot restart itself.
 ## 3. Day-one verification
 
 ```bash
-# 1. Full pytest suite (213 tests across 26 modules: schemas, detector math,
+# 1. Full pytest suite (243 tests across 28 modules: schemas, detector math,
 #    ingestion limits, API, pipeline)
 pytest tests/ -v
 
@@ -269,14 +269,19 @@ pytest tests/ -k "ollama"
 - `ASR_ENABLED=false` skips recognition entirely: the report records
   `transcript_source: "disabled"` and the claim verifier falls back to the title.
   Nothing is synthesised.
-- Non-English speech is translated to English after recognition. If Google
-  Translate is unreachable the transcript falls back to Whisper translate; if that
-  also fails it stays in its source language and `transcript_source` ends with
-  `+degraded_passthrough`.
+- Non-English speech is translated to English after recognition. Indic languages
+  use the on-device IndicTrans2 INT8 model; other languages use Google Translate.
+  If the primary engine fails, the configured fallback (`google-translate` by
+  default) runs; if that also fails the text stays in its source language and
+  `transcript_source` ends with `+degraded_passthrough`.
+- IndicTrans2 downloads its CTranslate2 weights on first use. Set
+  `TRANSLATION_PROVIDER=google-translate` to skip the local model entirely.
 
 **Visual detector says `heuristic`**
-- `torch`/`transformers` not installed, or the model could not be downloaded. The
-  report's `model_error` explains which. Heuristic scoring is fully supported.
+- `torch`/`transformers` not installed, or the HF model could not be downloaded,
+  and the local FaceForensics++ RF (`configs/weights/visual/visual_detector_rf.pkl`)
+  is absent. The report's `model_error` explains which. Heuristic scoring is fully
+  supported.
 
 **Tests fail on FFmpeg or network**
 - Install FFmpeg; skip network-dependent cases when offline.
@@ -287,7 +292,7 @@ pytest tests/ -k "ollama"
 - `launch.sh` reuses an already-running Vite server instead of starting a second.
 
 **Launcher will not reinstall after you changed dependencies or switched branches**
-- For Python: Delete `.venv/.credo-deps-v3` (or the whole `.venv`).
+- For Python: Delete `.venv/.credo-deps-v4` (or the whole `.venv`).
 - For Frontend: Run `./launch.sh --repair-frontend` (or `launch.bat --repair-frontend`), or use `python scripts/repair_frontend.py --deep-repair`. The launcher also automatically detects branch drift, repairs missing binaries, and recovers from corrupted Vite caches on startup.
 
 **Reports keep old content**

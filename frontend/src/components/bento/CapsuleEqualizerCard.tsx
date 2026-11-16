@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Activity } from 'lucide-react';
 import type { TrustScoreCard } from '../../types/credo';
+import { WidgetFrame } from './WidgetFrame';
 
 interface CapsuleEqualizerCardProps {
   scorecard: TrustScoreCard | null;
@@ -117,134 +118,122 @@ export const CapsuleEqualizerCard: React.FC<CapsuleEqualizerCardProps> = ({
   const activeCol = hoveredCol !== null && columns[hoveredCol] ? columns[hoveredCol] : null;
 
   return (
-    <div className="flex flex-col justify-between flex-1 select-none">
-      <div className="flex items-center justify-between gap-3 mb-6">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <Activity className="w-4 h-4 text-[var(--accent-lime)] shrink-0" />
-          <h3 className="text-base font-bold font-display tracking-tight text-[var(--text-primary)] truncate">
-            {developerMode ? 'Modality Signal Frequencies' : 'Forensic Signals'}
-          </h3>
-        </div>
-        <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] shrink-0">
-          {developerMode ? 'MODALITIES' : 'SIGNALS'}
-        </span>
-      </div>
+    <WidgetFrame
+      icon={<Activity />}
+      title={developerMode ? 'Modality Signal Frequencies' : 'Forensic Signals'}
+      meta={developerMode ? 'MODALITIES' : 'SIGNALS'}
+    >
+      <div className="flex flex-col justify-between flex-1">
+        {!hasData ? (
+          <div className="py-12 flex flex-col items-center justify-center text-center space-y-2 my-auto">
+            <Activity className="w-8 h-8 text-[var(--text-muted)] stroke-[1.5]" />
+            <p className="text-xs font-semibold text-[var(--text-primary)]">
+              Awaiting Video Verification
+            </p>
+            <p className="text-[11px] text-[var(--text-muted)] max-w-sm">
+              Paste a social video URL or drop an MP4 clip to measure real forensic frequencies across visual, voice, cut, and claim detectors.
+            </p>
+          </div>
+        ) : (
+          <div className="relative flex items-center justify-between gap-2 h-44">
+            {columns.map((col, idx) => {
+              const isHovered = hoveredCol === idx;
+              const getPillStyle = (item: { color: string; tall?: boolean }) => {
+                const isGreen = item.color === 'green';
+                const isOrange = item.color === 'orange';
 
-      {!hasData ? (
-        <div className="py-12 flex flex-col items-center justify-center text-center space-y-2">
-          <Activity className="w-8 h-8 text-[var(--text-muted)] stroke-[1.5]" />
-          <p className="text-xs font-semibold text-[var(--text-primary)]">
-            Awaiting Video Verification
-          </p>
-          <p className="text-[11px] text-[var(--text-muted)] max-w-sm">
-            Paste a social video URL or drop an MP4 clip to measure real forensic frequencies across visual, voice, cut, and claim detectors.
-          </p>
-        </div>
-      ) : (
-        <div className="relative flex items-center justify-between gap-2 h-44">
-          {columns.map((col, idx) => {
-            const isHovered = hoveredCol === idx;
-            const getPillStyle = (item: { color: string; tall?: boolean }) => {
-              const isGreen = item.color === 'green';
-              const isOrange = item.color === 'orange';
-
-              return {
-                bg: isGreen
-                  ? 'bg-[var(--accent-lime)] text-on-accent shadow-xs'
-                  : isOrange
-                  ? 'bg-[var(--accent-orange)] text-on-accent shadow-xs'
-                  : 'bg-[var(--bg-pill)] text-[var(--text-primary)] border border-[var(--border-subtle)]',
-                height: item.tall ? 'h-14 sm:h-16' : 'h-10 sm:h-11',
+                return {
+                  bg: isGreen
+                    ? 'bg-[var(--accent-lime)] text-on-accent shadow-xs'
+                    : isOrange
+                    ? 'bg-[var(--accent-orange)] text-on-accent shadow-xs'
+                    : 'bg-[var(--bg-pill)] text-[var(--text-primary)]',
+                  height: item.tall ? 'h-14 sm:h-16' : 'h-10 sm:h-11',
+                };
               };
-            };
 
-            const topStyle = getPillStyle(col.top);
-            const bottomStyle = getPillStyle(col.bottom);
+              const topStyle = getPillStyle(col.top);
+              const bottomStyle = getPillStyle(col.bottom);
 
-            return (
-              <div
-                key={idx}
-                className="relative flex-1 flex flex-col items-center justify-between h-full group/stem cursor-pointer"
-                onMouseEnter={() => setHoveredCol(idx)}
-                onMouseLeave={() => setHoveredCol(null)}
-              >
+              return (
                 <div
-                  className={`absolute inset-y-0 w-[1.5px] transition-colors duration-150 ${
-                    isHovered ? 'bg-[var(--accent-lime)]' : 'bg-[var(--border-subtle)]'
+                  key={idx}
+                  className="relative flex-1 flex flex-col items-center justify-between h-full group/stem cursor-pointer"
+                  onMouseEnter={() => setHoveredCol(idx)}
+                  onMouseLeave={() => setHoveredCol(null)}
+                >
+                  <div
+                    className={`relative z-10 w-7 sm:w-8 ${topStyle.height} rounded-full ${topStyle.bg} flex items-center justify-center font-bold text-[10px] sm:text-[11px] font-display transition-transform duration-150 ${
+                      isHovered ? 'scale-110 shadow-md' : ''
+                    }`}
+                  >
+                    {col.top.val}
+                  </div>
+
+                  <div
+                    className={`relative z-10 w-7 sm:w-8 ${bottomStyle.height} rounded-full ${bottomStyle.bg} flex items-center justify-center font-bold text-[10px] sm:text-[11px] font-display transition-transform duration-150 ${
+                      isHovered ? 'scale-110 shadow-md' : ''
+                    }`}
+                  >
+                    {col.bottom.val}
+                  </div>
+                </div>
+              );
+            })}
+
+            {activeCol && (
+              <div
+                className="absolute -top-7 pointer-events-none transform -translate-x-1/2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--bg-surface-acrylic)] backdrop-blur-xl text-[11px] font-mono text-[var(--text-primary)] shadow-xl whitespace-nowrap z-30 animate-fade-in"
+                style={{
+                  left: `${Math.max(15, Math.min(85, ((hoveredCol! + 0.5) / columns.length) * 100))}%`,
+                }}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                    activeCol.top.color === 'orange'
+                      ? 'bg-[var(--accent-orange)] animate-pulse'
+                      : 'bg-[var(--accent-lime)]'
                   }`}
                 />
-
-                <div
-                  className={`relative z-10 w-7 sm:w-8 ${topStyle.height} rounded-full ${topStyle.bg} flex items-center justify-center font-bold text-[10px] sm:text-[11px] font-display transition-transform duration-150 ${
-                    isHovered ? 'scale-110 shadow-md ring-2 ring-[var(--accent-lime)]/30' : ''
+                <span className="font-bold text-[var(--text-primary)]">{activeCol.label}</span>
+                <span className="text-[var(--text-muted)] opacity-40">·</span>
+                <span
+                  className={`font-semibold ${
+                    activeCol.top.color === 'orange'
+                      ? 'text-[var(--accent-orange)]'
+                      : 'text-[var(--accent-lime)]'
                   }`}
                 >
-                  {col.top.val}
-                </div>
-
-                <div
-                  className={`relative z-10 w-7 sm:w-8 ${bottomStyle.height} rounded-full ${bottomStyle.bg} flex items-center justify-center font-bold text-[10px] sm:text-[11px] font-display transition-transform duration-150 ${
-                    isHovered ? 'scale-110 shadow-md ring-2 ring-[var(--accent-orange)]/30' : ''
-                  }`}
-                >
-                  {col.bottom.val}
-                </div>
+                  Top: {activeCol.top.val}
+                </span>
+                <span className="text-[var(--text-muted)] opacity-40">/</span>
+                <span className="text-[var(--text-secondary)] font-sans">Base: {activeCol.bottom.val}</span>
               </div>
-            );
-          })}
+            )}
+          </div>
+        )}
 
-          {activeCol && (
-            <div
-              className="absolute -top-7 pointer-events-none transform -translate-x-1/2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--bg-surface-acrylic)] backdrop-blur-xl border border-[var(--border-subtle)] text-[11px] font-mono text-[var(--text-primary)] shadow-xl whitespace-nowrap z-30 animate-fade-in"
-              style={{
-                left: `${Math.max(15, Math.min(85, ((hoveredCol! + 0.5) / columns.length) * 100))}%`,
-              }}
-            >
-              <span
-                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                  activeCol.top.color === 'orange'
-                    ? 'bg-[var(--accent-orange)] animate-pulse'
-                    : 'bg-[var(--accent-lime)]'
-                }`}
-              />
-              <span className="font-bold text-[var(--text-primary)]">{activeCol.label}</span>
-              <span className="text-[var(--text-muted)] opacity-40">·</span>
-              <span
-                className={`font-semibold ${
-                  activeCol.top.color === 'orange'
-                    ? 'text-[var(--accent-orange)]'
-                    : 'text-[var(--accent-lime)]'
-                }`}
-              >
-                Top: {activeCol.top.val}
-              </span>
-              <span className="text-[var(--text-muted)] opacity-40">/</span>
-              <span className="text-[var(--text-secondary)] font-sans">Base: {activeCol.bottom.val}</span>
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-4 mt-6 text-xs text-[var(--text-secondary)]">
+          <div className="flex items-center gap-5">
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-[var(--bg-pill)]" />
+              <span>Baseline</span>
             </div>
-          )}
-        </div>
-      )}
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent-lime)]" />
+              <span>Passed ({hasData ? validCount : 0})</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent-orange)]" />
+              <span>Flagged ({hasData ? anomalyCount : 0})</span>
+            </div>
+          </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-4 mt-6 text-xs text-[var(--text-secondary)]">
-        <div className="flex items-center gap-5">
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-[var(--bg-pill)]" />
-            <span>Baseline</span>
+          <div className="font-mono text-xs text-[var(--text-muted)]">
+            Telemetry Readings: <strong className="text-[var(--text-primary)]">{hasData ? totalSignals : 0}</strong>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent-lime)]" />
-            <span>Passed ({hasData ? validCount : 0})</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent-orange)]" />
-            <span>Flagged ({hasData ? anomalyCount : 0})</span>
-          </div>
-        </div>
-
-        <div className="font-mono text-xs text-[var(--text-muted)]">
-          Telemetry Readings: <strong className="text-[var(--text-primary)]">{hasData ? totalSignals : 0}</strong>
         </div>
       </div>
-    </div>
+    </WidgetFrame>
   );
 };

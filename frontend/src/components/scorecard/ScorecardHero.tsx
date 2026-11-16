@@ -67,10 +67,10 @@ export const ScorecardHero: React.FC<ScorecardHeroProps> = ({
       case 'HIGH_RISK_MANIPULATED':
       default:
         return {
-          title: developerMode ? 'SYNTHETIC / DEEPFAKE FLAGGED' : 'Manipulated / AI Deepfake Detected',
+          title: developerMode ? 'SYNTHETIC / DEEPFAKE FLAGGED' : 'Manipulated / Deepfake Detected',
           subtitle: developerMode
             ? 'Synthetic GAN frequency peak, neural vocoder signature, or SSIM cut splice'
-            : 'Evidence of AI generation, synthetic voice cloning, or hidden frame splices.',
+            : 'Evidence of synthetic generation, voice cloning, or hidden frame splices.',
           badgeBg: 'bg-[var(--accent-danger-bg)] text-[var(--accent-danger)]',
           strokeColor: 'var(--accent-danger)',
           advice: 'High likelihood of misleading synthetic media.',
@@ -109,7 +109,7 @@ export const ScorecardHero: React.FC<ScorecardHeroProps> = ({
         };
       case 'FullSyntheticDiffusion':
         return {
-          label: 'Full Synthetic / AI Diffusion',
+          label: 'Full Synthetic Diffusion',
           className: 'bg-cyan-500/15 text-cyan-400 border-cyan-500/30',
         };
       case 'ContextMisattribution':

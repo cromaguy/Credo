@@ -1,5 +1,6 @@
 import React from 'react';
 import { Layers } from 'lucide-react';
+import { SectionHeading } from '../common/SectionHeading';
 
 interface ShapWaterfallProps {
   attributions: Record<string, number>;
@@ -31,25 +32,23 @@ export const ShapWaterfall: React.FC<ShapWaterfallProps> = ({ attributions }) =>
 
   return (
     <div className="flex flex-col flex-1 select-none">
-      <div className="flex items-center justify-between gap-3 mb-6">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <Layers className="w-4 h-4 text-[var(--accent-lime)] shrink-0" />
-          <h3 className="text-base font-bold font-display tracking-tight text-[var(--text-primary)] truncate">
-            Feature Contributions
-          </h3>
-        </div>
-
-        <div className="flex items-center gap-3 text-[10px] font-mono">
-          <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-sm bg-[var(--accent-lime)]" />
-            <span className="text-[var(--text-muted)]">Authentic (-impact)</span>
+      <SectionHeading
+        icon={<Layers />}
+        title="Feature Contributions"
+        className="mb-6"
+        right={
+          <div className="flex items-center gap-3 text-[10px] font-mono">
+            <div className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-[var(--accent-lime)]" />
+              <span className="text-[var(--text-muted)]">Authentic (-impact)</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-[var(--accent-orange)]" />
+              <span className="text-[var(--text-muted)]">Manipulated (+impact)</span>
+            </div>
           </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-sm bg-[var(--accent-orange)]" />
-            <span className="text-[var(--text-muted)]">Manipulated (+impact)</span>
-          </div>
-        </div>
-      </div>
+        }
+      />
 
       <div className="space-y-4">
         {entries.map(([key, val]) => {

@@ -105,10 +105,11 @@ src/
     ├── views/                 MonitoringView (system health), InsightsView (methodology)
     ├── settings/              SettingsModal, SettingsUIComponents, OllamaModelManager,
     │                          HuggingFaceModelManager, TaskModelMatrix, ApiKeysPanel,
-    │                          RuntimeLogsPanel, UpdatesManager
+    │                          RuntimeLogsPanel, UpdatesManager, CredoVoicePanel
     ├── onboarding/            OnboardingWizard (first-run engine setup)
     ├── history/               AuditDrawer (report list, search, rerun, delete)
-    └── system/                CatastrophicOutageView, EngineRecoveryPanel
+    └── system/                CatastrophicOutageView, EngineRecoveryPanel,
+                               CredoVoice audio cues (`CredoVoice/*.mp3`)
 ```
 
 ### Navigation
@@ -137,7 +138,9 @@ Runtime health), **Data** (History & cache, Server addresses), **Productivity**
 4. Starting a new scan cancels the previous one with `reason=superseded`.
 5. The active job id, URL, and start time are kept in `sessionStorage` so a reload
    resumes the scan view.
-6. Report runs are versioned on the backend (`/api/v1/reports/{id}/versions` and
+6. CredoVoice (`src/utils/credoVoice.ts`, toggleable in Settings) plays short
+   status cues for scan start, completion, failure, updates and recovery.
+7. Report runs are versioned on the backend (`/api/v1/reports/{id}/versions` and
    `?run_id=`). The dashboard still reads only the newest run.
 
 ### Keyboard shortcuts

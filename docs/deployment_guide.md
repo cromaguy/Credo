@@ -123,14 +123,16 @@ list.
 | `ASR_TIMEOUT_SECONDS` | `600` | CPU transcription is slow; keep this generous |
 | `ASR_AUTO_FALLBACK` | `true` | Fall back to `ASR_FALLBACK_PROVIDER` (`subtitles`, `openai` or `none`); no transcript is synthesised |
 | `ASR_DURATION_MODE` | `capped` | `capped` (first window), `smart_sample` (start/middle/end), `full` |
-| `ASR_MAX_DURATION_SECONDS` | `120` | Window cap for `capped`/`smart_sample` |
+| `ASR_MAX_DURATION_SECONDS` | `120` | Window cap for `capped` mode (the extractor enforces at least 60 s); `smart_sample` uses fixed 60 s windows and `full` uses the whole track |
 | `FRAME_SAMPLE_COUNT` | `30` | Clamped to 6–120 |
 | `TRANSLATION_ENABLED` | `true` | Translate non-English speech to `TRANSLATION_TARGET_LANGUAGE` (default `en`) |
-| `TRANSLATION_PROVIDER` | `google-translate` | `google-translate`, `local-model` (reserved) or `none` |
+| `TRANSLATION_PROVIDER` | `indictrans2` | `indictrans2` (on-device IndicTrans2 INT8 for Indic languages), `google-translate`, `local-model` (alias for IndicTrans2), `whisper` (passthrough) or `none` |
 | `TRANSLATION_SOURCE_LANGUAGE` | `auto` | Source language, or `auto` for detection |
 | `TRANSLATION_TARGET_LANGUAGE` | `en` | Target language for the claim verifier |
-| `TRANSLATION_FALLBACK_PROVIDER` | `whisper` | Routing value only; see the fallback note above |
-| `TRANSLATION_AUTO_FALLBACK` | `true` | Fallback names (`whisper`, `google-translate`, `none`) are accepted; only Google performs translation today, so a failed call leaves the text untranslated |
+| `TRANSLATION_FALLBACK_PROVIDER` | `google-translate` | Engine used when the primary fails (`google-translate`, `whisper`, `none`) |
+| `TRANSLATION_AUTO_FALLBACK` | `true` | When off, a failed primary leaves the text in its source language and the run is tagged `degraded_passthrough` |
+| `TRANSLATION_INDIC_EN_MODEL` | `AI-pro11/indictrans2-indic-en-ct2-int8` | Hugging Face CTranslate2 model for Indic-to-English translation |
+| `TRANSLATION_EN_INDIC_MODEL` | `AI-pro11/indictrans2-en-indic-ct2-int8` | Hugging Face CTranslate2 model for English-to-Indic translation |
 | `GOOGLE_TRANSLATE_API_KEY` | unset | Optional Cloud Translation key; without it the zero-config endpoint is used |
 | `HUGGINGFACE_API_KEY` | unset | Optional Hugging Face token for gated downloads and hub browsing |
 | `MAX_VIDEO_DURATION_SECONDS` | `2400` | Remote URLs only; `0` disables |
@@ -195,7 +197,7 @@ job and is not persisted.
 | Workload | Practical guidance |
 |---|---|
 | Frame extraction | 6–120 PNGs per video via FFmpeg; raise `FRAME_SAMPLE_COUNT` for long clips |
-| Audio | First 180 s extracted, first 120 s transcribed |
+| Audio | Default `capped` mode extracts the first 120 s (minimum 60 s) and transcribes that window; `full` extracts and transcribes the whole track |
 | ASR (CPU, `turbo` int8) | Roughly 2× realtime; the default 600 s timeout covers the 120 s cap plus model load |
 | ASR (GPU) | Set `DEVICE=cuda`; dramatically faster than CPU |
 | Visual classifier | ~330 MB download on first scan; CPU inference on 30 frames is the usual bottleneck |
@@ -309,6 +311,8 @@ With `auto_verify=false` the response has `job_id: null`.
 | `GET /api/v1/reports/{video_id}/versions` | `{video_id, versions: [{run_id, generated_at, credibility_score, verdict, confidence_level, manipulation_class}], count}`, newest first |
 | `GET /api/v1/reports/{video_id}/markdown?run_id=` | `text/plain` Markdown, newest or one archived run |
 | `GET /api/v1/reports/{video_id}/frames` | `{"video_id", "frames": ["frame_0001.png", …], "count"}` |
+| `GET /api/v1/reports/{video_id}/mask?frame=` | PNG error-level-analysis mask for a frame, generated on demand |
+| `GET /api/v1/reports/{video_id}/masks/{frame}` | Same mask via a path parameter (used by the dashboard) |
 | `POST /api/v1/reports/{video_id}/rerun` | `202` with a new `job_id`, reusing cached media |
 | `DELETE /api/v1/reports/{video_id}` | Deletes JSON, Markdown, and the lake folder |
 | `DELETE /api/v1/reports` or `/api/v1/cache` | Clears all reports, `vid_*` folders, `uploads`, and in-memory jobs |
@@ -372,7 +376,7 @@ Report files are named `report_<video_id>.json` / `.md` in `REPORTS_DIR` and alw
   was actually captured; it never synthesises one.
 - Persisted settings are validated on load (`ASR_MODELS`, `LLM_PROVIDERS`, …).
   Unknown values in `data/settings/*.json` are ignored rather than raising.
-- `.venv/.credo-deps-v3` is the launcher's dependency marker; delete it to force a
+- `.venv/.credo-deps-v4` is the launcher's dependency marker; delete it to force a
   reinstall after manual dependency changes.
 - The meta-learner is loaded from disk at request time. Replacing
   `configs/weights/fusion/meta_learner.json` takes effect on the next process start
@@ -409,7 +413,7 @@ Current state, stated plainly:
    `/api/v1/upload` are not limited. Processing caps are separate: speech coverage
    follows the ASR mode (capped window of 120 s by default, sampled
    start/middle/end windows, or the whole track), frames are clamped to 6–120,
-   and remote video is downloaded at most at 480p.
+   and remote video is downloaded at up to 1080p (preferring at least 720p).
 8. **LLM prompts send media context off-box** when a cloud provider is selected.
 
 Recommended before exposure: put the service behind an authenticating reverse

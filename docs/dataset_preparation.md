@@ -1,9 +1,20 @@
 # Credo Dataset Preparation
 
-Credo has two dataset paths, and they are not interchangeable:
+Credo has three dataset paths, and they are not interchangeable:
 
-1. **Generated bootstrap suite** (`scripts/build_roadmap_datasets_5k.py`) — fast, balanced, and synthetic. Useful for exercising training code and checking tensor shapes. Its metrics do not describe real media.
-2. **Measured data** (`scripts/harvest_and_sync_dataset.py`, `scripts/generate_dataset_from_links.py`) — downloads clips and runs the actual pipeline to extract features. This is the only path that can support an accuracy claim.
+1. **Generated bootstrap suite** (`scripts/build_roadmap_datasets_5k.py`) — fast,
+   balanced, and synthetic. Used by the fusion, taxonomy, calibrator and SyncNet
+   trainers. Useful for exercising training code and checking tensor shapes; its
+   metrics do not describe real media.
+2. **Measured public corpora** (`scripts/prepare_audio_dataset.py`,
+   `scripts/prepare_visual_dataset.py`) — extracts mel/waveform tensors from
+   In-the-Wild / ASVspoof audio and forensic frame features from FaceForensics++
+   C23. The shipped Mel-ResNet34, AASIST and local visual RF weights were trained
+   this way.
+3. **Pipeline-harvested data** (`scripts/harvest_and_sync_dataset.py`,
+   `scripts/generate_dataset_from_links.py`) — downloads clips and runs the actual
+   pipeline to extract all six fusion features. This is the path that can support
+   an end-to-end accuracy claim.
 
 ---
 
@@ -56,9 +67,43 @@ python scripts/generate_dataset_from_links.py --links-file urls.csv --output-dir
 python scripts/generate_dataset_from_links.py --url "https://youtu.be/VIDEO_ID" --label 1 -o ./data
 ```
 
+The per-frame visual features can also train the local visual classifier used by the
+running detector:
+
+```bash
+python scripts/prepare_visual_dataset.py
+python scripts/train_visual_detector.py
+```
+
+That writes `visual_detector_rf.pkl` and `visual_detector.pth` to `data/models/` by
+default; the detector reads the RF from `configs/weights/visual/` when it is copied
+there.
+
 The script ingests each source, runs preprocessing and the detectors, and writes per-modality features. It reuses the same pipeline as a normal scan, so a failure is a hard failure rather than a skipped row. A clip with no usable speech yields `transcript.json` with `source: "none"`; no transcript is synthesised from metadata.
 
-### 2.3 Labels
+### 2.3 Public corpora
+
+```bash
+# In-the-Wild / ASVspoof audio -> mel tensors + waveforms
+python scripts/prepare_audio_dataset.py \
+  --source-path data/raw/audio/release_in_the_wild \
+  --output-dir data/processed/audio \
+  --samples-per-class 3000
+
+# FaceForensics++ C23 frames -> per-frame forensic features
+python scripts/prepare_visual_dataset.py \
+  --source-path data/raw/visual/FaceForensics++_C23 \
+  --output-dir data/processed/visual \
+  --samples-per-category 150
+```
+
+`prepare_audio_dataset.py` writes `in_the_wild_mel_resnet.npz` and
+`in_the_wild_aasist.npz`; `prepare_visual_dataset.py` writes
+`faceforensics_features.npz` and `faceforensics_metrics.csv`. The audio trainers
+read the `.npz` files directly; `train_visual_detector.py` reads the features and
+writes `visual_detector_rf.pkl` plus its metrics to `data/models/`.
+
+### 2.4 Labels
 
 If the link file contains a label in the second column, that label is stored. If not, the script infers one from the detectors:
 
@@ -100,8 +145,17 @@ data/
 │   ├── audio_aasist_5k.npz
 │   ├── syncnet_5k.npz
 │   └── platform_calibration_5k.csv
+├── models/                            # trained visual/audio/fusion artefacts
+│   ├── visual_detector_rf.pkl
+│   └── visual_detector_metrics.json
 ├── manifests/                         # harvested URL lists
 ├── processed/
+│   ├── audio/
+│   │   ├── in_the_wild_mel_resnet.npz
+│   │   └── in_the_wild_aasist.npz
+│   ├── visual/
+│   │   ├── faceforensics_features.npz
+│   │   └── faceforensics_metrics.csv
 │   └── meta_learner/
 │       ├── meta_learner_train.csv
 │       └── meta_learner_train_5k.csv  # when copied here for the trainer
@@ -143,7 +197,7 @@ A missing `gdrive` binary produces a logged notice, not a failed build. The fold
 
 ### 5.2 Visual records
 
-`frame_id`, `frame_path`, `mask_path`, `fft_anomaly`, `ela_score`, `sharpness`, `high_frequency_ratio`, `blockiness`, `noise_uniformity`, `chroma_smoothness`, `model_probability`, `verdict`.
+`frame_id`, `frame_path`, `mask_path`, `fft_anomaly`, `ela_score`, `sharpness`, `high_frequency_ratio`, `blockiness`, `noise_uniformity`, `chroma_smoothness`, `smoothness`, `model_probability`, `verdict`. These are the columns consumed by `scripts/train_visual_detector.py`; the trained RF is blended into the runtime frame score when `visual_detector_rf.pkl` is present.
 
 ### 5.3 Audio records
 

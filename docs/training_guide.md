@@ -2,7 +2,15 @@
 
 This guide covers the training scripts, the data they consume, and how the resulting files are (and are not) loaded at runtime.
 
-> **Read this first.** The training data shipped with the repository is a **generated bootstrap suite**, not a measured corpus. Each class is produced by drawing values from fixed NumPy ranges in `scripts/build_roadmap_datasets_5k.py`. A classifier trained on it learns those ranges. Perfect validation scores are therefore expected and say nothing about accuracy on real video. Do not quote them as field performance. Building a measured evaluation set is the first item in [ROADMAP.md](../ROADMAP.md#3-prioritised-next-steps).
+> **Read this first.** Two kinds of training data live in the repository. The
+> fusion, taxonomy, platform-calibrator and SyncNet models train on a **generated
+> bootstrap suite** (`scripts/build_roadmap_datasets_5k.py`): each class is drawn
+> from fixed NumPy ranges, so perfect validation scores are expected and say
+> nothing about real video. The Mel-ResNet34, AASIST and local visual RF models
+> train on **measured corpora** — In-the-Wild / ASVspoof audio and FaceForensics++
+> C23 frames — and report non-perfect metrics. Neither path is an end-to-end field
+> evaluation; building one is the first item in
+> [ROADMAP.md](../ROADMAP.md#3-prioritised-next-steps).
 
 ---
 
@@ -12,10 +20,11 @@ This guide covers the training scripts, the data they consume, and how the resul
 |---|---|---|---|
 | Binary fusion meta-learner | `scripts/train_meta_learner.py` | 6-dimensional feature vector | `configs/weights/fusion/meta_learner.json`, `meta_learner_rf.pkl` |
 | Six-class taxonomy | `scripts/train_taxonomy_classifier.py` | 12 signal columns | `taxonomy_classifier.json`, `taxonomy_classifier_rf.pkl` |
-| Mel-ResNet34 | `scripts/train_audio_mel_resnet.py` | 128-band log-mel tensors | `audio/mel_resnet.pth` |
-| AASIST / RawNet | `scripts/train_audio_aasist.py` | 16 kHz raw waveforms | `audio/aasist.pth` |
+| Mel-ResNet34 | `scripts/train_audio_mel_resnet.py` | 128-band log-mel tensors (In-the-Wild or generated bootstrap) | `audio/mel_resnet.pth` |
+| AASIST / RawNet | `scripts/train_audio_aasist.py` | 16 kHz raw waveforms (In-the-Wild or generated bootstrap) | `audio/aasist.pth` |
 | SyncNet | `scripts/train_syncnet.py` | Paired mouth crops + mel slices | `syncnet/syncnet.pth` |
 | Platform calibrator | `scripts/train_platform_calibrator.py` | Platform, bitrate, resolution, compression | `fusion/platform_calibrator.json` |
+| Local visual detector | `scripts/train_visual_detector.py` | Per-frame FFT/ELA/HF/blockiness/noise/chroma features | `visual/visual_detector_rf.pkl`, `visual/visual_detector.pth` |
 
 ---
 
@@ -54,56 +63,83 @@ These are hand-chosen separations, not measurements. A model can reach 1.0000 RO
 ## 3. Training commands
 
 ```bash
-# Binary meta-learner
+# Binary meta-learner (generated bootstrap data)
 python scripts/train_meta_learner.py \
   --data-path data/processed/meta_learner/meta_learner_train_5k.csv \
   --output-dir configs/weights/fusion
 
-# Six-class taxonomy
+# Six-class taxonomy (generated bootstrap data)
 python scripts/train_taxonomy_classifier.py \
-  --data-path data/dataset_5k/taxonomy_train_5k.csv \
-  --output-dir configs/weights/fusion
+  --data data/dataset_5k/taxonomy_train_5k.csv \
+  --out-dir configs/weights/fusion
 
-# Mel-ResNet34
+# Prepare measured audio (In-the-Wild / ASVspoof layout)
+python scripts/prepare_audio_dataset.py \
+  --source-path data/raw/audio/release_in_the_wild \
+  --output-dir data/processed/audio
+
+# Mel-ResNet34 (measured audio)
 python scripts/train_audio_mel_resnet.py \
-  --data-path data/dataset_5k/audio_mel_resnet_5k.npz \
-  --epochs 10 --batch-size 64 --lr 0.001
+  --data data/processed/audio/in_the_wild_mel_resnet.npz \
+  --epochs 8 --batch-size 64
 
-# AASIST
+# AASIST (measured audio)
 python scripts/train_audio_aasist.py \
-  --data-path data/dataset_5k/audio_aasist_5k.npz \
-  --epochs 5 --batch-size 64 --lr 0.0005
+  --data data/processed/audio/in_the_wild_aasist.npz \
+  --epochs 5 --batch-size 64
 
-# SyncNet
+# SyncNet (generated bootstrap data)
 python scripts/train_syncnet.py \
-  --data-path data/dataset_5k/syncnet_5k.npz \
-  --epochs 10 --batch-size 32 --lr 0.0005
+  --data data/dataset_5k/syncnet_5k.npz \
+  --epochs 10 --batch-size 32
 
-# Platform calibrator
+# Platform calibrator (generated bootstrap data)
 python scripts/train_platform_calibrator.py \
-  --data-path data/dataset_5k/platform_calibration_5k.csv \
-  --output-dir configs/weights/fusion
+  --data data/dataset_5k/platform_calibration_5k.csv \
+  --out-dir configs/weights/fusion
+
+# Prepare FaceForensics++ C23 features, then train the local visual detector
+python scripts/prepare_visual_dataset.py \
+  --source-path data/raw/visual/FaceForensics++_C23 \
+  --output-dir data/processed/visual
+python scripts/train_visual_detector.py --output-dir data/models
 ```
 
-Each trainer writes to `configs/weights/` by default and prints fold-level metrics.
+Copy the resulting `visual_detector_rf.pkl` into
+`configs/weights/visual/` (the detector's first search path) when deploying it.
+
+Each trainer writes to `data/models/` by default and prints fold-level metrics. The
+meta-learner, taxonomy and calibrator commands above override the output directory
+to `configs/weights/fusion`; copy the audio and visual artefacts into
+`configs/weights/audio` and `configs/weights/visual` for the runtime to read them.
 
 ---
 
 ## 4. Reported metrics and what they mean
 
-From `configs/weights/fusion/meta_learner_metrics.json`:
+Generated-data models, from `configs/weights/fusion/meta_learner_metrics.json`:
 
 - XGBoost: ROC-AUC 1.0000, accuracy 1.0000, Brier 0.00016.
 - Random Forest: ROC-AUC 1.0000, accuracy 1.0000, Brier 0.00158.
 - Feature gain is dominated by `claim_confidence`, then `sync_offset_abs_ms` and `sync_error_rate`.
 
-From the other trainers: taxonomy out-of-fold accuracy and macro-F1 1.0000; Mel-ResNet34 and AASIST 1.0000 ROC-AUC; SyncNet 0.9990 accuracy and 1.0000 ROC-AUC; platform calibrator R² = 0.5239.
+Also on generated data: taxonomy out-of-fold accuracy and macro-F1 1.0000; SyncNet 0.9990 accuracy and 1.0000 ROC-AUC; platform calibrator R² = 0.5239.
+
+Measured-data models, from `data/models/`:
+
+| Model | Validation | Accuracy | ROC-AUC | F1 |
+|---|---|---|---|---|
+| Mel-ResNet34 | 1,200 clips, In-the-Wild audio | 0.8292 | 0.9881 | 0.8528 |
+| AASIST | 1,200 clips, In-the-Wild audio | 0.9550 | 0.9895 | 0.9552 |
+| Local visual RF | 600 clips, FaceForensics++ C23 | 0.6917 | 0.5724 | 0.8042 |
+
+The visual RF's PR-AUC is 0.8683 and its Brier score 0.2075; per-category accuracy ranges from 0.37 on `original` to 0.88 on `FaceShifter`, so it is a weak but honestly measured signal. Its low ROC-AUC is why the runtime blend keeps a 20–30 % heuristic term.
 
 Read these as follows:
 
-- The first six are separability checks on generated data. They do not survive contact with a real clip.
-- The calibrator's R² of 0.52 is the only metric that is not near-perfect, and it reflects a coarse linear fit on generated platform data. It has not been validated against measured compression.
-- None of these numbers appears in the project report as field accuracy. The report states them as bootstrap values with the caveat.
+- The near-perfect fusion/taxonomy/SyncNet/calibrator numbers are separability checks on generated data. They do not survive contact with a real clip.
+- The audio and visual numbers are validation splits from their source corpora, not a held-out field benchmark of the full pipeline.
+- None of these numbers appears in the project report as field accuracy. The report states their provenance and caveats.
 
 ---
 
@@ -115,14 +151,22 @@ Read these as follows:
 | `fusion/meta_learner_rf.pkl` | `MetaLearner._load_model` | Used only if the booster is missing or fails |
 | `audio/mel_resnet.pth` | `AudioDetector` via `get_mel_resnet_scorer` | Scored when the file exists |
 | `audio/aasist.pth` | `AudioDetector` via `get_aasist_scorer` | Scored when the file exists |
+| `visual/visual_detector_rf.pkl` | `VisualDetector` via `LocalVisualScorer` | Blended into the frame score when present |
 | `syncnet/syncnet.pth` | Nothing at runtime | `SpliceDetector` does not import it |
 | `fusion/taxonomy_classifier.json` | Nothing at runtime | No caller outside the trainer |
 | `fusion/platform_calibrator.json` | Nothing at runtime | No caller outside the trainer |
 | ViT / EfficientNet heads | Nothing at runtime | Defined but not called |
 
-### Known defect: missing audio weights
+### Weight guard (verified)
 
-`MelResNet34Head._initialize` constructs the network first, loads the state dict only if the path exists, and then sets `available = True` regardless. When the weight file is missing or fails to load, the detector can therefore score with randomly initialised weights instead of falling back to heuristics. This contradicts the fail-loud policy and should be fixed before the audio neural path is trusted. The detector does now derive `voice_clone_label` and `vocoder_type` from the post-blend score, so a blended probability can no longer yield a human label on a flagged track. AASIST avoids the worst case by using a heuristic fallback, but that fallback is labelled as an AASIST score, which is also misleading.
+`MelResNet34Head._initialize` and `AASISTWaveformHead._initialize` now check the
+weight file before constructing a usable scorer. When the path is missing or the
+state dict fails to load, they set `available = False` and record `error`; the
+detector then skips that head. AASIST's waveform heuristic is used only when the
+model is unavailable, and its label begins with `Heuristic_`, so it is never
+reported as a model score. `voice_clone_label` and `vocoder_type` are derived from
+the post-blend score and require a usable cutoff band, so a blended probability
+cannot yield a human label on a flagged track.
 
 ---
 
@@ -135,7 +179,7 @@ Read these as follows:
 - **Compressed-platform weighting:** TikTok, Instagram, X or a measured bitrate
   below 1,500 kbps switches the rule combiner to claim 0.32 / visual 0.18 /
   audio 0.30 / splice 0.20.
-- **Fail-loud:** missing media, a failed decode, or an unavailable required model stops the scan. The exception is the missing-weight case described above.
+- **Fail-loud:** missing media, a failed decode, or an unavailable required model stops the scan. Optional neural heads that lack weights are skipped, not replaced by random inference.
 
 ---
 
@@ -156,4 +200,4 @@ Two cautions:
 1. A label inferred from detector heuristics (`visual > 0.5 or audio > 0.5 or claim < 0.4 or any cut`) is not ground truth. Training on pseudo-labels teaches the model to reproduce the current rules, and evaluating on them is circular.
 2. Split by video, not by frame or segment. Frames from the same clip in both train and test inflate every metric.
 
-For an evaluation the report can defend, use an existing labelled corpus (FaceForensics++, DFDC, FakeAVCeleb, ASVspoof) or a hand-labelled set, extract features through this pipeline, and report a held-out split with EER and calibration.
+The audio and visual heads already use such corpora, but the fused pipeline does not: for an evaluation the report can defend, run the full scan on a labelled set (FaceForensics++, DFDC, FakeAVCeleb, ASVspoof or hand-labelled clips), store the six features with labels, and report a held-out split with EER and calibration.

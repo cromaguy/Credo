@@ -116,6 +116,9 @@ const providerLabel = (provider?: string): string => {
       return 'Anthropic';
     case 'custom_openai':
       return 'Custom OpenAI-compatible';
+    case 'indictrans2':
+    case 'indictrans2-local':
+      return 'IndicTrans2 (on-device)';
     case 'google-translate':
       return 'Google Cloud Translation';
     default:
@@ -438,9 +441,10 @@ export const MonitoringView: React.FC<MonitoringViewProps> = ({
         </div>
 
         <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-          Google Cloud Translation is the only wired translation engine; a failed call leaves the
-          transcript in its source language and the report records the passthrough. Speech windows
-          default to {asr?.max_duration_seconds ?? 120} seconds.
+          Indic speech is translated on-device by IndicTrans2 INT8; non-Indic speech and the
+          automatic fallback use Google Cloud Translation. A failed translation leaves the source
+          transcript intact and is recorded as a passthrough, never as invented English. Speech
+          windows default to {asr?.max_duration_seconds ?? 120} seconds.
         </p>
       </section>
 
@@ -563,7 +567,8 @@ export const MonitoringView: React.FC<MonitoringViewProps> = ({
             </span>
             <p className="text-sm font-bold text-[var(--text-primary)]">Frames, audio, transcript</p>
             <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-              16 kHz speech, STFT + 128-band mel, Whisper / OpenAI / VTT, then translation to English
+              16 kHz speech plus native-rate audio, STFT + 128-band mel, VTT / faster-whisper /
+              OpenAI ASR, then IndicTrans2 or Google translation to English
             </p>
           </div>
 
@@ -573,7 +578,8 @@ export const MonitoringView: React.FC<MonitoringViewProps> = ({
             </span>
             <p className="text-sm font-bold text-[var(--text-primary)]">Visual · Audio · Splice + claims</p>
             <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-              Thread-pooled detectors, then an LLM or offline rule check of the spoken claims
+              Thread-pooled visual, audio and splice detectors, then an LLM or offline rule check
+              of the spoken claims against the measured numbers
             </p>
           </div>
 
@@ -581,7 +587,8 @@ export const MonitoringView: React.FC<MonitoringViewProps> = ({
             <span className="text-[11px] font-mono text-[var(--text-muted)] uppercase">Level 3 Fusion</span>
             <p className="text-sm font-bold text-[var(--text-primary)]">Meta-learner + rule guard</p>
             <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-              XGBoost (Random Forest fallback) fused with weighted rules and feature attribution
+              XGBoost (Random Forest fallback) with a gated rule combiner, non-compensatory clamp
+              and SHAP feature attribution
             </p>
           </div>
         </div>

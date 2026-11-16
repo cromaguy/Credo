@@ -161,15 +161,17 @@ input raises `PipelineToolError` — there are no placeholder frames.
 
 ### Audio conditioning
 
-`extract_conditioned_audio` writes mono 16 kHz `pcm_s16le` WAV, limited to the
-first **180 seconds**. A missing audio stream is a hard failure at this stage
-(FFmpeg returns non-zero or produces an empty file).
+`extract_conditioned_audio` writes mono 16 kHz `pcm_s16le` WAV. In the default
+`capped` ASR mode the track is limited to `max(60, ASR_MAX_DURATION_SECONDS)`
+seconds (120 by default); in `smart_sample` and `full` mode the whole track is
+extracted. A missing audio stream is a hard failure at this stage (FFmpeg returns
+non-zero or produces an empty file).
 
 `extract_native_audio` writes `forensic_native.wav` from the same source: mono
-`pcm_s16le` at the **source** sample rate, also limited to 180 seconds. The audio
-detector measures this track, because resampling to 16 kHz applies an 8 kHz
-anti-alias filter that removes the high-band rolloff it scores. ASR and the
-spectrogram keep using the 16 kHz file.
+`pcm_s16le` at the **source** sample rate, with the same duration cap as the
+conditioned track. The audio detector measures this track, because resampling to
+16 kHz applies an 8 kHz anti-alias filter that removes the high-band rolloff it
+scores. ASR and the spectrogram keep using the 16 kHz file.
 
 ### Spectrogram
 
@@ -200,11 +202,11 @@ inspected for vocoder spectral rolloff heuristics.
    - `faster-whisper` (default): model from `ASR_MODEL` (`auto` resolves from the
      hardware profile and clip length; `turbo` is typical), `compute_type=int8`,
      `device` from settings, VAD on, word timestamps on. Speech coverage follows
-     `ASR_DURATION_MODE`: `capped` (first window), `smart_sample`
-     (start/middle/end windows) or `full`, bounded by
-     `ASR_MAX_DURATION_SECONDS` (default 120). Runs under a timeout
-     (`ASR_TIMEOUT_SECONDS`, default 600) in a single-worker pool that is shut down
-     without waiting.
+     `ASR_DURATION_MODE`: `capped` (first `ASR_MAX_DURATION_SECONDS`, default 120),
+     `smart_sample` (three fixed 60 s start/middle/end windows) or `full` (the
+     whole track). `smart_sample` and `full` raise the effective timeout to at
+     least 600 s, and `full` to at least 2.5× the clip length. Runs in a
+     single-worker pool that is shut down without waiting.
    - `openai`: OpenAI Whisper API (`whisper-1`, verbose JSON with word timestamps).
    - `subtitles`: requires a VTT file; otherwise it fails into the fallback path.
 4. On failure, if `ASR_AUTO_FALLBACK` is on, the fallback provider is tried:
@@ -217,16 +219,21 @@ on CPU. Models are cached per `(model, compute_type, device)` for the process.
 ### Translation
 
 `credo/preprocessing/translator.py` runs after transcription when
-`TRANSLATION_ENABLED` is on and the detected speech is not English. The only
-working engine is `google-translate` (zero-config web endpoint, or the Cloud
-Translation API when `GOOGLE_TRANSLATE_API_KEY` is set). `local-model` is a
-reserved slot that raises, and `none` is a passthrough. The fallback provider names
-(`whisper`, `google-translate`, `none`) are validated and stored, but
-`_get_engine` maps everything except Google and `local-model` to the passthrough
-engine, so a failed Google call leaves the text untranslated and the run is tagged
-`fallback_whisper` or `degraded_passthrough`. Translation is best-effort: the scan
-continues and `transcript_source` records what happened. Segment timestamps are
-preserved; word timings inside translated segments are approximate.
+`TRANSLATION_ENABLED` is on and the detected speech is not English. The default
+provider is `indictrans2`, which runs the Hugging Face INT8 CTranslate2 models
+`AI-pro11/indictrans2-indic-en-ct2-int8` and
+`AI-pro11/indictrans2-en-indic-ct2-int8` on-device for Hindi and the other
+scheduled Indic languages. Non-Indic source languages route directly to
+Google Translate (zero-config web endpoint, or the Cloud Translation API when
+`GOOGLE_TRANSLATE_API_KEY` is set). When the primary engine fails and
+`TRANSLATION_AUTO_FALLBACK` is on, the configured fallback runs; the default is
+`google-translate`. The aliases `local`, `local-model` and `huggingface_local`
+map to IndicTrans2, `whisper` and other unrecognised names map to the
+passthrough engine, and `none` is an explicit passthrough. If every engine fails,
+the original text is kept and the run is tagged `degraded_passthrough`.
+Translation is best-effort: the scan continues and `transcript_source` records
+what happened. Segment timestamps are preserved; word timings inside translated
+segments are approximate.
 
 ### Data contract — `PreprocessedFeatures`
 
@@ -238,11 +245,12 @@ preserved; word timings inside translated segments are approximate.
 | `native_audio_path` | Source-rate WAV path measured by the audio detector |
 | `mel_spectrogram_path` | `.npy` log-power STFT |
 | `mel_filterbank_path` | `.npy` 128-band log-mel tensor (`[128, frames]`) |
+| `vocals_audio_path`, `background_audio_path` | Demucs/STFT source-separation outputs when separation succeeds, otherwise `null` |
 | `transcript_segments` | `TranscriptSegment[]` with word-level timings |
 | `full_transcript_text` | Joined segment text |
-| `transcript_source` | `asr`, `vtt`, `asr_fallback_openai`, `none` (no speech) or `disabled`, with a translation suffix when translation ran (`asr+google-translate`, `asr+fallback_whisper`, `asr+degraded_passthrough`) |
+| `transcript_source` | `asr`, `vtt`, `asr_fallback_openai`, `none` (no speech) or `disabled`, with a translation suffix when translation ran (`asr+indictrans2`, `asr+google-translate`, `asr+fallback_google-translate`, or `asr+passthrough_en` when the detected language was already English); a failed translation leaves the original text and no suffix |
 | `frame_count`, `fps`, `sampling_fps` | Sampling bookkeeping (used for timestamps and sync) |
-| `clip_embeddings_path` | Reserved, always `null` |
+| `clip_embeddings_path` | Path to saved text/frame embeddings when the optional CLIP/BGE stack loads, otherwise `null` |
 
 ---
 
@@ -260,31 +268,39 @@ Per usable frame (decoded with Pillow, resized to 256×256 for analysis):
 |---|---|---|
 | `fft_anomaly` | Hann-windowed 2D FFT, log magnitude minus a 5×5 median background, mean of top 10 residual peaks in the 0.35–0.85 radius annulus (axis lines excluded); `(peak − 2.8) / 2.0` | Periodic GAN/diffusion upsampling peaks |
 | `ela_score` | JPEG re-encode at quality 90, mean absolute difference, divided by 15 | Recompression mismatch / splice seams |
-| `sharpness` | `FIND_EDGES` variance / 5000 | Boundary blur |
+| `sharpness` | `FIND_EDGES` variance / 5000 | Boundary blur; recorded but not part of the weighted score |
 | `high_frequency_ratio` | Var(Laplacian) / Var(gray) | Oversmoothing (AI frames) |
 | `blockiness` | 8×8 boundary step vs. interior step, scaled | Double compression |
 | `noise_uniformity` | Coefficient of variation of 32×32 median-residual patches | Flat synthetic noise |
 | `chroma_smoothness` | Chroma Laplacian energy vs. luma | Diffusion chroma smoothing |
 
-Heuristic frame score:
+Heuristic frame score (the FFT and ELA terms are normalised against their own
+scales before weighting):
 
 ```
-0.30·fft + 0.25·ela + 0.20·smoothness + 0.10·noise_uniformity
-+ 0.08·chroma_smoothness + 0.07·blockiness
+0.30·fft_component + 0.25·ela_component + 0.20·smoothness
++ 0.10·noise_uniformity + 0.08·chroma_smoothness + 0.07·blockiness
 ```
 
 Optional learned classifier: `HF_VISUAL_MODEL` (default
-`umm-maybe/AI-image-detector`) is loaded lazily via `transformers`. When it scores a
-frame, `frame_score = 0.75·model_probability + 0.25·heuristic`. If `torch` or
-`transformers` is missing, or the download fails, the detector sets
-`mode="heuristic"` and reports the reason in `model_error`; it never presents a
-heuristic average as a model verdict.
+`umm-maybe/AI-image-detector`) is loaded lazily via `transformers`. If `torch` or
+`transformers` is missing, or the download fails, that head is skipped and the
+reason is reported in `model_error`; the detector never presents a heuristic
+average as a model verdict.
+
+A local Random Forest trained on FaceForensics++ frame features
+(`configs/weights/visual/visual_detector_rf.pkl`) is also loaded when present. It
+never runs alone: when the HF classifier is available the frame score is
+`0.50·HF + 0.30·local_RF + 0.20·heuristic`; without the HF model it is
+`0.70·local_RF + 0.30·heuristic`. The detector also asks the optional CLIP/BGE
+embedder for a zero-shot animation check; a confident `animation` result triggers
+the same calibration as a metadata animation match.
 
 **Format calibration** (`content_profile.py`): the classifier was trained on
 photographs, so drawn/CGI frames are not evidence of synthesis. For animation the
 classifier is excluded (`mode="heuristic"`, `forgery_type="Animated_Medium"`) and
 the frame score is capped at 0.30. For other creative formats (standup, comedy,
-music, gaming, sports), a model-only flag with clean frame heuristics is capped at
+music, gaming, sports, tech), a model-only flag with clean frame heuristics is capped at
 0.45 and labelled `Inconclusive` instead of `Diffusion_Generated`.
 
 Frame verdict bands: `>= 0.65` synthetic, `>= 0.45` suspicious, `< 0.30` natural,
@@ -296,8 +312,10 @@ Overall score:
 - heuristic only: `0.60·mean(all frames) + 0.40·mean(top 3)`
 
 `forgery_type` is `Real` below 0.35, otherwise `GAN_Artifact` when the mean FFT
-anomaly exceeds 0.45, `FaceSwap` when the mean ELA exceeds 0.45, else
-`Diffusion_Generated`.
+anomaly exceeds 0.45, `Compression_Inconsistency` when the mean ELA exceeds 0.45,
+`Diffusion_Generated` at a score of at least 0.55, else `Inconclusive`. The
+heuristic score normalises the FFT and ELA terms against their own scales before
+weighting them, and records `sharpness` alongside the other per-frame signals.
 
 Each frame is recorded as a `FrameInspection` with every metric, the model
 probability, a verdict, and human-readable reasons. These populate the report's
@@ -317,7 +335,7 @@ the 16 kHz `conditioned_audio_path`. It normalizes by peak, computes an STFT, th
   as low-passed (`cutoff_score = 0.95`, cutoff reported as 4.0 kHz).
 - Otherwise `decay_ratio` = power in 6–7.8 kHz / power in 3.5–5.5 kHz.
   `decay_ratio < 0.04` yields `(0.04 − decay_ratio) · 25`, reported cutoff 6.0 kHz
-  below 0.01 and 7.5 kHz otherwise; otherwise `cutoff_score ≈ 0.15`.
+  below 0.01 and 7.5 kHz otherwise; otherwise `cutoff_score = max(0, 0.15 − min(0.15, decay_ratio · 0.3))`.
 - `flux_score` = `(1.2 − Var(normalized spectral flux)) / 1.2`, clipped to [0, 1].
 
 `sample_rate_hz` and `nyquist_khz` are recorded with every measurement, so an
@@ -332,22 +350,30 @@ Guardrails: no readable audio → score `0.0` with an "inconclusive" note;
 duration < 0.5 s, RMS < 1e-3, or > 75 % silence → the score is capped at `0.25`.
 A native track below 32 kHz is a codec/resample limit, not a vocoder rolloff, so
 the cutoff term is dropped (`Inconclusive_Bandlimited`); music/performance audio
-scores flux only and is capped at 0.45 (`Inconclusive_NonSpeech`).
+scores flux only and is capped at 0.45 (`Inconclusive_NonSpeech`). When the
+analysed window covers less than 50 % of the video, the score is capped at 0.45,
+the voice-clone flag is withheld, and the vocoder type is
+`Inconclusive_LowCoverage`.
 When pretrained weights (`configs/weights/audio/mel_resnet.pth` and
 `aasist.pth`) are loaded, their mean probability is blended into the spectral
 score: `audio_fake_score = 0.5·spectral + 0.5·model`, and the blend is logged as
-`Blended spectral score X with model probability Y to Z.` The mode is
-`hybrid_model` with `model_id` `MelResNet34`, `AASIST` or `MelResNet34+AASIST`;
-without usable weights the detector stays in `mode="heuristic"`.
+`Blended spectral score X with model probability Y to Z.` The blend only runs
+when the cutoff term is usable (native rate at least 32 kHz and speech content).
+The mode is `hybrid_model` with `model_id` `MelResNet34`, `AASIST` or
+`MelResNet34+AASIST`; without usable weights the detector stays in
+`mode="heuristic"`. AASIST uses a separately labelled waveform heuristic when
+its weights are absent, and that heuristic is never reported as a model score.
 
-`voice_clone_label` is `1` only when that **final** score exceeds 0.50, and
-`vocoder_type` is derived from the same final decision, so the label can never
-contradict the score: `NeuralVocoder_HiFiGAN` (cutoff ≤ 8.5 kHz),
-`ElevenLabs_Synthetic` otherwise, `Inconclusive_Bandlimited` when the native rate
-is below 32 kHz, `Inconclusive_NonSpeech` for music/performance audio, or
-`Human_NaturalVocalTract` when not flagged. One gap remains: `MelResNet34Head`
-builds an untrained network and marks it available when the weight file is
-missing, so a random-head probability can still enter the blend.
+`voice_clone_label` is `1` only when that **final** score exceeds 0.50 and the
+cutoff term is usable, and `vocoder_type` is derived from the same final decision,
+so the label can never contradict the score: `NeuralVocoder_Generic` when
+flagged, `Inconclusive_LowCoverage` when the analysed window is too short,
+`Inconclusive_Bandlimited` when the native rate is below 32 kHz,
+`Inconclusive_NonSpeech` for music/performance audio, or
+`Human_NaturalVocalTract` when not flagged. `MelResNet34Head` and
+`AASISTWaveformHead` now set `available = False` (and record `error`) when their
+weight files are missing or unreadable, so a random-head probability cannot enter
+the blend.
 
 ### 4.3 Splice / A-V sync — `detectors/splice_detector.py`
 
@@ -435,7 +461,10 @@ claim_confidence, visual_fake_score, audio_fake_score,
 sync_error_rate, sync_offset_abs_ms, compression_rate
 ```
 
-Inference from either backend returns `credibility = 1 − fake_probability`. Two
+Inference from either backend returns `credibility = 1 − fake_probability`. The
+meta-learner itself is skipped (rule combiner used) when audio coverage is below
+50 % or neither splice signal was measurable, because its feature vector would
+contain values the detectors did not measure. When it does run, two further
 guards fall back to the rule combiner:
 
 - **saturation**: `fake_probability < 0.05` or `> 0.95`
@@ -456,10 +485,14 @@ score = 0.25·claim_confidence
       + 0.20·(1 − sync_error_rate)
 ```
 
-If the strongest anomaly (`max(visual, audio, sync, 1 − claim)`) is `>= 0.85`, the
-score is clamped to `0.39`. Confidence is derived from the population standard
-deviation of the four agreement signals and bounded to `[0.10, 0.98]`. When the
-meta-learner is used, this confidence value is still the one reported.
+The combiner drops audio when coverage is below 50 %, drops splice when neither
+cuts nor sync were measurable, and renormalises the remaining weights. If the
+strongest measured anomaly (`max(1 − claim, visual, audio, sync)`) is `>= 0.85`,
+the score is clamped to `0.39`. For animation and performance profiles the visual
+term is excluded from that maximum, because stylised frames are expected.
+Confidence is derived from the population standard deviation of the measured
+agreement signals and bounded to `[0.10, 0.98]`. When the meta-learner is used,
+this confidence value is still the one reported.
 
 `claim_confidence` means confidence in **credibility**, not confidence in the
 model's own label. A `Refuted` verdict is therefore treated as a claim signal of at
@@ -654,13 +687,13 @@ the replacement behaviour.
 | Audio isolation | Demucs / harmonic source separation | `separate_speech_sources` is called from `pipeline.py` and writes `vocals.wav` / `background.wav` when separation succeeds | Wired (best-effort) |
 | Transcript alignment | WhisperX + wav2vec2 forced alignment | `align_transcript_with_whisperx` exists in `transcriber.py`, but nothing calls it | Not wired |
 | Claim retrieval | BGE/CLIP embeddings, Fact Check RAG | `multimodal_embeddings.py` (BGE + CLIP) + Google Fact Check Tools ClaimReview | Operational |
-| Translation | Google Translate | `preprocessing/translator.py` with Google (zero-config or Cloud API); `local-model` and `whisper` slots are reserved | Wired (Google only) |
-| Visual model | ViT + EfficientNet ensemble, mask output | HF image classifier plus ELA, spatial masks and face alignment; ViT/EfficientNet modules are not called | Partially wired |
-| Audio model | AASIST / Mel-ResNet34 | Mel-ResNet34 (`mel_resnet.pth`) + AASIST head (`aasist.pth`) + STFT | Wired; trained on generated audio |
+| Translation | Multilingual translation | `preprocessing/translator.py` with IndicTrans2 INT8 on-device for Indic languages and Google (zero-config or Cloud API) for other languages and as fallback | Wired |
+| Visual model | ViT + EfficientNet ensemble, mask output | HF image classifier plus a local FaceForensics++ RF, ELA spatial masks and face alignment; ViT/EfficientNet modules are not called | Partially wired |
+| Audio model | AASIST / Mel-ResNet34 | Mel-ResNet34 (`mel_resnet.pth`) + AASIST head (`aasist.pth`) + STFT | Wired; trained on measured In-the-Wild audio |
 | Splice model | Temporal ResNet / SyncNet | SSIM cuts + envelope cross-correlation are used; SyncNet weights exist but are not called | Partially wired |
 | Fusion | Trainable meta-learner on labeled folds | Binary XGBoost (`meta_learner.json`) is wired; taxonomy and calibrator are trained but never loaded | Partially wired |
 | Workers | Celery + Redis | In-process thread pool only; the Celery app and task exist but nothing dispatches them | Not wired |
 | Storage & Auth | Persistent DB, Auth & Object Storage | Modules exist; no route enforces auth and the API never opens the database | Not wired |
-| Detector training | Per-detector training loops | 6 dedicated trainers in `scripts/` + 5k empirical dataset generator (`build_roadmap_datasets_5k.py`) | Completed |
+| Detector training | Per-detector training loops | 7 dedicated trainers in `scripts/` + the 5k bootstrap generator (`build_roadmap_datasets_5k.py`) + measured audio/visual preparation (`prepare_audio_dataset.py`, `prepare_visual_dataset.py`) | Completed |
 
-Trained weights are present for the audio heads, SyncNet, the binary and taxonomy classifiers, and the platform calibrator. Only the binary meta-learner and the optional audio heads are read by the running pipeline; the taxonomy, calibrator and SyncNet are not. The 5,000-sample suite behind their reported metrics is generated, not measured, so those metrics are not field accuracy. See [ROADMAP.md §0](../ROADMAP.md#0-verification-audit-8-november-2026).
+Trained weights are present for the audio heads, SyncNet, the binary and taxonomy classifiers, the platform calibrator and the local visual RF. The binary meta-learner, the optional audio heads and the local visual RF are read by the running pipeline; the taxonomy, calibrator, SyncNet and the ViT/EfficientNet heads are not. The fusion, taxonomy, calibrator and SyncNet metrics come from the generated 5,000-sample suite and are not field accuracy. The audio and visual heads are trained on measured In-the-Wild and FaceForensics++ data, but the fused pipeline still has no held-out field benchmark. See [ROADMAP.md §0](../ROADMAP.md#0-verification-audit-8-november-2026).
