@@ -484,6 +484,26 @@ def extract_transcript(
         from credo.config import snapshot_transcription_config
 
         config = snapshot_transcription_config()
+
+    transcript_cache = video_dir / "transcript.json"
+    if transcript_cache.exists():
+        try:
+            cached_data = json.loads(transcript_cache.read_text(encoding="utf-8"))
+            cached_text = str(cached_data.get("full_text") or "").strip()
+            if cached_text:
+                cached_segments = [
+                    TranscriptSegment(**seg) for seg in cached_data.get("segments", [])
+                ]
+                logger.info(
+                    "Reusing existing transcript for %s (%d segments, %d chars).",
+                    video_dir.name,
+                    len(cached_segments),
+                    len(cached_text),
+                )
+                return cached_segments, cached_text, cached_data.get("source") or "cache"
+        except Exception as e:
+            logger.debug("Failed loading cached transcript: %s", e)
+
     # 1. Check for subtitles if available or preferred
     vtt_files = list(video_dir.glob("*.vtt"))
     if vtt_files:

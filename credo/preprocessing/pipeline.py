@@ -209,7 +209,8 @@ class PreprocessingPipeline:
 
             v_wav = audio_dir / "vocals.wav"
             b_wav = audio_dir / "background.wav"
-            separate_speech_sources(str(audio_wav_path), v_wav, b_wav)
+            if not (v_wav.exists() and b_wav.exists() and v_wav.stat().st_size > 1024 and b_wav.stat().st_size > 1024):
+                separate_speech_sources(str(audio_wav_path), v_wav, b_wav)
             vocals_path = str(v_wav)
             bg_path = str(b_wav)
         except Exception as sep_err:

@@ -208,7 +208,7 @@ def calibrate_visual_medium(
 
     uncorroborated = (
         model_used
-        and profile.is_creative
+        and (profile.is_creative or profile.genre in ("tech", "gaming"))
         and means.get("heuristic_score", 0.0) < 0.15
         and means.get("fft_anomaly", 0.0) < 0.25
         and means.get("ela_score", 0.0) < 0.35
@@ -228,8 +228,10 @@ def calibrate_visual_medium(
         forgery_type = "GAN_Artifact"
     elif means.get("ela_score", 0.0) > 0.45:
         forgery_type = "Compression_Inconsistency"
-    else:
+    elif score >= 0.55:
         forgery_type = "Diffusion_Generated"
+    else:
+        forgery_type = "Inconclusive"
     return round(score, 3), forgery_type, "hybrid_model" if model_used else "heuristic", None
 
 

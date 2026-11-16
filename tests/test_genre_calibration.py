@@ -383,6 +383,36 @@ def test_profiles_cover_animation_standup_music_gaming_news_and_scams():
     assert scam.genre == "deception" and not scam.is_entertainment
 
 
+def test_tech_news_review_classification_and_transcript_isolation():
+    gyan = _profile(
+        title="A Good Phone with One Big Mistake !",
+        description="Nothing Phone (2a) Plus Review - A Good Phone with One Big Mistake ! Gyan Therapy review.",
+        uploader="Gyan Therapy",
+        transcript="some background music and song playing while testing the phone speakers",
+    )
+    assert gyan.genre == "tech"
+    assert gyan.confidence >= 0.85
+
+    gpu = _profile(
+        title="RTX 5090 Benchmark & Durability Test",
+        transcript="we are running heavy gameplay and stress tests",
+    )
+    assert gpu.genre == "tech"
+
+    press = _profile(
+        title="Breaking: Ministry of External Affairs press briefing on border agreement",
+    )
+    assert press.genre == "news" and press.is_news
+
+    genre, is_satire = detect_content_genre(
+        claim_text="The battery lasted 8 hours and charging was 50W",
+        context="Title: A Good Phone with One Big Mistake !. Channel/uploader: Gyan Therapy. Description: Nothing Phone (2a) Plus Review",
+        uploader="Gyan Therapy",
+    )
+    assert genre == "tech_review"
+    assert is_satire is False
+
+
 def test_plain_video_is_not_forced_into_a_genre():
     profile = _profile(title="Holiday clip from the beach")
     assert profile.genre == "other"

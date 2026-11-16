@@ -963,6 +963,13 @@ class OllamaClient(BaseLLMClient):
                     "or staged. Do not treat scripting, jokes, songs, gameplay or drawn/CGI "
                     "frames as fabrication."
                 )
+            elif profile.genre in ("tech", "education", "diy", "food", "fitness", "vlog", "commentary"):
+                guidance += (
+                    f"This upload is {profile.label}: set 'is_satire_or_entertainment' to false. "
+                    "Evaluate product reviews, tutorials, explainers, and creator impressions as authentic content. "
+                    "Set veracity_label to 'Supported' unless it asserts severe fabricated real-world disinformation. "
+                    "Do NOT refute a video simply because it reviews a consumer product or discusses device features."
+                )
             else:
                 guidance += (
                     "This is NOT satire or parody: set 'is_satire_or_entertainment' to false. "
@@ -997,8 +1004,8 @@ GUIDELINES:
 1. Distinguish between channel sponsor deals/affiliate links, creative entertainment, and factual assertions. Never treat a sponsor ad or affiliate promo as the video's core claim.
 2. FORMAT FIRST: Identify the actual format from the title, channel, description, transcript and the detected format above. Choose exactly one content_type that names it. Use 'satire_or_parody' only when the upload explicitly parodies or satirises something; ordinary comedy sketches, standup, films, animation, music, gaming, trailers and dance are not automatically satire.
 3. For creative/performance formats (animation, standup, satire/parody, comedy, film/movie, music, gaming, dance, trailer), set is_satire_or_entertainment to true and veracity_label to 'Supported' when the content is scripted or staged. Do NOT refute fiction for containing invented events.
-4. If the video claims to present serious real-world news or investigative assertions that are false or fabricated, classify veracity_label as "Refuted".
-5. Cite only what the measured numbers show. Do not call audio synthetic when the audio score is below 0.50, and do not call frames synthetic when the visual mode is heuristic or the content is animation/CGI.
+4. For serious factual claims, set veracity_label to 'Refuted' only when the video asserts demonstrably false or fabricated real-world news, impersonation, or harmful deception. Product reviews, unboxings, educational tutorials and creator commentary should be marked 'Supported' unless they promote known scams or impossible fraud.
+5. Cite only what the measured numbers show. Do not call audio synthetic when the audio score is below 0.50, and do not call frames synthetic when the visual score is below 0.50 or the forgery type is Inconclusive or Real.
 6. The Wikipedia reference is for source identity only (film, series, creator or channel). Do not infer this upload's format from a person's biography, and do not invent a crossover.
 Respond ONLY with a valid JSON object matching this exact schema:
 {schema}
