@@ -1,8 +1,20 @@
 """Tests for transcription sanitization and anti-hallucination post-processing."""
 
-import pytest
-from credo.preprocessing.transcriber import is_degenerate_segment, sanitize_transcript_text
-from credo.schemas import TranscriptSegment
+from credo.preprocessing.transcriber import (
+    is_degenerate_segment,
+    parse_vtt_subtitles,
+    sanitize_transcript_text,
+)
+
+
+def test_vtt_header_metadata_is_not_transcribed(tmp_path):
+    vtt = tmp_path / "captions.vtt"
+    vtt.write_text(
+        "WEBVTT\nKind: captions\nLanguage: hi\n\n00:00:00.000 --> 00:00:02.000\nकम ऑन स्पीच\n",
+        encoding="utf-8",
+    )
+    segments = parse_vtt_subtitles(vtt)
+    assert segments[0].text == "कम ऑन स्पीच"
 
 
 def test_sanitize_repeated_characters():

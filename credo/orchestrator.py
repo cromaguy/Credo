@@ -208,15 +208,28 @@ class CredoPipeline:
         check_cancellation("pre_level_3")
         logger.info("Executing Level 3 Fusion & Meta-Learning...")
         notify(
-            3, "fusion", "Synthesizing XGBoost meta-learner and computing SHAP attributions...", 85
+            3, "fusion", "Synthesizing XGBoost meta-learner and computing feature attributions...", 85
         )
         try:
             credibility_score, verdict, confidence, feature_vector = self.meta_learner.predict(
                 ingestion, detector_results
             )
 
+            attribution_features = dict(feature_vector)
+            audio_metrics = getattr(detector_results.audio, "metrics", {}) or {}
+            coverage_value = audio_metrics.get("coverage_ratio")
+            audio_coverage = float(coverage_value) if coverage_value is not None else 1.0
+            if audio_coverage < 0.50:
+                attribution_features["audio_fake_score"] = 0.20
+            if not (
+                getattr(detector_results.splice, "sync_measurable", False)
+                or getattr(detector_results.splice, "cuts_measurable", False)
+            ):
+                attribution_features["sync_error_rate"] = 0.20
+                attribution_features["sync_offset_abs_ms"] = 0.0
+
             shap_attributions = self.explainer.explain(
-                feature_vector, use_tree=self.meta_learner.last_used_model
+                attribution_features, use_tree=self.meta_learner.last_used_model
             )
         except Exception as e:
             logger.error(f"Level 3 fusion failed: {e}")

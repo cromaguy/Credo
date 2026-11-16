@@ -23,7 +23,6 @@ class FaceCrop:
     face_index: int
     bounding_box: Tuple[int, int, int, int]  # (x, y, w, h)
     crop_path: Optional[str] = None
-    boundary_inconsistency: float = 0.0  # Anomaly score 0.0-1.0
 
 
 class FaceExtractor:
@@ -56,31 +55,6 @@ class FaceExtractor:
                     self._cascade = cv2.CascadeClassifier(cascade_path)
         except Exception as e:
             logger.debug("Face detector unavailable: %s", e)
-
-    def _measure_boundary_inconsistency(
-        self, full_img_gray: np.ndarray, x: int, y: int, w: int, h: int
-    ) -> float:
-        """Measures gradient discontinuity along the bounding box perimeter (face-swap seam)."""
-        try:
-            margin = max(2, int(w * 0.05))
-            y1, y2 = max(0, y - margin), min(full_img_gray.shape[0], y + h + margin)
-            x1, x2 = max(0, x - margin), min(full_img_gray.shape[1], x + w + margin)
-
-            region = full_img_gray[y1:y2, x1:x2].astype(np.float32)
-            if region.shape[0] < 8 or region.shape[1] < 8:
-                return 0.10
-
-            lap = np.abs(
-                region[1:-1, 2:]
-                + region[1:-1, :-2]
-                + region[2:, 1:-1]
-                + region[:-2, 1:-1]
-                - 4 * region[1:-1, 1:-1]
-            )
-            seam_var = float(np.var(lap))
-            return float(max(0.0, min(1.0, seam_var / 800.0)))
-        except Exception:
-            return 0.10
 
     def extract_faces_from_frame(
         self,
@@ -147,14 +121,12 @@ class FaceExtractor:
                         face_im.save(out_file)
                         crop_path_str = str(out_file)
 
-                    inconsistency = self._measure_boundary_inconsistency(gray_np, x, y, w, h)
                     crops.append(
                         FaceCrop(
                             frame_index=frame_index,
                             face_index=f_idx,
                             bounding_box=(x, y, w, h),
                             crop_path=crop_path_str,
-                            boundary_inconsistency=round(inconsistency, 4),
                         )
                     )
         except Exception as e:

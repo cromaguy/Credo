@@ -10,6 +10,7 @@ average off as a model probability.
 
 import io
 import logging
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -226,7 +227,7 @@ def calibrate_visual_medium(
     elif means.get("fft_anomaly", 0.0) > 0.45:
         forgery_type = "GAN_Artifact"
     elif means.get("ela_score", 0.0) > 0.45:
-        forgery_type = "FaceSwap"
+        forgery_type = "Compression_Inconsistency"
     else:
         forgery_type = "Diffusion_Generated"
     return round(score, 3), forgery_type, "hybrid_model" if model_used else "heuristic", None
@@ -585,36 +586,27 @@ class VisualDetector(BaseDetector):
         masks_dir = (
             Path(usable_paths[0]).parent.parent / "masks" if usable_paths else None
         )
+        target_indices = suspicious[:3]
+        if not target_indices and visual_fake_score > 0.50 and inspections:
+            target_indices = [
+                max(inspections, key=lambda inspection: inspection.fake_probability).index
+            ]
         if masks_dir:
             masks_dir.mkdir(parents=True, exist_ok=True)
-            for idx, frame_p in enumerate(usable_paths):
-                frame_name = Path(frame_p).name
-                mask_file = masks_dir / f"mask_{frame_name}"
-                saved = generate_manipulation_mask(frame_p, mask_file)
-                if saved:
-                    mask_paths.append(saved)
-                    legacy_file = masks_dir / f"mask_f{idx:03d}.png"
-                    if not legacy_file.exists():
-                        try:
-                            shutil.copy2(saved, legacy_file)
-                        except Exception:
-                            pass
-
-        from credo.detectors.face_extractor import get_face_extractor
-
-        extractor = get_face_extractor()
-        faces_dir = Path(usable_paths[0]).parent.parent / "faces" if usable_paths else None
-        for idx in range(min(4, len(usable_paths))):
-            crops = extractor.extract_faces_from_frame(
-                usable_paths[idx], frame_index=idx, output_dir=faces_dir
-            )
-            if (
-                crops
-                and any(c.boundary_inconsistency >= 0.50 for c in crops)
-                and forgery_type not in ("Animated_Medium",)
-            ):
-                forgery_type = "FaceSwap"
-                visual_fake_score = max(visual_fake_score, 0.65)
+            for idx in target_indices:
+                if idx < len(usable_paths):
+                    frame_p = usable_paths[idx]
+                    frame_name = Path(frame_p).name
+                    mask_file = masks_dir / f"mask_{frame_name}"
+                    saved = generate_manipulation_mask(frame_p, mask_file)
+                    if saved:
+                        mask_paths.append(saved)
+                        legacy_file = masks_dir / f"mask_f{idx:03d}.png"
+                        if not legacy_file.exists():
+                            try:
+                                shutil.copy2(saved, legacy_file)
+                            except Exception:
+                                pass
 
         return VisualDetectorResult(
             visual_fake_score=visual_fake_score,

@@ -99,13 +99,17 @@ export const AuditTimelineCard: React.FC<AuditTimelineCardProps> = ({
     });
 
     const claimGenre = formatReportedGenre(claim?.content_type, claim?.is_satire_or_entertainment);
-    const claimLabel = claim?.veracity_label || (claim?.is_satire_or_entertainment ? claimGenre : 'Unverified');
+    const claimLabel = claim?.is_satire_or_entertainment
+      ? 'Not applicable'
+      : claim?.veracity_label || 'Unverified';
     const isRefuted = claimLabel.toLowerCase() === 'refuted';
     rows.push({
       timeLabel: claimGenre,
       label: `Narrative Context (${claimGenre})`,
       color: isRefuted ? 'orange' : 'neutral',
-      badge: `${claimLabel} (${Math.round((claim?.claim_confidence ?? 0.5) * 100)}% conf)`,
+      badge: claim?.is_satire_or_entertainment
+        ? `${claimGenre} · format match`
+        : `${claimLabel} (${Math.round((claim?.claim_confidence ?? 0.5) * 100)}% claim conf)`,
       offsetPercent: 2,
       widthPercent: 96,
     });
@@ -121,7 +125,7 @@ export const AuditTimelineCard: React.FC<AuditTimelineCardProps> = ({
         timeLabel: startS > 0 ? `${startS.toFixed(1)}s` : 'Global',
         label: item.modality.replace('_', ' '),
         color: item.confidence > 0.5 ? 'orange' : 'green',
-        badge: `${Math.round(item.confidence * 100)}% conf`,
+        badge: `${Math.round(item.confidence * 100)}% ${item.score_label ?? 'confidence'}`,
         offsetPercent: startPct,
         widthPercent: widthPct,
       });

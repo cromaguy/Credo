@@ -72,7 +72,7 @@ def test_visual_detector(tmp_path):
     assert 0.0 <= res.visual_fake_score <= 1.0
     assert isinstance(res.forgery_type, str)
     assert isinstance(res.manipulation_mask_paths, list)
-    assert len(res.manipulation_mask_paths) > 0
+    assert res.manipulation_mask_paths == []
 
 
 def test_audio_detector(tmp_path):

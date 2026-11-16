@@ -549,7 +549,7 @@ def test_animation_weights_still_catch_synthetic_audio():
     assert score <= WeightedRuleCombiner.STRONG_SIGNAL_CEILING
 
 
-def test_splice_notes_only_appear_when_error_was_capped():
+def test_splice_detector_reports_unmeasured_signals():
     from credo.detectors.splice_detector import SpliceDetector
 
     class _Features(SimpleNamespace):
@@ -566,8 +566,11 @@ def test_splice_notes_only_appear_when_error_was_capped():
         raw_metadata={},
     )
     result = detector.analyze(ingestion, _Features())
-    assert result.sync_error_rate <= 0.30
-    assert isinstance(result.notes, list)
+    assert result.sync_error_rate == 0.5
+    assert result.sync_measurable is False
+    assert result.cuts_measurable is False
+    assert any("Cut detection skipped" in note for note in result.notes)
+    assert any("A/V sync skipped" in note for note in result.notes)
 
 
 def test_anime_format_terms_recognized_as_animation():

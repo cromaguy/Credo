@@ -7,6 +7,7 @@ export interface EvidenceItem {
   timestamp_end_s?: number | null;
   modality: 'visual' | 'audio' | 'text_claim' | 'temporal_splice' | string;
   confidence: number;
+  score_label?: string;
   description: string;
 }
 
@@ -73,6 +74,7 @@ export interface SpliceDetectorResult {
   sync_error_rate: number;
   sync_offset_ms: number;
   sync_measurable?: boolean;
+  cuts_measurable?: boolean | null;
   ssim_drop_flag: boolean;
   cut_timestamps_seconds: number[];
 }

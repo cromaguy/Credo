@@ -426,6 +426,13 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
   const audioMetrics = audio_detector.metrics ?? {};
   const visionMode = visual_detector.mode ?? 'heuristic';
   const modelActive = visionMode === 'hybrid_model';
+  const modelProbabilities = inspections
+    .map((frame) => frame.model_fake_probability)
+    .filter((value): value is number => typeof value === 'number');
+  const modelMean = modelProbabilities.length
+    ? modelProbabilities.reduce((sum, value) => sum + value, 0) / modelProbabilities.length
+    : null;
+  const modelMax = modelProbabilities.length ? Math.max(...modelProbabilities) : null;
 
   const tabs = [
     {
@@ -533,7 +540,7 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
 
               <div className="p-4 rounded-xl bg-[var(--bg-pill)] border border-[var(--border-subtle)]">
                 <span className="text-[11px] text-[var(--text-muted)] uppercase tracking-wider font-semibold">
-                  AI Frame Score
+                  Visual Manipulation Score
                 </span>
                 <p
                   className={`text-lg font-bold mt-1 font-mono ${
@@ -546,7 +553,7 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
                 </p>
                 <span className="text-xs text-[var(--text-muted)]">
                   {modelActive
-                    ? `${visual_detector.model_id ?? 'HF model'} · ${inspections.length} frames`
+                    ? `${visual_detector.model_id ?? 'HF model'} · mean ${modelMean != null ? (modelMean * 100).toFixed(1) : '—'}% · max ${modelMax != null ? (modelMax * 100).toFixed(1) : '—'}%`
                     : `Heuristic only · ${inspections.length} frames`}
                 </span>
               </div>
@@ -922,14 +929,18 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
                 </span>
                 <p
                   className={`text-lg font-bold mt-1 font-mono ${
-                    claim_verifier.veracity_label === 'Refuted'
-                      ? 'text-[var(--accent-danger)]'
-                      : claim_verifier.veracity_label === 'Supported'
-                        ? 'text-[var(--accent-lime)]'
-                        : 'text-[var(--accent-orange)]'
+                    claim_verifier.is_satire_or_entertainment
+                      ? 'text-[var(--text-muted)]'
+                      : claim_verifier.veracity_label === 'Refuted'
+                        ? 'text-[var(--accent-danger)]'
+                        : claim_verifier.veracity_label === 'Supported'
+                          ? 'text-[var(--accent-lime)]'
+                          : 'text-[var(--accent-orange)]'
                   }`}
                 >
-                  {claim_verifier.veracity_label}
+                  {claim_verifier.is_satire_or_entertainment
+                    ? 'Not applicable (fiction)'
+                    : claim_verifier.veracity_label}
                 </p>
                 <span className="text-xs text-[var(--text-muted)]">
                   {claim_verifier.is_satire_or_entertainment ? 'Creative narrative context' : 'Registry fact-check correlation'}
@@ -944,7 +955,9 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
                   {(claim_verifier.claim_confidence * 100).toFixed(1)}%
                 </p>
                 <span className="text-xs text-[var(--text-muted)]">
-                  1.0 = Verified True, 0.0 = Refuted False
+                  {claim_verifier.is_satire_or_entertainment
+                    ? 'Claim confidence is not a truth judgment for fiction'
+                    : '1.0 = Verified True, 0.0 = Refuted False'}
                 </span>
               </div>
             </div>
@@ -1045,7 +1058,7 @@ export const ForensicInspectors: React.FC<ForensicInspectorsProps> = ({ scorecar
                         : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill-hover)]'
                     }`}
                   >
-                    Spatial Manipulation Mask
+                    ELA Compression Residual
                   </button>
                 </div>
                 {showMask ? (

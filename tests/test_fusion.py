@@ -67,6 +67,50 @@ def test_weighted_rule_combiner():
     assert conf > 0.8
 
 
+def test_unmeasured_signals_are_excluded_from_fusion():
+    results = DetectorResults(
+        claim=ClaimVerifierResult(claim_confidence=0.92, veracity_label="Supported"),
+        visual=VisualDetectorResult(visual_fake_score=0.08),
+        audio=AudioDetectorResult(audio_fake_score=0.90, voice_clone_label=1, metrics={"coverage_ratio": 0.04}),
+        splice=SpliceDetectorResult(
+            sync_error_rate=0.90,
+            sync_offset_ms=0,
+            sync_measurable=False,
+            cuts_measurable=False,
+            ssim_drop_flag=True,
+            cut_timestamps_seconds=[],
+        ),
+    )
+    score, verdict, _ = WeightedRuleCombiner().combine(results)
+    assert score == pytest.approx(0.92, abs=0.001)
+    assert verdict == CredibilityVerdict.CREDIBLE
+
+
+def test_meta_learner_skips_model_when_inputs_are_unmeasured(tmp_path):
+    fusion_dir = tmp_path / "fusion"
+    fusion_dir.mkdir()
+    with open(fusion_dir / "meta_learner_rf.pkl", "wb") as f:
+        pickle.dump(_FixedProbaModel(0.10), f)
+
+    learner = MetaLearner(weights_path=str(fusion_dir / "meta_learner.json"))
+    results = DetectorResults(
+        claim=ClaimVerifierResult(claim_confidence=0.92, veracity_label="Supported"),
+        visual=VisualDetectorResult(visual_fake_score=0.08),
+        audio=AudioDetectorResult(audio_fake_score=0.90, metrics={"coverage_ratio": 0.04}),
+        splice=SpliceDetectorResult(
+            sync_error_rate=0.50,
+            sync_measurable=False,
+            cuts_measurable=False,
+        ),
+    )
+
+    score, verdict, _, _ = learner.predict(create_ingestion(), results)
+
+    assert learner.last_used_model is False
+    assert score == pytest.approx(WeightedRuleCombiner().combine(results)[0])
+    assert verdict == CredibilityVerdict.CREDIBLE
+
+
 def test_meta_learner_prediction():
     ingestion = create_ingestion()
     results = create_benchmark_detector_results()

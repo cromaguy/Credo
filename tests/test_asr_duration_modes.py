@@ -29,9 +29,9 @@ def test_splice_detector_sparse_fps():
     has_cuts, cut_timestamps, cut_anomaly = detect_frame_cuts_and_ssim(
         frame_paths=frames, fps=0.015
     )
-    assert has_cuts is False
+    assert has_cuts is None
     assert cut_timestamps == []
-    assert cut_anomaly == 0.05
+    assert cut_anomaly is None
 
 
 def test_vtt_subtitle_parsing(tmp_path):
@@ -160,7 +160,7 @@ def test_post_process_verification_intercepts_hallucination():
     assert "authentic comedic performance" in result["reasoning_trace"]
 
 
-def test_weighted_rule_combiner_satire_editing_cuts():
+def test_weighted_rule_combiner_does_not_excuse_satire_splice_anomaly():
     from credo.fusion.rule_combiner import WeightedRuleCombiner
     from credo.schemas import (
         AudioDetectorResult,
@@ -203,8 +203,8 @@ def test_weighted_rule_combiner_satire_editing_cuts():
     )
 
     score, verdict, conf = combiner.combine(results)
-    assert verdict == CredibilityVerdict.CREDIBLE
-    assert score >= 0.80
+    assert verdict == CredibilityVerdict.HIGH_RISK_MANIPULATED
+    assert score <= combiner.STRONG_SIGNAL_CEILING
 
 
 def test_weighted_rule_combiner_catches_deepfake_disguised_as_satire():
@@ -301,3 +301,27 @@ def test_report_generator_satire_trail(tmp_path):
     claim_items = [item for item in trail if item.modality == "text_claim"]
     assert len(claim_items) == 1
     assert "Authentic Satire / Parody" in claim_items[0].description
+
+
+def test_flagged_artifacts_are_not_hidden_by_credible_verdict():
+    from credo.reporting.scorecard import derive_manipulation_class
+    from credo.schemas import (
+        AudioDetectorResult,
+        ClaimVerifierResult,
+        DetectorResults,
+        SpliceDetectorResult,
+        VisualDetectorResult,
+    )
+
+    results = DetectorResults(
+        claim=ClaimVerifierResult(claim_confidence=0.92, veracity_label="Supported"),
+        visual=VisualDetectorResult(visual_fake_score=0.55),
+        audio=AudioDetectorResult(audio_fake_score=0.10),
+        splice=SpliceDetectorResult(sync_error_rate=0.10),
+    )
+
+    assert derive_manipulation_class(results, 0.80, False) == "Flagged_Artifacts"
+    assert derive_manipulation_class(results, 0.80, True) == "Flagged_Artifacts"
+
+    results.visual.visual_fake_score = 0.10
+    assert derive_manipulation_class(results, 0.80, False) == "Authentic"

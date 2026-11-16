@@ -1,32 +1,34 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: 'Manrope', 'Instrument Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-display: 'Space Grotesk', 'Instrument Sans', sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-sans: 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Sora', 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
 }
 
 @layer base {
   :root {
-    --font-sans: 'Manrope', 'Instrument Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    --font-display: 'Space Grotesk', 'Instrument Sans', sans-serif;
-    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --font-sans: 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --font-display: 'Sora', 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+    --font-mono: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
 
-    /* Light Theme (Solid, Architectural, Crisp with Sage Undertones) */
-    --bg-app: #eef1ea;
+    /* Light Theme (Airy surfaces tinted by the active accent; Emerald is the default).
+       The `:root[data-accent]:not(.dark)` blocks further down swap the full surface
+       set, just like their dark counterparts. */
+    --bg-app: #eaf0ed;
     --bg-surface: #ffffff;
     --bg-card: #ffffff;
-    --bg-card-hover: #f7f9f4;
-    --bg-pill: #e1e6db;
-    --bg-pill-hover: #d5dcd0;
-    --bg-input: #f5f7f2;
-    --border-subtle: #dbe2d4;
-    --border-card: #e4eadf;
-    --border-hover: #c4cebc;
+    --bg-card-hover: #f4faf7;
+    --bg-pill: #dde9e3;
+    --bg-pill-hover: #d1e1d9;
+    --bg-input: #f2f8f5;
+    --border-subtle: #d4e2db;
+    --border-card: #e0ebe5;
+    --border-hover: #bacfc4;
     
-    --text-primary: #121820;
-    --text-secondary: #4b5568;
-    --text-muted: #788292;
+    --text-primary: #0f1a16;
+    --text-secondary: #476054;
+    --text-muted: #74897d;
 
     --accent-lime: #047857;
     --accent-lime-bg: #d1fae5;
@@ -37,25 +39,27 @@
     --text-on-accent: #ffffff;
 
     --bg-surface-acrylic: rgba(255, 255, 255, 0.88);
-    --bg-app-acrylic: rgba(238, 241, 234, 0.82);
+    --bg-app-acrylic: rgba(234, 240, 237, 0.82);
   }
 
   html.dark, :root[class~="dark"] {
-    /* Dark Theme (Solid Matte Obsidian & Charcoal matching Reference UI) */
-    --bg-app: #090b0e;
-    --bg-surface: #101318;
-    --bg-card: #15181f;
-    --bg-card-hover: #1b1f27;
-    --bg-pill: #1e222a;
-    --bg-pill-hover: #262b35;
-    --bg-input: #111419;
-    --border-subtle: #20242e;
-    --border-card: #1a1e26;
-    --border-hover: #2a313e;
+    /* Dark Theme (Obsidian base tinted by the active accent; Emerald is the default).
+       Each `html.dark[data-accent]` block further down re-tints these surfaces, so
+       switching palettes recolours the whole shell instead of only the highlight. */
+    --bg-app: #070b09;
+    --bg-surface: #0c1210;
+    --bg-card: #101816;
+    --bg-card-hover: #16201d;
+    --bg-pill: #18221f;
+    --bg-pill-hover: #1f2b27;
+    --bg-input: #0b100e;
+    --border-subtle: #1d2a25;
+    --border-card: #15211d;
+    --border-hover: #293a33;
 
-    --text-primary: #f8fafc;
-    --text-secondary: #9aa2b1;
-    --text-muted: #616876;
+    --text-primary: #f2faf6;
+    --text-secondary: #9aada6;
+    --text-muted: #5f736c;
 
     --accent-lime: #34d399;
     --accent-lime-bg: #052e26;
@@ -63,66 +67,220 @@
     --accent-orange-bg: #2d180c;
     --accent-danger: #fb7185;
     --accent-danger-bg: #2b1318;
-    --text-on-accent: #090b0e;
+    --text-on-accent: #070b09;
 
-    --bg-surface-acrylic: rgba(16, 19, 24, 0.85);
-    --bg-app-acrylic: rgba(9, 11, 14, 0.80);
+    --bg-surface-acrylic: rgba(12, 18, 16, 0.85);
+    --bg-app-acrylic: rgba(7, 11, 9, 0.80);
   }
 }
 
 /* Accent palettes.
-   Sage is the default and lives in :root above; every other palette only replaces the
-   primary accent and its tint. The light blocks exclude .dark so they cannot leak into
-   the dark theme, while the dark blocks out-specify the dark defaults. Warning (orange)
-   and danger (rose) stay fixed so they keep their meaning in every palette. */
+   Emerald is the default and lives in :root above. Every palette swaps the accent plus
+   the whole surface/border/text tint for its theme, so the chrome follows the choice
+   rather than staying neutral. Light blocks exclude .dark so they cannot leak into the
+   dark theme, while the dark blocks re-tint the dark defaults. Warning (orange) and
+   danger (rose) stay fixed so they keep their meaning in every palette. */
 :root[data-accent='sage']:not(.dark) {
+  --bg-app: #eef1e7;
+  --bg-surface: #ffffff;
+  --bg-card: #ffffff;
+  --bg-card-hover: #f8faf2;
+  --bg-pill: #e2e7d6;
+  --bg-pill-hover: #d6ddc7;
+  --bg-input: #f6f8f0;
+  --border-subtle: #d9e0cb;
+  --border-card: #e5ead9;
+  --border-hover: #c2ccb2;
+  --text-primary: #171c10;
+  --text-secondary: #5b6347;
+  --text-muted: #858d70;
   --accent-lime: #4d7c0f;
   --accent-lime-bg: #ecfccb;
+  --bg-surface-acrylic: rgba(255, 255, 255, 0.88);
+  --bg-app-acrylic: rgba(238, 241, 231, 0.82);
 }
 
 :root[data-accent='ocean']:not(.dark) {
+  --bg-app: #e9eff4;
+  --bg-surface: #ffffff;
+  --bg-card: #ffffff;
+  --bg-card-hover: #f4f9fd;
+  --bg-pill: #dbe6ee;
+  --bg-pill-hover: #ccdae5;
+  --bg-input: #f2f8fc;
+  --border-subtle: #d3e0e9;
+  --border-card: #e0eaf2;
+  --border-hover: #b6ccdb;
+  --text-primary: #0e1a24;
+  --text-secondary: #46606f;
+  --text-muted: #718a99;
   --accent-lime: #0369a1;
   --accent-lime-bg: #e0f2fe;
+  --bg-surface-acrylic: rgba(255, 255, 255, 0.88);
+  --bg-app-acrylic: rgba(233, 239, 244, 0.82);
 }
 
 :root[data-accent='violet']:not(.dark) {
+  --bg-app: #efecf5;
+  --bg-surface: #ffffff;
+  --bg-card: #ffffff;
+  --bg-card-hover: #f8f6fd;
+  --bg-pill: #e5dfef;
+  --bg-pill-hover: #d9d1e7;
+  --bg-input: #f6f3fc;
+  --border-subtle: #ded6ea;
+  --border-card: #e8e2f2;
+  --border-hover: #c7bcd9;
+  --text-primary: #191322;
+  --text-secondary: #5b4f70;
+  --text-muted: #8a7f9c;
   --accent-lime: #6d28d9;
   --accent-lime-bg: #ede9fe;
+  --bg-surface-acrylic: rgba(255, 255, 255, 0.88);
+  --bg-app-acrylic: rgba(239, 236, 245, 0.82);
 }
 
 :root[data-accent='amber']:not(.dark) {
+  --bg-app: #f4f0e7;
+  --bg-surface: #ffffff;
+  --bg-card: #ffffff;
+  --bg-card-hover: #fdfaf3;
+  --bg-pill: #eae3d3;
+  --bg-pill-hover: #ddd4c1;
+  --bg-input: #faf7f0;
+  --border-subtle: #e6ddca;
+  --border-card: #eee7d8;
+  --border-hover: #d3c6ab;
+  --text-primary: #211a0e;
+  --text-secondary: #6b5f45;
+  --text-muted: #968870;
   --accent-lime: #b45309;
   --accent-lime-bg: #fef3c7;
+  --bg-surface-acrylic: rgba(255, 255, 255, 0.88);
+  --bg-app-acrylic: rgba(244, 240, 231, 0.82);
 }
 
 :root[data-accent='rose']:not(.dark) {
+  --bg-app: #f4ecee;
+  --bg-surface: #ffffff;
+  --bg-card: #ffffff;
+  --bg-card-hover: #fdf6f7;
+  --bg-pill: #ecdfe2;
+  --bg-pill-hover: #e2d0d5;
+  --bg-input: #fbf5f6;
+  --border-subtle: #e8d7db;
+  --border-card: #f0e4e7;
+  --border-hover: #d6bcc2;
+  --text-primary: #221014;
+  --text-secondary: #70505a;
+  --text-muted: #9b7f88;
   --accent-lime: #be123c;
   --accent-lime-bg: #ffe4e6;
+  --bg-surface-acrylic: rgba(255, 255, 255, 0.88);
+  --bg-app-acrylic: rgba(244, 236, 238, 0.82);
 }
 
+/* Accent-tinted dark surfaces. Each palette keeps a near-black base but borrows a
+   little of the accent's hue, so the chrome reads as one palette rather than a
+   neutral shell with a coloured button. Saturation stays low to protect contrast. */
 html.dark[data-accent='sage'] {
+  --bg-app: #0b0c07;
+  --bg-surface: #12140c;
+  --bg-card: #171a11;
+  --bg-card-hover: #1e2217;
+  --bg-pill: #21251a;
+  --bg-pill-hover: #2a2f22;
+  --bg-input: #0f110a;
+  --border-subtle: #262c1e;
+  --border-card: #1c2116;
+  --border-hover: #343d28;
+  --text-secondary: #a8af98;
+  --text-muted: #6b735c;
   --accent-lime: #a3e635;
   --accent-lime-bg: #1c2712;
+  --text-on-accent: #0b0c07;
+  --bg-surface-acrylic: rgba(18, 20, 12, 0.85);
+  --bg-app-acrylic: rgba(11, 12, 7, 0.80);
 }
 
 html.dark[data-accent='ocean'] {
+  --bg-app: #070b0f;
+  --bg-surface: #0b1219;
+  --bg-card: #101820;
+  --bg-card-hover: #15202a;
+  --bg-pill: #172430;
+  --bg-pill-hover: #1e2e3c;
+  --bg-input: #0a1017;
+  --border-subtle: #1c2a37;
+  --border-card: #14212c;
+  --border-hover: #273a4a;
+  --text-secondary: #96a9b8;
+  --text-muted: #5c7183;
   --accent-lime: #38bdf8;
   --accent-lime-bg: #082f49;
+  --text-on-accent: #070b0f;
+  --bg-surface-acrylic: rgba(11, 18, 25, 0.85);
+  --bg-app-acrylic: rgba(7, 11, 15, 0.80);
 }
 
 html.dark[data-accent='violet'] {
+  --bg-app: #0a090f;
+  --bg-surface: #100f18;
+  --bg-card: #15141f;
+  --bg-card-hover: #1c1a28;
+  --bg-pill: #201e2e;
+  --bg-pill-hover: #292639;
+  --bg-input: #0e0d16;
+  --border-subtle: #262338;
+  --border-card: #1b1929;
+  --border-hover: #342f4c;
+  --text-secondary: #a69fbb;
+  --text-muted: #6b6583;
   --accent-lime: #a78bfa;
-  --accent-lime-bg: #2e1065;
+  --accent-lime-bg: #2a1758;
+  --text-on-accent: #0a090f;
+  --bg-surface-acrylic: rgba(16, 15, 24, 0.85);
+  --bg-app-acrylic: rgba(10, 9, 15, 0.80);
 }
 
 html.dark[data-accent='amber'] {
+  --bg-app: #0b0a07;
+  --bg-surface: #13110b;
+  --bg-card: #1a1710;
+  --bg-card-hover: #211d14;
+  --bg-pill: #262119;
+  --bg-pill-hover: #302a1f;
+  --bg-input: #100f09;
+  --border-subtle: #2d271b;
+  --border-card: #221d14;
+  --border-hover: #3d3424;
+  --text-secondary: #b0a693;
+  --text-muted: #746a58;
   --accent-lime: #fbbf24;
   --accent-lime-bg: #3b2408;
+  --text-on-accent: #0b0a07;
+  --bg-surface-acrylic: rgba(19, 17, 11, 0.85);
+  --bg-app-acrylic: rgba(11, 10, 7, 0.80);
 }
 
 html.dark[data-accent='rose'] {
+  --bg-app: #0c0709;
+  --bg-surface: #140c10;
+  --bg-card: #1a1115;
+  --bg-card-hover: #22161b;
+  --bg-pill: #271a20;
+  --bg-pill-hover: #312229;
+  --bg-input: #110a0d;
+  --border-subtle: #2e1d24;
+  --border-card: #23151b;
+  --border-hover: #3f2831;
+  --text-secondary: #b8a0a8;
+  --text-muted: #7b6068;
   --accent-lime: #fb7185;
   --accent-lime-bg: #3f1220;
+  --text-on-accent: #0c0709;
+  --bg-surface-acrylic: rgba(20, 12, 16, 0.85);
+  --bg-app-acrylic: rgba(12, 7, 9, 0.80);
 }
 
 /* Palette preview dots for the Appearance tab, always in the current theme's tone. */
@@ -198,6 +356,7 @@ kbd,
 samp,
 pre {
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .font-sans {

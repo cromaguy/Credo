@@ -96,7 +96,8 @@ def test_pipeline_analyzes_real_local_media(tmp_path, monkeypatch):
 
     content = md_report.read_text(encoding="utf-8")
     assert "Credo Forensic Audit Report" in content
-    assert "Multimodal Explainability" in content
+    assert "Multimodal Feature Contributions" in content
+    assert "Analysis Coverage" in content
     assert "20260101T000000000000Z" in content
 
     # The forensic track keeps the decoder's rate; only the ASR track is downsampled.

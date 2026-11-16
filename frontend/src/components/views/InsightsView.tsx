@@ -105,7 +105,7 @@ export const InsightsView: React.FC = () => {
             {
               level: 'Level 3',
               title: 'Fusion',
-              body: 'The XGBoost meta-learner (Random Forest fallback) fuses the four signals; a weighted-rule guard takes over when no model is available. SHAP explains the result.',
+              body: 'The XGBoost meta-learner (Random Forest fallback) fuses the four signals; a weighted-rule guard takes over when no model is available. Feature contributions explain the result.',
             },
           ].map((step) => (
             <div key={step.level} className="space-y-1">

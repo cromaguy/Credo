@@ -85,7 +85,14 @@ def parse_vtt_subtitles(vtt_path: Path) -> List[TranscriptSegment]:
                 curr_text = []
             curr_start = parse_time(match.group(1))
             curr_end = parse_time(match.group(2))
-        elif line and not line.startswith("WEBVTT") and not line.isdigit():
+        elif (
+            line
+            and not line.startswith("WEBVTT")
+            and not line.upper().startswith("NOTE")
+            and not line.isdigit()
+            and not line.lower().startswith("kind:")
+            and not line.lower().startswith("language:")
+        ):
             clean_line = re.sub(r"<[^>]+>", "", line)
             if clean_line:
                 curr_text.append(clean_line)

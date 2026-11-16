@@ -81,7 +81,7 @@ export const PipelineTracker: React.FC<PipelineTrackerProps> = ({
       level: 3,
       title: developerMode ? 'Level 3: Bayesian Meta-Learning' : 'Verdict Synthesis & Credibility Score',
       subtitle: developerMode
-        ? 'XGBoost posterior credibility fusion & SHAP attribution vectors'
+        ? 'XGBoost posterior credibility fusion & feature attribution vectors'
         : 'Synthesizing all detector signals into an explainable Trust Score Card',
       icon: Layers,
     },

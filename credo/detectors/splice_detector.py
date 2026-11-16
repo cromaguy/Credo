@@ -48,13 +48,14 @@ def detect_frame_cuts_and_ssim(
     """
     Tracks frame-to-frame SSIM drops to identify cuts and scene transitions.
     Distinguishes natural editing transitions from anomalous high-frequency micro-splicing.
-    Returns: (cut_flag, cut_timestamps_seconds, cut_anomaly_score)
+    Returns: (cut_flag, cut_timestamps_seconds, cut_anomaly_score), where the flag and
+    score are None when the frame rate is too low to compare adjacent frames.
     """
     if len(frame_paths) < 2:
-        return False, [], 0.05
+        return None, [], None
 
     if fps < 0.5:
-        return False, [], 0.05
+        return None, [], None
 
     cut_timestamps: List[float] = []
     prev_gray = None
@@ -204,25 +205,44 @@ class SpliceDetector(BaseDetector):
             wav_path=wav_path, frame_paths_or_count=frame_paths, fps=sampling_fps
         )
 
-        if sync_error_rate is None:
-            combined_error = cut_anomaly
+        cuts_measurable = cut_anomaly is not None
+        sync_measurable = sync_error_rate is not None
+
+        if sync_measurable and cuts_measurable:
+            combined_error = 0.6 * float(sync_error_rate) + 0.4 * float(cut_anomaly)
+        elif sync_measurable:
+            combined_error = float(sync_error_rate)
+        elif cuts_measurable:
+            combined_error = float(cut_anomaly)
         else:
-            combined_error = 0.6 * sync_error_rate + 0.4 * cut_anomaly
+            combined_error = 0.5
+
+        notes: list[str] = []
+        if not cuts_measurable:
+            notes.append(
+                f"Cut detection skipped: {len(frame_paths)} frames sampled at "
+                f"{sampling_fps:.4f} fps is too sparse to compare adjacent frames."
+            )
+        if not sync_measurable:
+            notes.append(
+                f"A/V sync skipped: {sampling_fps:.4f} fps is below the 2 fps minimum."
+            )
 
         raw_error = max(0.0, min(1.0, combined_error))
-        combined_error = cap_splice_for_profile(raw_error, profile)
-        notes: list[str] = []
-        if combined_error < raw_error:
-            notes.append(
-                f"{profile.label} content: {len(cut_timestamps)} cut(s) are treated as "
-                "editorial/performance timing, not tampering."
-            )
+        if cuts_measurable or sync_measurable:
+            combined_error = cap_splice_for_profile(raw_error, profile)
+            if combined_error < raw_error:
+                notes.append(
+                    f"{profile.label} content: {len(cut_timestamps)} cut(s) are treated as "
+                    "editorial/performance timing, not tampering."
+                )
 
         return SpliceDetectorResult(
             sync_error_rate=round(combined_error, 3),
             sync_offset_ms=sync_offset_ms,
-            sync_measurable=sync_error_rate is not None,
-            ssim_drop_flag=has_cuts,
+            sync_measurable=sync_measurable,
+            cuts_measurable=cuts_measurable,
+            ssim_drop_flag=bool(has_cuts),
             cut_timestamps_seconds=cut_timestamps,
             notes=notes,
         )

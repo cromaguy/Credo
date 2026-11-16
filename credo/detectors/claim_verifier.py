@@ -1,6 +1,7 @@
 """Level 2.1: Claim & Intent Verifier."""
 
 import logging
+import re
 
 from credo.config import settings
 from credo.content_profile import CONTENT_TYPE_BY_GENRE, FICTION_GENRES, profile_for_ingestion
@@ -17,6 +18,32 @@ logger = logging.getLogger(__name__)
 MAX_FACT_CHECK_EVIDENCE = 3
 
 ENTERTAINMENT_CONTENT_TYPES = {genre: CONTENT_TYPE_BY_GENRE[genre] for genre in FICTION_GENRES}
+
+
+def _is_unsupported_signal_claim(text: str) -> bool:
+    lower = text.lower()
+    if "audio score" in lower:
+        return True
+    if "a/v offset" in lower or "av offset" in lower:
+        return True
+    if "frame cuts" in lower:
+        return True
+    return "ela" in lower and "speech" in lower
+
+
+def _strip_unsupported_reasoning(text: str) -> str:
+    sentences = re.split(r"(?<=[.!?])\s+", text or "")
+    kept = [sentence.strip() for sentence in sentences if sentence.strip()]
+    return " ".join(sentence for sentence in kept if not _is_unsupported_signal_claim(sentence)).strip()
+
+
+def _sanitize_evidence(items: list) -> list[str]:
+    cleaned: list[str] = []
+    for item in items:
+        text = str(item or "").strip()
+        if text and not _is_unsupported_signal_claim(text):
+            cleaned.append(text)
+    return cleaned
 
 
 class ClaimVerifier(BaseDetector):
@@ -134,19 +161,16 @@ class ClaimVerifier(BaseDetector):
         creative_genre = profile.genre in ENTERTAINMENT_CONTENT_TYPES
         if profile.genre not in ("other",) and profile.confidence >= 0.60:
             if creative_genre:
-                was_entertainment = is_satire
                 is_satire = True
                 content_type = ENTERTAINMENT_CONTENT_TYPES[profile.genre]
                 if veracity.lower() == "refuted" or confidence < 0.60:
-                    veracity = "Supported"
                     confidence = max(confidence, 0.85)
-                if not was_entertainment:
-                    reasoning_trace = (
-                        reasoning_trace
-                        + f" Format calibration: {profile.label} identified from the source metadata; "
-                        "fictional or staged content in this format is authentic entertainment, not a "
-                        "factual claim. Visual cuts and stylised frames are expected for the medium."
-                    ).strip()
+                label = profile.label if profile.genre != "other" else content_type.replace("_", " ").title()
+                reasoning_trace = (
+                    f"{label} format identified from source metadata and transcript. "
+                    "Scripted, staged or fictional content in this format is treated as "
+                    "entertainment, not a factual claim."
+                )
             elif profile.genre == "deception":
                 content_type = "malicious_deception"
                 is_satire = False
@@ -154,13 +178,29 @@ class ClaimVerifier(BaseDetector):
                 content_type = CONTENT_TYPE_BY_GENRE.get(profile.genre, content_type)
                 is_satire = False
 
-        if veracity.strip().lower() == "refuted" and confidence > 0.35:
+        if is_satire:
+            veracity = "Not applicable"
+            if profile.genre == "other":
+                label = content_type.replace("_", " ").title()
+                reasoning_trace = (
+                    f"{label} format identified from source metadata and transcript. "
+                    "Scripted, staged or fictional content in this format is treated as "
+                    "entertainment, not a factual claim."
+                )
+            reasoning_trace = _strip_unsupported_reasoning(reasoning_trace)
+        elif veracity.strip().lower() == "refuted" and confidence > 0.35:
             confidence = 0.35
             reasoning_trace = (
                 reasoning_trace
                 + " Claim confidence is capped at 0.35 because the verdict is Refuted and "
                 "this field measures confidence in credibility."
             ).strip()
+        else:
+            reasoning_trace = _strip_unsupported_reasoning(reasoning_trace)
+
+        if forensic_context:
+            measured = " ".join(forensic_context.split())
+            reasoning_trace = f"{reasoning_trace}\nMeasured signals: {measured}".strip()
 
         content_summary = str(eval_result.get("content_summary") or "").strip()
 
@@ -204,18 +244,25 @@ class ClaimVerifier(BaseDetector):
                 "as attributed context."
             )
 
+        evidence = [
+            *alignment_evidence,
+            *fact_check_evidence,
+            *reference_snippets,
+            *_sanitize_evidence(list(eval_result.get("retrieved_evidence") or [])),
+        ]
+        if not evidence:
+            evidence = [
+                "Forensic claim assessment (no external fact-check record retrieved): "
+                f"{veracity} at {confidence:.2f} confidence. {reasoning_trace}"
+            ]
+
         return ClaimVerifierResult(
             claim_confidence=confidence,
             veracity_label=veracity,
             content_type=content_type,
             is_satire_or_entertainment=is_satire,
             content_summary=content_summary,
-            retrieved_evidence=[
-                *alignment_evidence,
-                *fact_check_evidence,
-                *reference_snippets,
-                *list(eval_result.get("retrieved_evidence") or []),
-            ],
+            retrieved_evidence=evidence,
             reasoning_trace=(reasoning_trace + trace_note).strip(),
             matched_historical_events=list(eval_result.get("matched_historical_events") or []),
         )

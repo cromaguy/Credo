@@ -174,6 +174,14 @@ class AudioDetector(BaseDetector):
     ) -> AudioDetectorResult:
         profile = profile_for_ingestion(ingestion, features.full_transcript_text or "")
         metrics = _select_audio_track(features)
+        total_duration_s = float(getattr(ingestion, "duration_seconds", 0.0) or 0.0)
+        analyzed_duration_s = float(metrics.get("duration_s", 0.0) or 0.0)
+        coverage_ratio = (
+            min(1.0, analyzed_duration_s / total_duration_s) if total_duration_s > 0 else 1.0
+        )
+        metrics["total_duration_s"] = round(total_duration_s, 3)
+        metrics["coverage_ratio"] = round(coverage_ratio, 4)
+        coverage_limited = total_duration_s > 0 and coverage_ratio < 0.50
         cutoff_score = metrics["cutoff_score"]
         flux_score = metrics["flux_score"]
         cutoff_khz = metrics["cutoff_khz"]
@@ -187,6 +195,12 @@ class AudioDetector(BaseDetector):
             base_score = min(base_score, 0.45)
 
         reasons: list[str] = []
+        if coverage_limited:
+            reasons.append(
+                f"Audio analysis covers {analyzed_duration_s:.1f}s of "
+                f"{total_duration_s:.1f}s ({coverage_ratio * 100:.1f}%); the window is too "
+                "short to generalise a voice-clone verdict to the full video."
+            )
         if not probeable:
             reasons.append(
                 f"Native track is band-limited at {metrics['sample_rate_hz'] / 1000:.1f} kHz "
@@ -292,19 +306,28 @@ class AudioDetector(BaseDetector):
             audio_fake_score = round(
                 max(0.0, min(1.0, 0.5 * audio_fake_score + 0.5 * model_fake_prob)), 3
             )
-            voice_cloned = int(audio_fake_score > 0.50)
             reasons.append(
                 f"Blended spectral score {spectral_score:.2f} with model probability "
                 f"{model_fake_prob:.2f} to {audio_fake_score:.2f}."
             )
 
-        if voice_cloned:
-            vocoder_type = (
-                "NeuralVocoder_HiFiGAN" if cutoff_khz <= 8.5 else "ElevenLabs_Synthetic"
+        if coverage_limited:
+            audio_fake_score = min(audio_fake_score, 0.45)
+            voice_cloned = 0
+            reasons.append(
+                f"Voice-clone flag withheld because only {coverage_ratio * 100:.1f}% of the "
+                "timeline was analysed; the score is capped at 0.45."
             )
+        else:
+            voice_cloned = int(audio_fake_score > 0.50 and cutoff_usable)
+
+        if voice_cloned:
+            vocoder_type = "NeuralVocoder_Generic"
             reasons.append(
                 f"Combined vocoder evidence {audio_fake_score:.2f} exceeds the 0.50 flag."
             )
+        elif coverage_limited:
+            vocoder_type = "Inconclusive_LowCoverage"
         elif not probeable:
             vocoder_type = "Inconclusive_Bandlimited"
         elif profile.genre == "music":

@@ -140,6 +140,25 @@ class MetaLearner:
         rule_score, rule_verdict, rule_conf = self.fallback.combine(
             results, profile=profile, ingestion=ingestion
         )
+
+        metrics = getattr(results.audio, "metrics", {}) or {}
+        coverage_value = metrics.get("coverage_ratio")
+        audio_coverage = float(coverage_value) if coverage_value is not None else 1.0
+        splice_measured = bool(
+            getattr(results.splice, "sync_measurable", False)
+            or getattr(results.splice, "cuts_measurable", False)
+        )
+        if audio_coverage < 0.50 or not splice_measured:
+            logger.warning(
+                "Meta-Learner inputs are incomplete (audio coverage %.1f%%, splice measured=%s); "
+                "using the rule combiner score (%.3f) instead.",
+                audio_coverage * 100,
+                splice_measured,
+                rule_score,
+            )
+            self.last_used_model = False
+            return rule_score, rule_verdict, rule_conf, features
+
         feature_values = [features[name] for name in self.FEATURE_NAMES]
 
         if self.model is not None:

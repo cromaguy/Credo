@@ -97,7 +97,7 @@ export const VisualRealismCard: React.FC<VisualRealismCardProps> = ({
             </span>
           </div>
           <p className="text-xs text-[var(--text-muted)]">
-            {hasData ? (developerMode ? `Laplacian Error (${forgeryType})` : 'AI Artifacts') : 'No Anomalies'}
+            {hasData ? (developerMode ? `Laplacian Error (${forgeryType})` : 'Visual Anomalies') : 'No Anomalies'}
           </p>
         </div>
       </div>

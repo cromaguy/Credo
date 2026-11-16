@@ -12,24 +12,29 @@ export const CredoLogo: React.FC<CredoLogoProps> = ({
   showBadge = false,
 }) => {
   const sizeClasses = {
-    sm: 'text-base tracking-[0.16em]',
-    md: 'text-xl tracking-[0.18em]',
-    lg: 'text-2xl sm:text-3xl tracking-[0.2em]',
-    xl: 'text-5xl sm:text-6xl tracking-[0.22em]',
+    sm: 'text-lg tracking-[0.16em]',
+    md: 'text-2xl sm:text-4xl tracking-[0.18em]',
+    lg: 'text-3xl sm:text-4xl tracking-[0.2em]',
+    xl: 'text-6xl sm:text-7xl tracking-[0.22em]',
+  };
+
+  const dotClasses = {
+    sm: 'w-2 h-2',
+    md: 'w-2.5 h-2.5 sm:w-3.5 sm:h-3.5',
+    lg: 'w-3 h-3',
+    xl: 'w-4 h-4',
   };
 
   return (
     <div className={`inline-flex items-center select-none font-display ${className}`}>
-      <div className="flex items-center gap-2 group cursor-pointer">
+      <div className="flex items-center gap-2.5 group cursor-pointer">
         <span
           className={`font-extrabold uppercase transition-colors text-[var(--text-primary)] ${sizeClasses[size]}`}
         >
           CREDO
         </span>
         <span
-          className={`inline-block rounded-full bg-[var(--accent-lime)] transition-transform duration-200 group-hover:scale-125 ${
-            size === 'xl' ? 'w-3.5 h-3.5' : 'w-2 h-2'
-          }`}
+          className={`inline-block rounded-full bg-[var(--accent-lime)] transition-transform duration-200 group-hover:scale-125 ${dotClasses[size]}`}
           title="Credo Active"
         />
       </div>

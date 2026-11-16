@@ -80,7 +80,9 @@ class ClaimVerifierResult(BaseModel):
     claim_confidence: float = Field(
         ..., ge=0.0, le=1.0, description="1.0 = verified credible, 0.0 = refuted"
     )
-    veracity_label: str = Field(..., description="Supported, Refuted, or Unrelated")
+    veracity_label: str = Field(
+        ..., description="Supported, Refuted, Unrelated, or Not applicable for fiction"
+    )
     content_type: str = Field(
         default="factual_claim",
         description=(
@@ -141,8 +143,8 @@ class VisualDetectorResult(BaseModel):
     forgery_type: str = Field(
         default="Real",
         description=(
-            "Real, FaceSwap, Diffusion_Generated, GAN_Artifact, Animated_Medium, or "
-            "Inconclusive when the still-image classifier is not corroborated"
+            "Real, Compression_Inconsistency, Diffusion_Generated, GAN_Artifact, "
+            "Animated_Medium, or Inconclusive when the still-image classifier is not corroborated"
         ),
     )
     manipulation_mask_paths: list[str] = Field(default_factory=list)
@@ -188,6 +190,9 @@ class SpliceDetectorResult(BaseModel):
     sync_measurable: bool = Field(
         default=True, description="False when frame sampling is too sparse to resolve a lag"
     )
+    cuts_measurable: bool = Field(
+        default=True, description="False when frame sampling is too sparse to detect cuts"
+    )
     ssim_drop_flag: bool = Field(
         default=False, description="True if sharp spatial cuts were detected"
     )
@@ -211,6 +216,7 @@ class EvidenceItem(BaseModel):
     timestamp_end_s: float | None = None
     modality: str  # "visual", "audio", "text_claim", "temporal_splice"
     confidence: float
+    score_label: str = "confidence"
     description: str
 
 

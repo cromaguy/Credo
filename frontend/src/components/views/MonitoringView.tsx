@@ -581,7 +581,7 @@ export const MonitoringView: React.FC<MonitoringViewProps> = ({
             <span className="text-[11px] font-mono text-[var(--text-muted)] uppercase">Level 3 Fusion</span>
             <p className="text-sm font-bold text-[var(--text-primary)]">Meta-learner + rule guard</p>
             <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-              XGBoost (Random Forest fallback) fused with weighted rules and SHAP attribution
+              XGBoost (Random Forest fallback) fused with weighted rules and feature attribution
             </p>
           </div>
         </div>

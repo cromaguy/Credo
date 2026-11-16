@@ -35,18 +35,18 @@ export const ShapWaterfall: React.FC<ShapWaterfallProps> = ({ attributions }) =>
         <div className="flex items-center gap-2.5 min-w-0">
           <Layers className="w-4 h-4 text-[var(--accent-lime)] shrink-0" />
           <h3 className="text-base font-bold font-display tracking-tight text-[var(--text-primary)] truncate">
-            SHAP Feature Contributions
+            Feature Contributions
           </h3>
         </div>
 
         <div className="flex items-center gap-3 text-[10px] font-mono">
           <div className="flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-sm bg-[var(--accent-lime)]" />
-            <span className="text-[var(--text-muted)]">Authentic (-SHAP)</span>
+            <span className="text-[var(--text-muted)]">Authentic (-impact)</span>
           </div>
           <div className="flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-sm bg-[var(--accent-orange)]" />
-            <span className="text-[var(--text-muted)]">Manipulated (+SHAP)</span>
+            <span className="text-[var(--text-muted)]">Manipulated (+impact)</span>
           </div>
         </div>
       </div>

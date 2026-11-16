@@ -31,20 +31,28 @@ def derive_manipulation_class(
     results: DetectorResults, credibility_score: float, is_satire: bool
 ) -> str:
     """Assigns fine-grained manipulation category based on multimodal detector cues."""
-    if is_satire or credibility_score >= 0.70:
+    visual_flagged = results.visual.visual_fake_score >= 0.50
+    audio_flagged = results.audio.voice_clone_label == 1
+    if credibility_score >= 0.70 or is_satire:
+        if visual_flagged or audio_flagged:
+            return "Flagged_Artifacts"
         return "Authentic"
-    if getattr(results.visual, "forgery_type", "") == "FaceSwap":
-        return "FaceSwap"
-    if results.audio.voice_clone_label == 1:
-        return "VoiceClone"
     if results.visual.visual_fake_score >= 0.60 and results.audio.audio_fake_score >= 0.60:
         return "FullSyntheticDiffusion"
     if results.visual.visual_fake_score >= 0.60:
         return "VisualDeepfake"
+    if audio_flagged:
+        return "VoiceClone"
     if results.claim.claim_confidence <= 0.35 and results.visual.visual_fake_score < 0.40:
         return "ContextMisattribution"
-    if results.splice.ssim_drop_flag and results.splice.sync_error_rate >= 0.40:
+    if (
+        results.splice.ssim_drop_flag
+        and results.splice.cuts_measurable
+        and results.splice.sync_error_rate >= 0.40
+    ):
         return "CheapfakeSplice"
+    if visual_flagged:
+        return "VisualArtifacts"
     return "Manipulated_Unclassified"
 
 
@@ -131,9 +139,10 @@ class ReportGenerator:
                 EvidenceItem(
                     modality="visual",
                     confidence=round(results.visual.visual_fake_score, 2),
+                    score_label="manipulation score",
                     timestamp_start_s=top_frames[0].timestamp_s if top_frames else None,
                     description=(
-                        f"Pixel-level synthesis evidence ({results.visual.forgery_type}, "
+                        f"Visual anomaly evidence ({results.visual.forgery_type}, "
                         f"{results.visual.mode}). "
                         + (
                             f"Strongest frames: {frame_note}."
@@ -152,22 +161,23 @@ class ReportGenerator:
                 EvidenceItem(
                     modality="audio",
                     confidence=round(results.audio.audio_fake_score, 2),
+                    score_label="synthesis score",
                     description=(
-                        f"Voice synthesis artifact identified. Vocoder type: {results.audio.vocoder_type}."
+                        f"Audio synthesis evidence. Vocoder type: {results.audio.vocoder_type}."
                     ),
                 )
             )
 
-        if (
-            (results.splice.ssim_drop_flag or results.splice.sync_error_rate > 0.40)
-            and not is_satire
-            and not is_creative
-        ):
+        splice_anomaly = (
+            results.splice.cuts_measurable and results.splice.ssim_drop_flag
+        ) or (results.splice.sync_measurable and results.splice.sync_error_rate > 0.40)
+        if splice_anomaly and not is_satire and not is_creative:
             cut_str = ", ".join(f"{t:.1f}s" for t in results.splice.cut_timestamps_seconds)
             evidence.append(
                 EvidenceItem(
                     modality="temporal_splice",
                     confidence=round(results.splice.sync_error_rate, 2),
+                    score_label="desync score",
                     description=(
                         f"Temporal cuts detected at [{cut_str}]. "
                         f"A/V desync lag: {results.splice.sync_offset_ms}ms."
@@ -272,7 +282,7 @@ class ReportGenerator:
         """Renders an interpretable forensic audit report."""
         evidence_lines = (
             "\n".join(
-                f"- **[{e.modality.upper()}]** ({e.confidence * 100:.0f}% confidence): {e.description}"
+                f"- **[{e.modality.upper()}]** ({e.confidence * 100:.0f}% {e.score_label}): {e.description}"
                 for e in card.evidence_trail
             )
             or "- No significant anomalies detected."
@@ -358,6 +368,44 @@ class ReportGenerator:
             if splice_breakdown.get("sync_measurable") is False
             else f"{splice_breakdown['sync_offset_ms']} ms"
         )
+        cuts_sampled = splice_breakdown.get("cuts_measurable")
+        if cuts_sampled is None:
+            cuts_sampled = splice_breakdown.get("sync_measurable", True)
+        cuts_line = (
+            "not sampled (frames too sparse)"
+            if cuts_sampled is False
+            else ("cuts detected" if splice_breakdown.get("ssim_drop_flag") else "measured, none")
+        )
+
+        visual_breakdown = card.detector_breakdown.get("visual_detector", {})
+        audio_breakdown = card.detector_breakdown.get("audio_detector", {})
+        audio_metrics = audio_breakdown.get("metrics") or {}
+        total_duration = float(card.content.duration_seconds or 0.0) if card.content else 0.0
+        inspected_frames = int(
+            (visual_breakdown.get("signal_summary") or {}).get("inspected_frames")
+            or len(visual_breakdown.get("frame_inspections") or [])
+        )
+        frame_interval = total_duration / inspected_frames if inspected_frames else 0.0
+        audio_analyzed = float(audio_metrics.get("duration_s") or 0.0)
+        coverage_value = audio_metrics.get("coverage_ratio")
+        audio_coverage = (
+            float(coverage_value) * 100 if coverage_value is not None else 100.0
+        )
+        coverage_lines = "\n".join(
+            [
+                f"| Keyframes | {inspected_frames} frames"
+                + (f" (~1 every {frame_interval:.0f}s)" if frame_interval else "")
+                + " | — |",
+                f"| Audio | {audio_analyzed:.1f}s of {total_duration:.1f}s | {audio_coverage:.1f}% |",
+                f"| Cut detection | {cuts_line} | — |",
+                f"| A/V sync | {sync_lag_line} | — |",
+            ]
+        )
+
+        veracity_display = str(claim_breakdown.get("veracity_label", "Unverified"))
+        if is_creative and veracity_display.strip().lower() == "supported":
+            veracity_display = "Not applicable (fiction/entertainment)"
+
         frame_section = self._render_frame_section(card)
         audio_section = self._render_audio_section(card)
 
@@ -376,39 +424,48 @@ class ReportGenerator:
 |---|---|
 | **Final Credibility Score** | **{card.credibility_score:.3f}** / 1.000 |
 | **Integrity Verdict** | **{card.verdict.value}** |
-| **Analysis Confidence** | {card.confidence_level * 100:.1f}% |
+| **Detector Agreement** | {card.confidence_level * 100:.1f}% |
 | **Content Genre** | **{genre_display}** |
+| **Manipulation Class** | **{card.manipulation_class or '—'}** |
 {satire_notice}
 ---
 
-## 2. Multimodal Explainability (SHAP Feature Contributions)
+## 2. Analysis Coverage
+
+| Modality | Analysed | Coverage |
+|---|---|---|
+{coverage_lines}
+
+---
+
+## 3. Multimodal Feature Contributions
 
 Positive attributions push towards manipulated/fake; negative values corroborate authenticity:
 
-| Forensic Feature | SHAP Marginal Impact |
+| Forensic Feature | Marginal Impact |
 |---|---|
 {shap_lines}
 
 ---
 
-## 3. Itemized Evidence Trail
+## 4. Itemized Evidence Trail
 
 {evidence_lines}
 
 ---
 
-## 4. Forensic Detector Breakdown
+## 5. Forensic Detector Breakdown
 
 - **Claim & Intent Verifier**:
   - Content Genre: `{genre_display}`{summary_line}
-  - Veracity: `{claim_breakdown["veracity_label"]}` (Confidence: {claim_breakdown["claim_confidence"]:.2f})
+  - Veracity: `{veracity_display}` (Claim Confidence: {claim_breakdown["claim_confidence"]:.2f})
   - Reasoning: {claim_breakdown["reasoning_trace"]}
 - **Visual Forgeries Detector**:
   - Forgery Classification: `{card.detector_breakdown["visual_detector"]["forgery_type"]}` (Score: {card.detector_breakdown["visual_detector"]["visual_fake_score"]:.2f})
 - **Audio Forgeries Detector**:
   - Voice Cloned: `{bool(card.detector_breakdown["audio_detector"]["voice_clone_label"])}` (Score: {card.detector_breakdown["audio_detector"]["audio_fake_score"]:.2f})
 - **Temporal & Spatial Splice Detector**:
-  - Cuts Flagged: `{card.detector_breakdown["splice_detector"]["ssim_drop_flag"]}`
+  - Cut Detection: `{cuts_line}`
   - A/V Sync Lag: `{sync_lag_line}`
 
 {frame_section}
@@ -423,7 +480,7 @@ Positive attributions push towards manipulated/fake; negative values corroborate
             return ""
 
         header = [
-            "## 5. Per-frame Visual Inspection",
+            "## 6. Per-frame Visual Inspection",
             "",
             f"Mode: `{visual.get('mode', 'heuristic')}`"
             + (f" · model `{visual.get('model_id')}`" if visual.get("model_id") else "")
@@ -463,14 +520,19 @@ Positive attributions push towards manipulated/fake; negative values corroborate
         if not metrics:
             return ""
         reasons = audio.get("reasons") or []
+        model_prob = audio.get("model_fake_probability")
         lines = [
-            "## 6. Audio Measurement Detail",
+            "## 7. Audio Measurement Detail",
             "",
+            f"- Analysed duration: `{metrics.get('duration_s', 0.0):.1f}s` of "
+            f"`{metrics.get('total_duration_s', 0.0):.1f}s` "
+            f"(`{metrics.get('coverage_ratio', 0.0) * 100:.1f}%` coverage)",
             f"- High-band energy ratio: `{metrics.get('upper_ratio', 0.0):.5f}`",
             f"- 6-7.8 kHz decay ratio: `{metrics.get('decay_ratio', 0.0):.4f}`",
             f"- Spectral flux variance: `{metrics.get('flux_variance', 0.0):.3f}`",
             f"- RMS / silence ratio: `{metrics.get('rms', 0.0):.4f}` / `{metrics.get('silence_ratio', 0.0) * 100:.0f}%`",
             f"- Cutoff / flux scores: `{metrics.get('cutoff_score', 0.0):.2f}` / `{metrics.get('flux_score', 0.0):.2f}`",
+            f"- Model probability: `{model_prob:.4f}`" if model_prob is not None else "- Model probability: `—`",
         ]
         if reasons:
             lines.extend(["", "**Detection notes**"])

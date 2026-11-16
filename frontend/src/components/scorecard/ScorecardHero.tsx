@@ -32,18 +32,26 @@ export const ScorecardHero: React.FC<ScorecardHeroProps> = ({
 
   const scorePct = Math.round(credibility_score * 100);
 
-  const getVerdictTheme = (v: CredibilityVerdict) => {
+  const getVerdictTheme = (v: CredibilityVerdict, cls?: string) => {
     switch (v) {
       case 'CREDIBLE':
         return {
-          title: developerMode ? 'BAYESIAN POSTERIOR: CREDIBLE' : 'Likely Authentic & Real',
+          title: developerMode ? 'DETECTOR CONSENSUS: CREDIBLE' : 'Likely Authentic & Real',
           subtitle: developerMode
-            ? 'High posterior probability across multimodal forensic filters'
-            : 'Natural camera footage. No synthetic face swapping, voice cloning, or splice cuts detected.',
-          badgeBg: 'bg-[var(--accent-lime-bg)] text-[var(--accent-lime)]',
-          strokeColor: 'var(--accent-lime)',
-          advice: 'Safe to trust and share.',
-          icon: ShieldCheck,
+            ? 'High detector agreement across the measured multimodal signals'
+            : cls === 'Flagged_Artifacts'
+              ? 'No authenticity failure found, but one or more detectors flagged artifacts for manual review.'
+              : 'No authenticity failure found in the measured visual, audio, splice, and claim signals.',
+          badgeBg:
+            cls === 'Flagged_Artifacts'
+              ? 'bg-[var(--accent-orange-bg)] text-[var(--accent-orange)]'
+              : 'bg-[var(--accent-lime-bg)] text-[var(--accent-lime)]',
+          strokeColor: cls === 'Flagged_Artifacts' ? 'var(--accent-orange)' : 'var(--accent-lime)',
+          advice:
+            cls === 'Flagged_Artifacts'
+              ? 'Review flagged artifacts before sharing.'
+              : 'Safe to trust and share.',
+          icon: cls === 'Flagged_Artifacts' ? AlertTriangle : ShieldCheck,
         };
       case 'SUSPICIOUS':
         return {
@@ -89,6 +97,16 @@ export const ScorecardHero: React.FC<ScorecardHeroProps> = ({
           label: 'Voice Clone / Vocoder',
           className: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
         };
+      case 'Flagged_Artifacts':
+        return {
+          label: 'Artifacts Flagged for Review',
+          className: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
+        };
+      case 'VisualArtifacts':
+        return {
+          label: 'Visual Compression Artifacts',
+          className: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
+        };
       case 'FullSyntheticDiffusion':
         return {
           label: 'Full Synthetic / AI Diffusion',
@@ -114,7 +132,7 @@ export const ScorecardHero: React.FC<ScorecardHeroProps> = ({
 
   const manipBadge = getManipulationBadge(manipulation_class);
 
-  const theme = getVerdictTheme(verdict);
+  const theme = getVerdictTheme(verdict, manipulation_class);
   const VerdictIcon = theme.icon;
 
   const radius = 54;
@@ -126,7 +144,7 @@ export const ScorecardHero: React.FC<ScorecardHeroProps> = ({
 ID: ${video_id}
 Verdict: ${verdict}
 Score: ${(credibility_score * 100).toFixed(1)}% Real
-Confidence: ${(confidence_level * 100).toFixed(1)}%
+Detector agreement: ${(confidence_level * 100).toFixed(1)}%
 Source: ${source_url}`;
 
     navigator.clipboard.writeText(text);
@@ -279,7 +297,7 @@ Source: ${source_url}`;
               <span>Advice: <strong className="text-[var(--text-primary)]">{theme.advice}</strong></span>
             </div>
             <div className="flex items-center gap-2 font-mono text-[11px] text-[var(--text-muted)]">
-              <span>Confidence: {(confidence_level * 100).toFixed(0)}%</span>
+              <span>Detector agreement: {(confidence_level * 100).toFixed(0)}%</span>
             </div>
           </div>
         </div>
