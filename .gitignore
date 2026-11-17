@@ -40,7 +40,8 @@ ENV/
 data/
 content_lake/
 reports/
-weights/
+/weights/
+!configs/weights/
 *.npy
 *.mp4
 *.wav

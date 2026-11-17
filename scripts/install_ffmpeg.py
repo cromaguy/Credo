@@ -75,6 +75,15 @@ def check_existing_binary() -> Optional[Path]:
     local_bin = BIN_DIR / ffmpeg_name
     if local_bin.is_file() and os.access(str(local_bin), os.X_OK):
         return local_bin
+
+    try:
+        from credo.utils.ffmpeg import find_ffmpeg
+        discovered = find_ffmpeg()
+        if discovered and Path(discovered).is_file():
+            return Path(discovered)
+    except Exception:
+        pass
+
     return None
 
 
@@ -231,7 +240,9 @@ def install(force: bool = False) -> int:
             if ok:
                 log_success(f"FFmpeg is already installed at: {existing}")
                 log_success(f"Version: {ver}")
-                persist_settings(existing, BIN_DIR / get_binary_names(plat)[1])
+                sibling_probe = existing.parent / get_binary_names(plat)[1]
+                probe_to_persist = sibling_probe if sibling_probe.is_file() else (BIN_DIR / get_binary_names(plat)[1])
+                persist_settings(existing, probe_to_persist if probe_to_persist.is_file() else None)
                 return 0
 
     urls = DOWNLOAD_URLS.get(plat, [])

@@ -71,6 +71,7 @@ from credo.api.hf_models import (
     hf_models_snapshot,
     search_hf_hub,
     start_hf_pull,
+    verify_hf_token,
 )
 from credo.schemas import TrustScoreCard
 from credo.utils.ffmpeg import (
@@ -1380,6 +1381,12 @@ def list_hf_models():
     return hf_models_snapshot()
 
 
+@app.get("/api/v1/settings/hf/verify")
+def verify_hf_token_endpoint(token: str | None = None):
+    """Verifies Hugging Face Hub token validity and returns account details."""
+    return verify_hf_token(token)
+
+
 @app.post("/api/v1/settings/hf/pull", status_code=status.HTTP_202_ACCEPTED)
 def pull_hf_model(req: HfPullRequest):
     """Starts a background download into the Hugging Face cache."""
@@ -1763,8 +1770,55 @@ def install_ffmpeg_route():
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Installation error: {e}",
+            detail=f"Error installing FFmpeg: {e}",
         )
+
+
+@app.get("/api/v1/system/weights")
+def get_neural_weights_status():
+    """Inspects existence and cryptographic SHA-256 integrity of all neural weights."""
+    from credo.utils.weights_manager import inspect_all_weights
+
+    report = inspect_all_weights()
+    all_valid = all(v.get("valid", False) for v in report.values())
+    missing = [k for k, v in report.items() if not v.get("valid")]
+    return {
+        "ok": True,
+        "all_valid": all_valid,
+        "weights": report,
+        "missing": missing,
+        "total_count": len(report),
+        "valid_count": sum(1 for v in report.values() if v.get("valid")),
+    }
+
+
+@app.post("/api/v1/system/weights/download")
+def download_neural_weights():
+    """Downloads missing or corrupted neural model weights from verified mirror."""
+    from credo.utils.weights_manager import download_weight_file, inspect_all_weights
+
+    report = inspect_all_weights()
+    missing = [k for k, v in report.items() if not v.get("valid")]
+    downloaded = []
+    failed = []
+
+    for key in missing:
+        ok, res = download_weight_file(key)
+        if ok:
+            downloaded.append(key)
+        else:
+            failed.append({"key": key, "error": str(res)})
+
+    updated_report = inspect_all_weights()
+    all_valid = all(v.get("valid", False) for v in updated_report.values())
+
+    return {
+        "ok": len(failed) == 0,
+        "all_valid": all_valid,
+        "downloaded": downloaded,
+        "failed": failed,
+        "weights": updated_report,
+    }
 
 
 class DependencyUpdateRequest(BaseModel):

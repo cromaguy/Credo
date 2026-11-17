@@ -1,0 +1,51 @@
+{
+  "dataset_size": 5000,
+  "feature_columns": [
+    "claim_confidence",
+    "visual_fake_score",
+    "audio_fake_score",
+    "sync_error_rate",
+    "sync_offset_abs_ms",
+    "compression_rate"
+  ],
+  "metrics": {
+    "xgb_roc_auc": 1.0,
+    "xgb_pr_auc": 1.0,
+    "xgb_accuracy": 1.0,
+    "xgb_f1": 1.0,
+    "xgb_precision": 1.0,
+    "xgb_recall": 1.0,
+    "xgb_brier": 0.00016139379941367026,
+    "rf_roc_auc": 0.9999999999999999,
+    "rf_pr_auc": 1.0,
+    "rf_accuracy": 1.0,
+    "rf_f1": 1.0,
+    "rf_precision": 1.0,
+    "rf_recall": 1.0,
+    "rf_brier": 0.0015756286805775272,
+    "class_breakdown": {
+      "class_Authentic_specificity": 1.0,
+      "class_CheapfakeSplice_recall": 1.0,
+      "class_ContextMisattribution_recall": 1.0,
+      "class_FaceSwap_recall": 1.0,
+      "class_FullSyntheticDiffusion_recall": 1.0,
+      "class_VoiceClone_recall": 1.0
+    }
+  },
+  "feature_importance_xgb_gain": {
+    "claim_confidence": 639.1525,
+    "visual_fake_score": 108.3731,
+    "audio_fake_score": 1.2812,
+    "sync_error_rate": 36.7254,
+    "sync_offset_abs_ms": 232.597,
+    "compression_rate": 1.2552
+  },
+  "feature_importance_rf_gini": {
+    "claim_confidence": 0.4797,
+    "visual_fake_score": 0.0431,
+    "audio_fake_score": 0.0637,
+    "sync_error_rate": 0.2154,
+    "sync_offset_abs_ms": 0.1974,
+    "compression_rate": 0.0007
+  }
+}

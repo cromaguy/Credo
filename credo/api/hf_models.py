@@ -25,16 +25,76 @@ _pulls: Dict[str, Dict[str, Any]] = {}
 
 
 def get_hf_token() -> str | None:
-    """Returns the effective Hugging Face access token if configured."""
+    """Returns the effective Hugging Face access token if configured.
+
+    Resolves in priority order:
+    1. Credo Settings Database / Config (huggingface_api_key)
+    2. Environment variables (HF_TOKEN, HUGGING_FACE_HUB_TOKEN)
+    3. Hugging Face CLI cache (~/.cache/huggingface/token)
+    """
     try:
         from credo.config import settings
 
         configured = getattr(settings, "huggingface_api_key", None)
-        if configured:
-            return configured.strip()
+        if configured and str(configured).strip():
+            return str(configured).strip()
     except Exception:
         pass
-    return os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN")
+
+    env_token = os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN")
+    if env_token and env_token.strip():
+        return env_token.strip()
+
+    try:
+        from huggingface_hub import get_token
+
+        cached_token = get_token()
+        if cached_token and cached_token.strip():
+            return cached_token.strip()
+    except Exception:
+        pass
+
+    return None
+
+
+def verify_hf_token(token: str | None = None) -> Dict[str, Any]:
+    """Verifies a Hugging Face token against the whoami API.
+
+    Returns dict with validity, username, and organization details.
+    """
+    effective_token = token or get_hf_token()
+    if not effective_token:
+        return {"valid": False, "username": None, "error": "No token provided"}
+
+    try:
+        import urllib.request
+        import json
+
+        req = urllib.request.Request(
+            "https://huggingface.co/api/whoami-v2",
+            headers={
+                "Authorization": f"Bearer {effective_token}",
+                "User-Agent": "Credo-Forensics/1.0",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=5.0) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            return {
+                "valid": True,
+                "username": data.get("name"),
+                "email": data.get("email"),
+                "type": data.get("type", "user"),
+                "error": None,
+            }
+    except Exception as exc:
+        err_str = str(exc)
+        if "401" in err_str:
+            err_msg = "Invalid or expired Hugging Face token."
+        elif "403" in err_str:
+            err_msg = "Token lacks required permissions."
+        else:
+            err_msg = f"Failed to verify token: {err_str}"
+        return {"valid": False, "username": None, "error": err_msg}
 
 
 def runtime_ready() -> bool:
@@ -172,6 +232,11 @@ def _run_pull(model: str) -> None:
                 err_msg = (
                     f"Authentication required for {model}. This repository may be gated or private. "
                     "Configure your Hugging Face API key in Settings -> Secrets."
+                )
+            elif "429" in err_msg or "rate limit" in err_msg.lower():
+                err_msg = (
+                    "Hugging Face Hub rate limit reached for your IP address. "
+                    "Configure a free Hugging Face API token in Settings -> Secrets to bypass rate limits."
                 )
             elif "404" in err_msg or "Repository Not Found" in err_msg:
                 err_msg = f"Repository '{model}' was not found on Hugging Face Hub."

@@ -123,7 +123,7 @@ const runSetup = async (): Promise<{ ok: boolean; message: string }> => {
     }
   }
 
-  const marker = join(REPO_ROOT, '.venv', '.credo-deps-v3')
+  const marker = join(REPO_ROOT, '.venv', '.credo-deps-v4')
   if (!existsSync(marker)) {
     if ((await runSetupCommand(venv, ['-m', 'pip', 'install', '--upgrade', 'pip'])) !== 0) {
       return { ok: false, message: 'Could not upgrade pip in the virtual environment.' }
@@ -429,6 +429,20 @@ export function credoSupervisor(): Plugin {
             message: success
               ? 'Portable FFmpeg downloaded and installed into .tools/ffmpeg.'
               : 'FFmpeg installer encountered an error. Check the supervisor log.',
+            ...(await status()),
+          })
+        }
+
+        if (req.method === 'POST' && url === '/__credo/system/weights/download') {
+          pushLog('weights', 'Running neural weights provisioner (scripts/download_weights.py)...')
+          const downloader = join(REPO_ROOT, 'scripts', 'download_weights.py')
+          const exitCode = await runSetupCommand(pythonCommand(), [downloader, '--download'])
+          const success = exitCode === 0
+          return sendJson(res, success ? 200 : 500, {
+            ok: success,
+            message: success
+              ? 'Neural forensics weights downloaded and SHA-256 verified.'
+              : 'Neural weights download encountered an error. Check the supervisor log.',
             ...(await status()),
           })
         }

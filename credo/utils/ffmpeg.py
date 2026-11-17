@@ -84,6 +84,7 @@ def find_ffmpeg() -> Optional[str]:
     # 4. Standard system discovery paths
     candidates = [
         r"C:\Program Files\Jellyfin\Server\ffmpeg.exe",
+        r"C:\Program Files\Softdeluxe\Free Download Manager\ffmpeg.exe",
         r"C:\ProgramData\chocolatey\bin\ffmpeg.exe",
         r"C:\ffmpeg\bin\ffmpeg.exe",
         r"C:\Program Files\ffmpeg\bin\ffmpeg.exe",

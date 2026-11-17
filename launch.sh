@@ -24,15 +24,41 @@ else
 fi
 
 echo ""
-# An unquoted version spec such as `pip install pkg>=2.15.0` is a shell
-# redirection: it creates a file named "=2.15.0" and installs the wrong version.
-# Refuse to start while such artifacts are still in the project root.
+
+AUTO_YES_FLAG=0
+INSTALL_FFMPEG_FLAG=0
+REPAIR_FRONTEND_FLAG=0
+SETUP_FLAG=0
+for arg in "$@"; do
+  if [ "$arg" = "--install-ffmpeg" ]; then
+    INSTALL_FFMPEG_FLAG=1
+  elif [ "$arg" = "--repair-frontend" ]; then
+    REPAIR_FRONTEND_FLAG=1
+  elif [ "$arg" = "--setup" ]; then
+    SETUP_FLAG=1
+  elif [ "$arg" = "--auto" ] || [ "$arg" = "--yes" ] || [ "$arg" = "-y" ]; then
+    AUTO_YES_FLAG=1
+  fi
+done
+
+# Clean stray pip redirect files (e.g. =2.15.0)
 for stray in "$PWD"/=*; do
   [ -e "$stray" ] || continue
-  echo -e "  ${RED}[!] ERROR:${NC} Stray file '$(basename "$stray")' in the project root." >&2
-  echo -e "      It comes from an unquoted pip version spec, e.g." >&2
-  echo -e "      ${BOLD}pip install 'pkg>=2.15.0'${NC} (quotes required). Delete it and re-run." >&2
-  exit 1
+  echo -e "  ${YELLOW}[!] Detected stray pip artifact:${NC} $(basename "$stray")"
+  if [ "$AUTO_YES_FLAG" -eq 1 ] || [ ! -t 0 ]; then
+    rm -f "$stray"
+    echo -e "      ${GREEN}[+]${NC} Automatically removed $(basename "$stray")."
+  else
+    read -r -p "      Delete stray file automatically now? [Y/n]: " reply
+    reply="${reply:-Y}"
+    if [ "$reply" = "y" ] || [ "$reply" = "Y" ]; then
+      rm -f "$stray"
+      echo -e "      ${GREEN}[+]${NC} Removed $(basename "$stray")."
+    else
+      echo -e "      ${RED}[!] Please delete $(basename "$stray") manually and re-run.${NC}" >&2
+      exit 1
+    fi
+  fi
 done
 
 cat << 'EOF'
@@ -58,26 +84,34 @@ if ! command -v "$PYTHON_BIN" >/dev/null 2>&1; then
   echo -e "      ${RED}[!] ERROR:${NC} Python 3.12+ was not found ($PYTHON_BIN)." >&2
   exit 1
 fi
+
+if ! "$PYTHON_BIN" -c "import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)" >/dev/null 2>&1; then
+  PY_VER="$("$PYTHON_BIN" --version 2>&1 || true)"
+  echo -e "      ${RED}[!] ERROR:${NC} Python 3.12+ is required. Found: ${PY_VER}" >&2
+  exit 1
+fi
 PY_VER="$("$PYTHON_BIN" --version 2>&1 || true)"
 echo -e "      ${GREEN}[+]${NC} Python:          ${BOLD}${PY_VER}${NC}"
 
-if ! command -v npm >/dev/null 2>&1; then
+if ! command -v node >/dev/null 2>&1; then
   echo -e "      ${RED}[!] ERROR:${NC} Node.js 20+ was not found on PATH." >&2
+  exit 1
+fi
+
+if ! node -e "process.exit(Number(process.versions.node.split('.')[0]) >= 20 ? 0 : 1)" >/dev/null 2>&1; then
+  NODE_VER="$(node --version 2>&1 || true)"
+  echo -e "      ${RED}[!] ERROR:${NC} Node.js 20+ is required. Found: ${NODE_VER}" >&2
+  exit 1
+fi
+
+if ! command -v npm >/dev/null 2>&1; then
+  echo -e "      ${RED}[!] ERROR:${NC} npm was not found on PATH." >&2
   exit 1
 fi
 NPM_VER="$(npm --version 2>&1 || true)"
 echo -e "      ${GREEN}[+]${NC} Node.js / npm:   ${BOLD}v${NPM_VER}${NC}"
 
-INSTALL_FFMPEG_FLAG=0
-REPAIR_FRONTEND_FLAG=0
-for arg in "$@"; do
-  if [ "$arg" = "--install-ffmpeg" ]; then
-    INSTALL_FFMPEG_FLAG=1
-  elif [ "$arg" = "--repair-frontend" ]; then
-    REPAIR_FRONTEND_FLAG=1
-  fi
-done
-
+# Discover FFmpeg and inject into PATH
 FFMPEG_STATUS=""
 if [ -f "$(pwd)/.tools/ffmpeg/bin/ffmpeg" ] || [ -f "$(pwd)/.tools/ffmpeg/bin/ffmpeg.exe" ]; then
   export PATH="$(pwd)/.tools/ffmpeg/bin:$PATH"
@@ -91,6 +125,7 @@ else
     "/opt/homebrew/bin/ffmpeg" \
     "$HOME/scoop/shims/ffmpeg.exe" \
     "/c/Program Files/Jellyfin/Server/ffmpeg.exe" \
+    "/c/Program Files/Softdeluxe/Free Download Manager/ffmpeg.exe" \
     "/c/Program Files/ffmpeg/bin/ffmpeg.exe" \
     "/c/ffmpeg/bin/ffmpeg.exe" \
     "/c/ProgramData/chocolatey/bin/ffmpeg.exe"; do
@@ -102,26 +137,12 @@ else
   done
 fi
 
-if [ -z "$FFMPEG_STATUS" ]; then
-  if [ "$INSTALL_FFMPEG_FLAG" -eq 1 ]; then
-    echo -e "      ${CYAN}[*]${NC} --install-ffmpeg flag detected. Installing portable FFmpeg..."
-    "$PYTHON_BIN" scripts/install_ffmpeg.py
-    if [ -f "$(pwd)/.tools/ffmpeg/bin/ffmpeg" ] || [ -f "$(pwd)/.tools/ffmpeg/bin/ffmpeg.exe" ]; then
-      export PATH="$(pwd)/.tools/ffmpeg/bin:$PATH"
-      FFMPEG_STATUS="installed into .tools/ffmpeg"
-    fi
-  elif [ -t 0 ]; then
-    echo -e "      ${YELLOW}[-]${NC} Media engine:    Warning - ffmpeg not found [video analysis disabled]"
-    echo -e "          Portable FFmpeg can be installed automatically into .tools/ffmpeg."
-    read -r -p "          Download and install portable FFmpeg now? [Y/n]: " reply
-    reply="${reply:-Y}"
-    if [ "$reply" = "y" ] || [ "$reply" = "Y" ]; then
-      "$PYTHON_BIN" scripts/install_ffmpeg.py
-      if [ -f "$(pwd)/.tools/ffmpeg/bin/ffmpeg" ] || [ -f "$(pwd)/.tools/ffmpeg/bin/ffmpeg.exe" ]; then
-        export PATH="$(pwd)/.tools/ffmpeg/bin:$PATH"
-        FFMPEG_STATUS="installed into .tools/ffmpeg"
-      fi
-    fi
+if [ -z "$FFMPEG_STATUS" ] && [ "$INSTALL_FFMPEG_FLAG" -eq 1 ]; then
+  echo -e "      ${CYAN}[*]${NC} --install-ffmpeg flag detected. Installing portable FFmpeg..."
+  "$PYTHON_BIN" scripts/install_ffmpeg.py
+  if [ -f "$(pwd)/.tools/ffmpeg/bin/ffmpeg" ] || [ -f "$(pwd)/.tools/ffmpeg/bin/ffmpeg.exe" ]; then
+    export PATH="$(pwd)/.tools/ffmpeg/bin:$PATH"
+    FFMPEG_STATUS="installed into .tools/ffmpeg"
   fi
 fi
 
@@ -131,44 +152,14 @@ else
   echo -e "      ${YELLOW}[-]${NC} Media engine:    Warning - ffmpeg not found [video analysis disabled]"
 fi
 
-# Detect Ollama presence
-OLLAMA_BIN_PATH=""
-if [ -n "${OLLAMA_BIN:-}" ] && [ -x "$OLLAMA_BIN" ]; then
-  OLLAMA_BIN_PATH="$OLLAMA_BIN"
-elif command -v ollama >/dev/null 2>&1; then
-  OLLAMA_BIN_PATH="$(command -v ollama)"
-else
-  for cand in \
-    "$HOME/AppData/Local/Programs/Ollama/ollama.exe" \
-    "/c/Program Files/Ollama/ollama.exe" \
-    "/Applications/Ollama.app/Contents/Resources/ollama" \
-    "/usr/local/bin/ollama" \
-    "/usr/bin/ollama" \
-    "/opt/homebrew/bin/ollama"; do
-    if [ -x "$cand" ] || [ -f "$cand" ]; then
-      OLLAMA_BIN_PATH="$cand"
-      break
-    fi
-  done
-fi
-
-OLLAMA_PRECHECK=""
-if curl -m 2 -sf "${OLLAMA_URL}/api/version" >/dev/null 2>&1; then
-  OLLAMA_PRECHECK="running"
-elif [ -n "$OLLAMA_BIN_PATH" ]; then
-  OLLAMA_PRECHECK="installed"
-fi
-
-if [ -n "$OLLAMA_PRECHECK" ]; then
-  echo -e "      ${GREEN}[+]${NC} Local LLM:       Ollama [${OLLAMA_PRECHECK}]"
-else
-  echo -e "      ${YELLOW}[-]${NC} Local LLM:       Ollama not detected [offline rule engine fallback]"
-fi
 echo ""
-
 echo -e "  ${CYAN}[*]${NC} ${BOLD}Preparing environment...${NC}"
 
-if [ ! -d .venv ]; then
+if [ ! -d .venv ] || [ ! -f .venv/bin/python ] || [ ! -f .venv/bin/activate ]; then
+  if [ -d .venv ]; then
+    echo -e "      ${YELLOW}[!] Detected corrupted virtualenv. Rebuilding .venv...${NC}"
+    rm -rf .venv
+  fi
   echo -e "      ${GREEN}[+]${NC} Creating virtual environment [.venv]..."
   "$PYTHON_BIN" -m venv .venv
 else
@@ -179,7 +170,7 @@ fi
 . .venv/bin/activate
 
 if [ ! -f .venv/.credo-deps-v4 ] || [ requirements.txt -nt .venv/.credo-deps-v4 ]; then
-  echo -e "      ${GREEN}[+]${NC} Installing dependencies into .venv [one-time setup]..."
+  echo -e "      ${GREEN}[+]${NC} Installing/updating dependencies into .venv [one-time setup]..."
   echo -e "          Includes PyTorch + Transformers + IndicTrans2 NLP dependencies."
   python -m pip install --upgrade pip >/dev/null 2>&1 || true
   python -m pip install -r requirements.txt
@@ -190,20 +181,6 @@ else
   echo -e "      ${GREEN}[+]${NC} Dependencies:    Python packages verified"
 fi
 
-VISION_STATUS="$(python -c 'import importlib.util as u; print("installed" if u.find_spec("torch") and u.find_spec("transformers") else "missing")' 2>/dev/null || echo missing)"
-if [ "$VISION_STATUS" = "installed" ]; then
-  echo -e "      ${GREEN}[+]${NC} Vision model:    AI-frame classifier ready [torch + transformers]"
-else
-  echo -e "      ${YELLOW}[-]${NC} Vision model:    heuristics only [torch/transformers missing]"
-fi
-
-TRANS_STATUS="$(python -c 'import importlib.util as u; print("installed" if u.find_spec("sentencepiece") else "missing")' 2>/dev/null || echo missing)"
-if [ "$TRANS_STATUS" = "installed" ]; then
-  echo -e "      ${GREEN}[+]${NC} Translation:     IndicTrans2 INT8 local engine ready"
-else
-  echo -e "      ${YELLOW}[-]${NC} Translation:     cloud fallback [sentencepiece missing]"
-fi
-
 if [ ! -f .env ] && [ -f .env.example ]; then
   cp .env.example .env
   echo -e "      ${GREEN}[+]${NC} Configuration:   Created .env from .env.example"
@@ -211,7 +188,16 @@ else
   echo -e "      ${GREEN}[+]${NC} Configuration:   .env loaded"
 fi
 
-python scripts/bootstrap_models.py --auto
+# Run interactive First-Launch Setup Wizard or Model Bootstrap
+if [ ! -f .venv/.credo-first-run-v1 ] || [ "$SETUP_FLAG" -eq 1 ]; then
+  if [ "$AUTO_YES_FLAG" -eq 1 ]; then
+    python scripts/setup_wizard.py --auto
+  else
+    python scripts/setup_wizard.py
+  fi
+else
+  python scripts/bootstrap_models.py --auto
+fi
 
 FRONTEND_SYNC_NEEDED=0
 if [ "$REPAIR_FRONTEND_FLAG" -eq 1 ]; then
@@ -239,9 +225,9 @@ echo -e "  ${CYAN}[*]${NC} ${BOLD}Launching Credo services...${NC}"
 OLLAMA_READY=0
 if curl -m 2 -sf "${OLLAMA_URL}/api/version" >/dev/null 2>&1; then
   OLLAMA_READY=1
-elif [ -n "$OLLAMA_BIN_PATH" ]; then
+elif command -v ollama >/dev/null 2>&1; then
   echo -e "      ${GREEN}[+]${NC} Starting Ollama daemon in background..."
-  "$OLLAMA_BIN_PATH" serve >/dev/null 2>&1 &
+  ollama serve >/dev/null 2>&1 &
   for _ in $(seq 1 10); do
     if curl -m 2 -sf "${OLLAMA_URL}/api/version" >/dev/null 2>&1; then
       OLLAMA_READY=1
@@ -254,11 +240,7 @@ fi
 if [ "$OLLAMA_READY" -eq 1 ]; then
   echo -e "      ${GREEN}[+]${NC} Ollama daemon:   ${BOLD}${OLLAMA_URL}${NC}  ${GREEN}[online]${NC}"
 else
-  if [ -n "$OLLAMA_BIN_PATH" ]; then
-    echo -e "      ${YELLOW}[-]${NC} Ollama daemon:   started in background [waiting for response]"
-  else
-    echo -e "      ${YELLOW}[-]${NC} Ollama daemon:   not configured [offline rule engine active]"
-  fi
+  echo -e "      ${YELLOW}[-]${NC} Ollama daemon:   offline [offline rule engine active]"
 fi
 
 # 2. Launch Credo API Backend if not already online
@@ -295,8 +277,8 @@ else
   fi
 fi
 
-# 3. Launch or Reuse Credo Web UI
-if curl -m 2 -sf "http://localhost:5173" >/dev/null 2>&1; then
+# 3. Launch or Reuse Credo Web UI (verifying that localhost:5173 is Credo)
+if curl -m 2 -sf "http://localhost:5173/__credo/system/status" >/dev/null 2>&1; then
   echo -e "      ${GREEN}[+]${NC} Credo Web UI:    ${BOLD}http://localhost:5173${NC}  ${GREEN}[already active - reusing]${NC}"
   echo ""
   echo -e "  ${GRAY}────────────────────────────────────────────────────────────────────────${NC}"

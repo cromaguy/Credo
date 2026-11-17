@@ -1,0 +1,24 @@
+{
+  "model_type": "PlatformAwareBitrateCalibrator",
+  "dataset_samples": 5000,
+  "bitrate_coefficient": -8.564e-05,
+  "resolution_coefficient": -4.75e-06,
+  "intercept": 0.58883,
+  "platform_mean_compression": {
+    "Broadcast": 0.3528,
+    "Instagram": 0.3422,
+    "TikTok": 0.6459,
+    "X": 0.3571,
+    "YouTube": 0.2909
+  },
+  "resolution_mean_compression": {
+    "1080p": 0.3421,
+    "360p": 0.65,
+    "480p": 0.4037,
+    "720p": 0.4103
+  },
+  "fit_metrics": {
+    "r2_score": 0.5239,
+    "mse": 0.019867
+  }
+}
