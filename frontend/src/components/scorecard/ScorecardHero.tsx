@@ -81,10 +81,7 @@ export const ScorecardHero: React.FC<ScorecardHeroProps> = ({
 
   const getManipulationBadge = (cls?: string) => {
     if (!cls || cls === 'Authentic') {
-      return {
-        label: 'Authentic Media',
-        className: 'bg-[var(--accent-lime-bg)] text-[var(--accent-lime)] border-[var(--accent-lime)]/30',
-      };
+      return null;
     }
     switch (cls) {
       case 'FaceSwap':
@@ -279,7 +276,7 @@ Source: ${source_url}`;
               <VerdictIcon className="w-4 h-4" />
               <span>{theme.title}</span>
             </div>
-            {manipulation_class && (
+            {manipBadge && (
               <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold font-mono border ${manipBadge.className}`}>
                 <Fingerprint className="w-3.5 h-3.5" />
                 <span>{manipBadge.label}</span>
