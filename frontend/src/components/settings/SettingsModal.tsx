@@ -68,6 +68,7 @@ import { ConfigImportExport } from './ConfigImportExport';
 import { CredoVoicePanel } from './CredoVoicePanel';
 import { playSettingsSavedVoice } from '../../utils/credoVoice';
 import { CredoLogo } from '../common/CredoLogo';
+import { ErrorBoundary } from '../common/ErrorBoundary';
 import { OllamaLogo } from '../common/Logos';
 import { EngineRecoveryPanel } from '../system/EngineRecoveryPanel';
 
@@ -711,6 +712,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           },
         };
         const updated = { ...base, ...(presets[strat] || {}) };
+        delete updated.execution_mode;
         await fetch('/api/v1/settings/models/tasks', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1698,7 +1700,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         return <ApiKeysPanel />;
 
       case 'engine.tasks':
-        return <TaskModelMatrix />;
+        return (
+          <ErrorBoundary fallbackTitle="Task Routing encountered an error">
+            <TaskModelMatrix />
+          </ErrorBoundary>
+        );
 
       case 'engine.hf_local':
         return (
@@ -3125,7 +3131,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         : 'animate-settings-back'
                 }`}
               >
-                {renderPane()}
+                <ErrorBoundary key={currentNode.id} fallbackTitle="This settings panel encountered an error">
+                  {renderPane()}
+                </ErrorBoundary>
               </div>
             </div>
           </div>

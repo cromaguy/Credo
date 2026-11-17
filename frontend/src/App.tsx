@@ -19,6 +19,7 @@ import { EvidenceTrail } from './components/scorecard/EvidenceTrail';
 import { ContentTranscript } from './components/scorecard/ContentTranscript';
 import { ForensicInspectors } from './components/inspectors/ForensicInspectors';
 import { SettingsModal, type SettingsTab } from './components/settings/SettingsModal';
+import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { OnboardingWizard } from './components/onboarding/OnboardingWizard';
 import { CatastrophicOutageView } from './components/system/CatastrophicOutageView';
 import { AuditDrawer } from './components/history/AuditDrawer';
@@ -966,6 +967,7 @@ export function App() {
               tabDirection === 'forward' ? 'animate-view-forward' : 'animate-view-back'
             }`}
           >
+            <ErrorBoundary key={activeTab} fallbackTitle="View encountered an unexpected error">
           {activeTab === 'monitoring' && (
             <MonitoringView
               onClearHistory={handleClearHistory}
@@ -1124,6 +1126,7 @@ export function App() {
               </>
             </>
           )}
+            </ErrorBoundary>
           </div>
         </main>
 
@@ -1205,29 +1208,31 @@ export function App() {
         onComplete={handleOnboardingComplete}
       />
 
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        openTab={settingsTab}
-        onClose={() => setIsSettingsOpen(false)}
-        config={llmConfig}
-        onSaveConfig={(newCfg) => saveLLMConfig(newCfg)}
-        theme={theme}
-        onSelectTheme={setTheme}
-        accent={accent}
-        onSelectAccent={setAccent}
-        preferences={preferences}
-        onUpdatePreference={updatePreference}
-        historyCount={reports.length}
-        onClearHistory={handleClearHistory}
-        onRunOnboarding={() => {
-          setIsSettingsOpen(false);
-          setIsOnboardingOpen(true);
-        }}
-        onOpenMonitoring={() => {
-          setIsSettingsOpen(false);
-          setActiveTab('monitoring');
-        }}
-      />
+      <ErrorBoundary fallbackTitle="Settings Error">
+        <SettingsModal
+          isOpen={isSettingsOpen}
+          openTab={settingsTab}
+          onClose={() => setIsSettingsOpen(false)}
+          config={llmConfig}
+          onSaveConfig={(newCfg) => saveLLMConfig(newCfg)}
+          theme={theme}
+          onSelectTheme={setTheme}
+          accent={accent}
+          onSelectAccent={setAccent}
+          preferences={preferences}
+          onUpdatePreference={updatePreference}
+          historyCount={reports.length}
+          onClearHistory={handleClearHistory}
+          onRunOnboarding={() => {
+            setIsSettingsOpen(false);
+            setIsOnboardingOpen(true);
+          }}
+          onOpenMonitoring={() => {
+            setIsSettingsOpen(false);
+            setActiveTab('monitoring');
+          }}
+        />
+      </ErrorBoundary>
 
       <AuditDrawer
         isOpen={isHistoryOpen}

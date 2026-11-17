@@ -1252,21 +1252,29 @@ def update_task_models(req: TaskRoutingUpdateRequest):
             detail="Payload must contain a tasks dictionary.",
         )
     payload = dict(req.tasks)
+    payload.pop("execution_mode", None)
     if req.execution_mode:
         payload["execution_mode"] = req.execution_mode
     save_task_routing(payload)
 
     claim_cfg = req.tasks.get("claim_verification", {})
-    primary = claim_cfg.get("primary", {})
-    if primary.get("provider") in LLM_PROVIDERS:
-        settings.llm_provider = primary["provider"]
-        if primary.get("model_id"):
-            settings.ollama_model = primary["model_id"]
+    if isinstance(claim_cfg, dict):
+        primary = claim_cfg.get("primary", {})
+        if isinstance(primary, dict) and primary.get("provider") in LLM_PROVIDERS:
+            settings.llm_provider = primary["provider"]
+            if primary.get("model_id"):
+                settings.ollama_model = primary["model_id"]
+
+    routing = load_persisted_task_routing()
+    exec_mode = "sequential"
+    if isinstance(routing, dict) and "execution_mode" in routing:
+        exec_mode = routing.pop("execution_mode") or "sequential"
 
     return {
         "status": "ok",
         "message": "Task model routing saved successfully.",
-        "tasks": load_persisted_task_routing(),
+        "tasks": routing,
+        "execution_mode": exec_mode,
     }
 
 
@@ -1275,7 +1283,7 @@ def swap_task_primary_fallback(req: TaskSwapRequest):
     """Atomically swaps Primary and Fallback engines for the specified task."""
     routing = load_persisted_task_routing()
     task_key = req.task
-    if task_key not in routing:
+    if task_key not in routing or not isinstance(routing.get(task_key), dict):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Task '{task_key}' not found in task routing configuration.",
@@ -1301,6 +1309,10 @@ def swap_task_primary_fallback(req: TaskSwapRequest):
         if task_data["primary"].get("model_id"):
             settings.ollama_model = task_data["primary"]["model_id"]
 
+    exec_mode = "sequential"
+    if isinstance(routing, dict) and "execution_mode" in routing:
+        exec_mode = routing.pop("execution_mode") or "sequential"
+
     return {
         "status": "ok",
         "message": f"Swapped primary and fallback for {task_key}.",
@@ -1308,6 +1320,7 @@ def swap_task_primary_fallback(req: TaskSwapRequest):
         "new_primary": task_data["primary"],
         "new_fallback": task_data["fallback"],
         "tasks": routing,
+        "execution_mode": exec_mode,
     }
 
 

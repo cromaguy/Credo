@@ -267,11 +267,51 @@ const sameTarget = (
   b: TaskModelTarget | null | undefined
 ): boolean => a?.provider === b?.provider && a?.model_id === b?.model_id;
 
+const sanitizeTasks = (
+  raw: Record<string, any> | null | undefined
+): Record<string, TaskFallbackConfig> => {
+  if (!raw || typeof raw !== 'object') return {};
+  const clean: Record<string, TaskFallbackConfig> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (
+      key !== 'execution_mode' &&
+      key !== 'status' &&
+      key !== 'message' &&
+      value &&
+      typeof value === 'object' &&
+      (value as any).primary &&
+      typeof (value as any).primary === 'object'
+    ) {
+      clean[key] = {
+        task: (value as any).task || key,
+        primary: {
+          provider: (value as any).primary.provider || 'offline',
+          model_id: (value as any).primary.model_id || 'default',
+          base_url: (value as any).primary.base_url,
+          timeout_seconds: (value as any).primary.timeout_seconds,
+        },
+        fallback:
+          (value as any).fallback && typeof (value as any).fallback === 'object'
+            ? {
+                provider: (value as any).fallback.provider || 'offline',
+                model_id: (value as any).fallback.model_id || 'default',
+                base_url: (value as any).fallback.base_url,
+                timeout_seconds: (value as any).fallback.timeout_seconds,
+              }
+            : null,
+        enable_auto_fallback: Boolean((value as any).enable_auto_fallback),
+        safety_net: (value as any).safety_net,
+      };
+    }
+  }
+  return clean;
+};
+
 const applyStrategyRoutes = (
   current: Record<string, TaskFallbackConfig>,
   preset: Exclude<StrategyId, 'custom'>
 ): Record<string, TaskFallbackConfig> => {
-  const updated = { ...current };
+  const updated = sanitizeTasks(current);
   for (const [taskKey, route] of Object.entries(STRATEGY_ROUTES[preset])) {
     const existing = updated[taskKey];
     if (!existing) continue;
@@ -507,10 +547,11 @@ export const TaskModelMatrix: React.FC<{ onTasksUpdated?: () => void }> = ({ onT
         setDispatchMode(json.execution_mode);
       }
 
-      const serverTasks = json.tasks || {};
+      const serverTasks = sanitizeTasks(json.tasks);
       const stored = readStoredStrategy();
       if (stored && stored !== 'custom') {
-        setTasks(applyStrategyRoutes(serverTasks, stored));
+        const applied = applyStrategyRoutes(serverTasks, stored);
+        setTasks(applied);
         setDirty(!matchesStrategy(serverTasks, stored));
         setSelectedPreset(stored);
       } else {
@@ -574,7 +615,7 @@ export const TaskModelMatrix: React.FC<{ onTasksUpdated?: () => void }> = ({ onT
 
       const json = await res.json();
       if (json.tasks) {
-        setTasks(json.tasks);
+        setTasks(sanitizeTasks(json.tasks));
       }
       setDirty(false);
       setMessage(`Swapped Primary & Fallback for ${TASK_META[taskKey]?.title || taskKey}.`);
@@ -635,8 +676,12 @@ export const TaskModelMatrix: React.FC<{ onTasksUpdated?: () => void }> = ({ onT
 
       const json = await res.json();
       if (json.tasks) {
-        setTasks(json.tasks);
-        setSelectedPreset(detectStrategy(json.tasks));
+        const clean = sanitizeTasks(json.tasks);
+        setTasks(clean);
+        setSelectedPreset(detectStrategy(clean));
+      }
+      if (json.execution_mode === 'parallel' || json.execution_mode === 'sequential') {
+        setDispatchMode(json.execution_mode);
       }
       setDirty(false);
       setSavedNotice(true);
@@ -764,7 +809,9 @@ export const TaskModelMatrix: React.FC<{ onTasksUpdated?: () => void }> = ({ onT
         </span>
 
         <div className="space-y-8">
-          {Object.entries(tasks).map(([taskKey, taskCfg]) => {
+          {Object.entries(tasks)
+            .filter(([taskKey, taskCfg]) => taskKey !== 'execution_mode' && taskCfg && typeof taskCfg === 'object' && taskCfg.primary)
+            .map(([taskKey, taskCfg]) => {
             const meta = TASK_META[taskKey] || {
               title: taskKey,
               description: 'Forensic analysis pipeline module.',
@@ -772,11 +819,15 @@ export const TaskModelMatrix: React.FC<{ onTasksUpdated?: () => void }> = ({ onT
             };
             const Icon = meta.icon;
             const taskCatalog = catalog[taskKey] || [];
+            const primaryProvider = taskCfg.primary?.provider || 'offline';
+            const primaryModelId = taskCfg.primary?.model_id || 'default';
+            const fallbackProvider = taskCfg.fallback?.provider || 'offline';
+            const fallbackModelId = taskCfg.fallback?.model_id || 'default';
             const taskProviders = Array.from(
               new Set(
                 providersByTask[taskKey] || [
-                  taskCfg.primary.provider,
-                  taskCfg.fallback?.provider || 'offline',
+                  primaryProvider,
+                  fallbackProvider,
                 ]
               )
             );
@@ -823,8 +874,8 @@ export const TaskModelMatrix: React.FC<{ onTasksUpdated?: () => void }> = ({ onT
                   </span>
 
                   <ModelSelector
-                    provider={taskCfg.primary.provider}
-                    modelId={taskCfg.primary.model_id}
+                    provider={primaryProvider}
+                    modelId={primaryModelId}
                     catalog={taskCatalog}
                     providers={taskProviders}
                     hasProperRecommendation={data?.has_proper_recommendation ?? false}
@@ -836,7 +887,7 @@ export const TaskModelMatrix: React.FC<{ onTasksUpdated?: () => void }> = ({ onT
                         [taskKey]: {
                           ...taskCfg,
                           primary: {
-                            ...taskCfg.primary,
+                            ...(taskCfg.primary || {}),
                             provider: newProv,
                             model_id: newModelId,
                           },
@@ -859,8 +910,8 @@ export const TaskModelMatrix: React.FC<{ onTasksUpdated?: () => void }> = ({ onT
 
                   {hasFallback ? (
                     <ModelSelector
-                      provider={taskCfg.fallback?.provider || 'offline'}
-                      modelId={taskCfg.fallback?.model_id || 'default'}
+                      provider={fallbackProvider}
+                      modelId={fallbackModelId}
                       catalog={taskCatalog}
                       providers={taskProviders}
                       hasProperRecommendation={data?.has_proper_recommendation ?? false}

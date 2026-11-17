@@ -364,3 +364,42 @@ def test_report_mask_endpoint(tmp_path, monkeypatch):
     resp_mask_path = client.get("/api/v1/reports/vid_test_mask/masks/frame_0001.png")
     assert resp_mask_path.status_code == 200
     assert resp_mask_path.headers["content-type"] == "image/png"
+
+
+def test_task_models_routing_endpoints():
+    client = TestClient(app)
+
+    # 1. GET task models
+    resp_get = client.get("/api/v1/settings/models/tasks")
+    assert resp_get.status_code == 200
+    data_get = resp_get.json()
+    assert "tasks" in data_get
+    assert "execution_mode" in data_get
+    assert "execution_mode" not in data_get["tasks"]
+
+    # 2. POST save task models
+    tasks_payload = dict(data_get["tasks"])
+    tasks_payload["execution_mode"] = "sequential"  # Even if frontend erroneously passed it
+    resp_post = client.post(
+        "/api/v1/settings/models/tasks",
+        json={"tasks": tasks_payload, "execution_mode": "parallel"},
+    )
+    assert resp_post.status_code == 200
+    data_post = resp_post.json()
+    assert data_post["status"] == "ok"
+    assert "tasks" in data_post
+    assert "execution_mode" in data_post
+    assert "execution_mode" not in data_post["tasks"]
+    assert data_post["execution_mode"] == "parallel"
+
+    # 3. POST swap task
+    resp_swap = client.post(
+        "/api/v1/settings/models/tasks/swap",
+        json={"task": "claim_verification"},
+    )
+    assert resp_swap.status_code == 200
+    data_swap = resp_swap.json()
+    assert data_swap["status"] == "ok"
+    assert "tasks" in data_swap
+    assert "execution_mode" in data_swap
+    assert "execution_mode" not in data_swap["tasks"]
