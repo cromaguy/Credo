@@ -43,6 +43,7 @@ import { AUTO_OLLAMA_MODEL, isAutoModel, isModelInstalled } from '../../utils/ol
 import type { SystemToolsTelemetry, ToolRunStatus } from '../../types/credo';
 import {
   fetchToolsTelemetry,
+  resetAllSettings,
   saveFFmpegConfig,
   resetFFmpegConfig,
   installFFmpeg,
@@ -57,6 +58,7 @@ import { DropdownSelect } from '../common/DropdownSelect';
 import type { LLMConfig, OllamaStatus, VerificationJob, TranscriptionConfig, TranslationConfig } from '../../types/credo';
 import { ACCENTS, type AccentId, type ThemeMode } from '../../hooks/useTheme';
 import type { UserPreferences } from '../../hooks/usePreferences';
+import { DEFAULT_LLM_CONFIG } from '../../hooks/useLLMSettings';
 import { OllamaModelManager } from './OllamaModelManager';
 import { HuggingFaceModelManager } from './HuggingFaceModelManager';
 import { TaskModelMatrix } from './TaskModelMatrix';
@@ -278,6 +280,12 @@ const NAV: NavNode[] = [
         label: 'Processes',
         keywords: 'runtime recovery restart backend ollama engine status repair daemon',
         description: 'Start, restart or repair the backend and Ollama processes.',
+      },
+      {
+        id: 'general.defaults',
+        label: 'Restore defaults',
+        keywords: 'reset restore default defaults factory clear settings',
+        description: 'Revert engine, pipeline and tool settings to their shipped defaults.',
       },
     ],
   },
@@ -583,6 +591,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     frame_sample_count: 30,
   });
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
+  const [resetArmed, setResetArmed] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetNotice, setResetNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [ollamaStatus, setOllamaStatus] = useState<OllamaStatus | null>(null);
   const [engineInfo, setEngineInfo] = useState<{
     active_provider: string;
@@ -687,7 +698,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         const base = data.tasks || {};
         const presets: Record<string, any> = {
           local: {
-            claim_verification: { primary: { provider: 'ollama', model_id: 'llama3' }, fallback: { provider: 'offline', model_id: 'rule_engine' }, enable_auto_fallback: true },
+            claim_verification: { primary: { provider: 'ollama', model_id: 'auto' }, fallback: { provider: 'offline', model_id: 'rule_engine' }, enable_auto_fallback: true },
             speech_transcription: { primary: { provider: 'faster_whisper', model_id: 'auto' }, fallback: { provider: 'subtitles', model_id: 'vtt' }, enable_auto_fallback: true },
             text_translation: { primary: { provider: 'whisper', model_id: 'whisper_translate' }, fallback: { provider: 'passthrough', model_id: 'passthrough' }, enable_auto_fallback: true },
             visual_detection: { primary: { provider: 'algorithmic', model_id: 'fft_ela_laplacian' }, fallback: null, enable_auto_fallback: false },
@@ -695,7 +706,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             semantic_embeddings: { primary: { provider: 'offline', model_id: 'lexical_bm25' }, fallback: null, enable_auto_fallback: false },
           },
           cloud: {
-            claim_verification: { primary: { provider: 'huggingface', model_id: 'meta-llama/Meta-Llama-3.1-8B-Instruct' }, fallback: { provider: 'ollama', model_id: 'llama3' }, enable_auto_fallback: true },
+            claim_verification: { primary: { provider: 'huggingface', model_id: 'meta-llama/Meta-Llama-3.1-8B-Instruct' }, fallback: { provider: 'ollama', model_id: 'auto' }, enable_auto_fallback: true },
             speech_transcription: { primary: { provider: 'huggingface', model_id: 'openai/whisper-large-v3-turbo' }, fallback: { provider: 'faster_whisper', model_id: 'auto' }, enable_auto_fallback: true },
             text_translation: { primary: { provider: 'google-translate', model_id: 'google-translate' }, fallback: { provider: 'whisper', model_id: 'whisper_translate' }, enable_auto_fallback: true },
             visual_detection: { primary: { provider: 'huggingface', model_id: 'dima806/deepfake_vs_real_image_detection' }, fallback: { provider: 'algorithmic', model_id: 'fft_ela_laplacian' }, enable_auto_fallback: true },
@@ -703,7 +714,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             semantic_embeddings: { primary: { provider: 'huggingface', model_id: 'openai/clip-vit-base-patch32' }, fallback: { provider: 'offline', model_id: 'lexical_bm25' }, enable_auto_fallback: true },
           },
           ensemble: {
-            claim_verification: { primary: { provider: 'ollama', model_id: 'llama3' }, fallback: { provider: 'huggingface', model_id: 'meta-llama/Meta-Llama-3.1-8B-Instruct' }, enable_auto_fallback: true },
+            claim_verification: { primary: { provider: 'ollama', model_id: 'auto' }, fallback: { provider: 'huggingface', model_id: 'meta-llama/Meta-Llama-3.1-8B-Instruct' }, enable_auto_fallback: true },
             speech_transcription: { primary: { provider: 'faster_whisper', model_id: 'auto' }, fallback: { provider: 'subtitles', model_id: 'vtt' }, enable_auto_fallback: true },
             text_translation: { primary: { provider: 'google-translate', model_id: 'google-translate' }, fallback: { provider: 'whisper', model_id: 'whisper_translate' }, enable_auto_fallback: true },
             visual_detection: { primary: { provider: 'hybrid_ensemble', model_id: 'hybrid_ensemble' }, fallback: { provider: 'algorithmic', model_id: 'fft_ela_laplacian' }, enable_auto_fallback: true },
@@ -833,6 +844,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
+  const handleRestoreDefaults = async () => {
+    setResetBusy(true);
+    setResetNotice(null);
+    try {
+      const res = await resetAllSettings();
+      setResetNotice({ ok: res.ok, text: res.message });
+      if (!res.ok) return;
+
+      setResetArmed(false);
+      onSaveConfig(DEFAULT_LLM_CONFIG);
+      setLocalConfig(DEFAULT_LLM_CONFIG);
+      try {
+        localStorage.removeItem('credo.taskRouting.strategy');
+      } catch {
+      }
+
+      const mediaResp = await fetch('/api/v1/settings/media');
+      if (mediaResp.ok) setMedia(await mediaResp.json());
+      await Promise.all([loadTools(), loadTranscription(), loadTranslation()]);
+      void probeEngine(DEFAULT_LLM_CONFIG.base_url);
+      void playSettingsSavedVoice(preferences.credoVoiceEnabled);
+      setTimeout(() => setResetNotice(null), 4000);
+    } catch {
+      setResetNotice({ ok: false, text: 'Could not reach the backend to restore defaults.' });
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
   const handleInstallFFmpeg = async () => {
     setFfmpegInstalling(true);
     setFfmpegFeedback(null);
@@ -917,7 +957,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       .catch(() => {});
   }, [isOpen]);
 
-  const probeEngine = async (baseUrl = localConfig.base_url || 'http://localhost:11434') => {
+  const probeEngine = async (baseUrl = localConfig.base_url || 'http://127.0.0.1:11434') => {
     setStatusProbing(true);
     try {
       const [llmResp, ollamaResp] = await Promise.all([
@@ -1199,7 +1239,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     {
       key: 'ollama',
       label: 'Ollama daemon',
-      value: localConfig.base_url || 'http://localhost:11434',
+      value: localConfig.base_url || 'http://127.0.0.1:11434',
     },
   ];
 
@@ -1514,6 +1554,59 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         );
 
+      case 'general.defaults':
+        return (
+          <SettingCard
+            icon={<RotateCw className="w-4 h-4 text-[var(--accent-lime)] stroke-[2.2]" />}
+            title="Restore default settings"
+            description="Reset the AI engine, task routing, transcription, translation, media sampling, stream limits and tool paths to the defaults shipped with Credo. Saved API keys, appearance, voice and scan history are kept."
+            right={
+              resetArmed ? (
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => {
+                      setResetArmed(false);
+                      setResetNotice(null);
+                    }}
+                    disabled={resetBusy}
+                    className="px-3.5 py-2.5 rounded-full text-xs font-semibold bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[var(--text-primary)] transition-colors disabled:opacity-60 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={() => void handleRestoreDefaults()}
+                    disabled={resetBusy}
+                    className="px-5 py-2.5 rounded-full text-xs font-bold font-display uppercase tracking-wider bg-[var(--accent-danger)] text-white hover:opacity-95 transition-all disabled:opacity-60 cursor-pointer flex items-center gap-2"
+                  >
+                    {resetBusy && <RotateCw className="w-3.5 h-3.5 animate-spin" />}
+                    <span>{resetBusy ? 'Restoring…' : 'Confirm reset'}</span>
+                  </button>
+                </div>
+              ) : (
+                <button
+                  onClick={() => {
+                    setResetNotice(null);
+                    setResetArmed(true);
+                  }}
+                  className="px-5 py-2.5 rounded-full text-xs font-bold font-display uppercase tracking-wider bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[var(--text-primary)] transition-colors cursor-pointer"
+                >
+                  Restore defaults
+                </button>
+              )
+            }
+          >
+            {resetNotice && (
+              <p
+                className={`text-[11px] ${
+                  resetNotice.ok ? 'text-[var(--accent-lime)]' : 'text-[var(--accent-danger)]'
+                }`}
+              >
+                {resetNotice.text}
+              </p>
+            )}
+          </SettingCard>
+        );
+
       case 'updates':
         return <UpdatesManager />;
 
@@ -1743,7 +1836,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     type="button"
                     onClick={async () => {
                       setStatusProbing(true);
-                      await restartOllama(localConfig.base_url || 'http://localhost:11434');
+                      await restartOllama(localConfig.base_url || 'http://127.0.0.1:11434');
                       await probeEngine();
                     }}
                     disabled={statusProbing}
@@ -1791,16 +1884,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </label>
                 <input
                   type="text"
-                  value={localConfig.base_url || 'http://localhost:11434'}
+                  value={localConfig.base_url || 'http://127.0.0.1:11434'}
                   onChange={(e) => setLocalConfig({ ...localConfig, base_url: e.target.value })}
-                  placeholder="http://localhost:11434"
+                  placeholder="http://127.0.0.1:11434"
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-app)] text-xs font-mono text-[var(--text-primary)] border border-[var(--border-subtle)] focus:outline-none focus:border-[var(--accent-lime)]"
                 />
               </div>
             </div>
 
             <OllamaModelManager
-              baseUrl={localConfig.base_url || 'http://localhost:11434'}
+              baseUrl={localConfig.base_url || 'http://127.0.0.1:11434'}
               selectedModel={
                 localConfig.model && !localConfig.model.includes('/') && !localConfig.model.toLowerCase().includes('whisper')
                   ? localConfig.model

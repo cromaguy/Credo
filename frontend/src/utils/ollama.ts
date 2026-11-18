@@ -1,7 +1,7 @@
 import type { OllamaStatus } from '../types/credo';
 
 /** Consistent fallback address for probing, pulling and display. */
-export const DEFAULT_OLLAMA_URL = 'http://localhost:11434';
+export const DEFAULT_OLLAMA_URL = 'http://127.0.0.1:11434';
 
 export const AUTO_OLLAMA_MODEL = 'auto';
 

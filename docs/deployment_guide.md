@@ -116,7 +116,7 @@ list.
 | `WEIGHTS_DIR` | `./configs/weights` | Meta-learner is looked up at `fusion/meta_learner.json` |
 | `FFMPEG_PATH` | auto | File or directory; also settable from the UI |
 | `LLM_PROVIDER` | `ollama` | `ollama`, `offline`, `openai`, `anthropic`, `custom_openai` |
-| `OLLAMA_BASE_URL` | `http://localhost:11434` | Use `host.docker.internal` from a container |
+| `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Use `host.docker.internal` from a container |
 | `OLLAMA_TIMEOUT` | `300` | Seconds per generation; too low silently favours fallback |
 | `ASR_ENABLED` | `true` | `false` skips speech recognition; the report records `transcript_source="disabled"` and the claim verifier uses the title |
 | `ASR_MODEL` | `auto` | `auto` resolves from the hardware profile and clip length; `tiny`…`large-v3-turbo` are accepted, and large models are downgraded to `turbo` on CPU |

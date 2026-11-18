@@ -188,6 +188,17 @@ else
   echo -e "      ${GREEN}[+]${NC} Configuration:   .env loaded"
 fi
 
+if ! curl -m 2 -sf "${OLLAMA_URL}/api/version" >/dev/null 2>&1 && command -v ollama >/dev/null 2>&1; then
+  echo -e "      ${GREEN}[+]${NC} Starting Ollama daemon before model detection..."
+  ollama serve >/dev/null 2>&1 &
+  for _ in $(seq 1 10); do
+    if curl -m 2 -sf "${OLLAMA_URL}/api/version" >/dev/null 2>&1; then
+      break
+    fi
+    sleep 1
+  done
+fi
+
 # Run interactive First-Launch Setup Wizard or Model Bootstrap
 if [ ! -f .venv/.credo-first-run-v1 ] || [ "$SETUP_FLAG" -eq 1 ]; then
   if [ "$AUTO_YES_FLAG" -eq 1 ]; then
@@ -221,20 +232,10 @@ echo ""
 
 echo -e "  ${CYAN}[*]${NC} ${BOLD}Launching Credo services...${NC}"
 
-# 1. Launch Ollama if installed and not already answering
+# 1. Report Ollama status
 OLLAMA_READY=0
 if curl -m 2 -sf "${OLLAMA_URL}/api/version" >/dev/null 2>&1; then
   OLLAMA_READY=1
-elif command -v ollama >/dev/null 2>&1; then
-  echo -e "      ${GREEN}[+]${NC} Starting Ollama daemon in background..."
-  ollama serve >/dev/null 2>&1 &
-  for _ in $(seq 1 10); do
-    if curl -m 2 -sf "${OLLAMA_URL}/api/version" >/dev/null 2>&1; then
-      OLLAMA_READY=1
-      break
-    fi
-    sleep 1
-  done
 fi
 
 if [ "$OLLAMA_READY" -eq 1 ]; then

@@ -719,8 +719,8 @@ class OllamaClient(BaseLLMClient):
     ):
         raw_url = (
             base_url
-            or getattr(settings, "ollama_base_url", "http://localhost:11434")
-            or "http://localhost:11434"
+            or getattr(settings, "ollama_base_url", "http://127.0.0.1:11434")
+            or "http://127.0.0.1:11434"
         )
         self.base_url = str(raw_url).rstrip("/")
         self.model = str(

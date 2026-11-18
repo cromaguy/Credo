@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Check,
+  CheckCircle2,
   Cloud,
   Cpu,
   HardDrive,
@@ -16,10 +16,12 @@ import {
 } from 'lucide-react';
 import type { LLMConfig, OllamaStatus } from '../../types/credo';
 import { OllamaModelManager } from '../settings/OllamaModelManager';
+import { HuggingFaceModelManager } from '../settings/HuggingFaceModelManager';
 import { EngineRecoveryPanel } from '../system/EngineRecoveryPanel';
 import { ApiKeysPanel } from '../settings/ApiKeysPanel';
 import { CardPill } from '../settings/SettingsUIComponents';
 import { CredoLogo } from '../common/CredoLogo';
+import { HuggingFaceLogo, OllamaLogo } from '../common/Logos';
 import {
   AUTO_OLLAMA_MODEL,
   DEFAULT_OLLAMA_URL,
@@ -46,15 +48,15 @@ const STEP_META = [
   },
   {
     title: 'Choose your engine',
-    subtitle: 'A local model, a hosted provider, or built-in heuristics — all three read claims.',
+    subtitle: 'On-device Ollama or Hugging Face models, a hosted provider, or built-in heuristics.',
   },
   {
     title: 'Optional API keys',
-    subtitle: 'Add provider credentials now or later. Nothing here is required to scan.',
+    subtitle: 'Hugging Face, data-source and translation keys are optional — scans run without them.',
   },
   {
     title: 'Ready to verify',
-    subtitle: 'Confirm which engine Credo should check spoken claims with.',
+    subtitle: 'Confirm the claim engine. Speech, translation and routing stay editable in Settings.',
   },
 ];
 
@@ -77,6 +79,9 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   const [localConfig, setLocalConfig] = useState<LLMConfig>(config);
   const [ollamaStatus, setOllamaStatus] = useState<OllamaStatus | null>(null);
   const [isProbing, setIsProbing] = useState(false);
+  const [ollamaChecked, setOllamaChecked] = useState(false);
+  const [diagnosticsLoading, setDiagnosticsLoading] = useState(true);
+  const [localRuntime, setLocalRuntime] = useState<'ollama' | 'huggingface'>('ollama');
   const [backendUp, setBackendUp] = useState(apiOnline === true);
   const [setupState, setSetupState] = useState<'idle' | 'running' | 'done' | 'error'>('idle');
   const [setupMessage, setSetupMessage] = useState<string | null>(null);
@@ -102,6 +107,10 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
       setLocalConfig(config);
       setStep(0);
       setDirection('forward');
+      setOllamaStatus(null);
+      setOllamaChecked(false);
+      setDiagnosticsLoading(true);
+      setLocalRuntime('ollama');
       void playWelcomeSetupVoice();
     }
   }, [isOpen, config]);
@@ -145,43 +154,49 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
       setOllamaStatus(null);
     } finally {
       setIsProbing(false);
+      setOllamaChecked(true);
     }
   }, [baseUrl]);
 
   const probeSystemDiagnostics = useCallback(async () => {
+    setDiagnosticsLoading(true);
     try {
-      const hwResp = await fetch('/api/v1/system/hardware', { cache: 'no-store' });
-      if (hwResp.ok) {
-        const hwData = await hwResp.json();
-        setHardware(hwData?.profile || hwData?.hardware_profile || hwData);
-      }
-    } catch {}
+      try {
+        const hwResp = await fetch('/api/v1/system/hardware', { cache: 'no-store' });
+        if (hwResp.ok) {
+          const hwData = await hwResp.json();
+          setHardware(hwData?.profile || hwData?.hardware_profile || hwData);
+        }
+      } catch {}
 
-    try {
-      const toolsResp = await fetch('/api/v1/system/tools', { cache: 'no-store' });
-      if (toolsResp.ok) {
-        const toolsData = await toolsResp.json();
-        const ffmpegTool = toolsData?.tools?.ffmpeg || toolsData?.ffmpeg;
-        setFfmpegStatus({
-          installed: ffmpegTool?.configured && ffmpegTool?.status === 'ready',
-          message: ffmpegTool?.message || 'FFmpeg media demuxing engine',
-        });
-      }
-    } catch {}
+      try {
+        const toolsResp = await fetch('/api/v1/system/tools', { cache: 'no-store' });
+        if (toolsResp.ok) {
+          const toolsData = await toolsResp.json();
+          const ffmpegTool = toolsData?.tools?.ffmpeg || toolsData?.ffmpeg;
+          setFfmpegStatus({
+            installed: ffmpegTool?.configured && ffmpegTool?.status === 'ready',
+            message: ffmpegTool?.message || 'FFmpeg media demuxing engine',
+          });
+        }
+      } catch {}
 
-    try {
-      const weightsResp = await fetch('/api/v1/system/weights', { cache: 'no-store' });
-      if (weightsResp.ok) {
-        setWeightsStatus(await weightsResp.json());
-      }
-    } catch {}
+      try {
+        const weightsResp = await fetch('/api/v1/system/weights', { cache: 'no-store' });
+        if (weightsResp.ok) {
+          setWeightsStatus(await weightsResp.json());
+        }
+      } catch {}
 
-    try {
-      const hfResp = await fetch('/api/v1/settings/hf/verify', { cache: 'no-store' });
-      if (hfResp.ok) {
-        setHfStatus(await hfResp.json());
-      }
-    } catch {}
+      try {
+        const hfResp = await fetch('/api/v1/settings/hf/verify', { cache: 'no-store' });
+        if (hfResp.ok) {
+          setHfStatus(await hfResp.json());
+        }
+      } catch {}
+    } finally {
+      setDiagnosticsLoading(false);
+    }
   }, []);
 
   const installFfmpeg = async () => {
@@ -220,11 +235,12 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
 
   // Only the diagnostics step needs a probe; step 2 gets its own via the model manager.
   useEffect(() => {
-    if (isOpen && step === 1) {
-      probeOllama();
-      if (backendUp || apiOnline === true) {
-        probeSystemDiagnostics();
-      }
+    if (!isOpen || step !== 1) return;
+    void probeOllama();
+    if (backendUp || apiOnline === true) {
+      void probeSystemDiagnostics();
+    } else if (apiOnline === false) {
+      setDiagnosticsLoading(false);
     }
   }, [isOpen, step, probeOllama, probeSystemDiagnostics, backendUp, apiOnline]);
 
@@ -241,6 +257,9 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   if (!isOpen) return null;
 
   const backendReady = backendUp || apiOnline === true;
+  const backendChecking = !backendReady && apiOnline === null;
+  const ollamaChecking = isProbing || !ollamaChecked;
+  const diagnosticsBusy = isProbing || diagnosticsLoading;
   const ollamaReady = Boolean(ollamaStatus?.running);
   const modelReady = Boolean(
     ollamaStatus?.running &&
@@ -261,15 +280,6 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     localConfig.cloud_models?.[cloudProvider] ??
     (localConfig.provider === cloudProvider ? localConfig.model ?? '' : '');
   const canLeaveEngineStep = isOllamaSelected ? ollamaReady : backendReady;
-  const activeEngineLabel =
-    localConfig.provider === 'offline'
-      ? 'Offline heuristics'
-      : isOllamaSelected
-        ? `Ollama · ${isAutoModel(localConfig.model) ? 'Auto (installed models)' : localConfig.model}`
-        : `${cloudProvider === 'anthropic' ? 'Anthropic' : 'OpenAI'} · ${
-            localConfig.model || CLOUD_DEFAULT_MODEL[cloudProvider]
-          }`;
-
   const goTo = (next: number) => {
     setDirection(next >= step ? 'forward' : 'back');
     setStep(next);
@@ -346,6 +356,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     pillTone?: 'ok' | 'warn' | 'neutral';
     description: React.ReactNode;
     action?: React.ReactNode;
+    loading?: boolean;
   }
 
   /** Settings-styled diagnostic card without borders or dividers. */
@@ -356,8 +367,12 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     pillTone = 'neutral',
     description,
     action,
+    loading = false,
   }) => (
-    <div className="p-4 sm:p-5 rounded-2xl bg-[var(--bg-surface)] flex flex-col justify-between transition-all">
+    <div
+      className="p-4 sm:p-5 rounded-2xl bg-[var(--bg-surface)] flex flex-col justify-between transition-all"
+      aria-busy={loading}
+    >
       <div>
         <div className="flex items-start justify-between gap-2.5">
           <div className="flex items-center gap-2 min-w-0">
@@ -367,14 +382,21 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             </span>
           </div>
           <div className="shrink-0 max-w-[130px]">
-            <CardPill text={pillText} tone={pillTone} />
+            {loading ? (
+              <span className="flex items-center gap-1.5 w-full min-w-0 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold whitespace-nowrap overflow-hidden bg-[var(--bg-pill)] text-[var(--text-muted)]">
+                <Loader2 className="w-2.5 h-2.5 animate-spin shrink-0" />
+                <span className="truncate">Checking…</span>
+              </span>
+            ) : (
+              <CardPill text={pillText} tone={pillTone} />
+            )}
           </div>
         </div>
         <div className="text-xs text-[var(--text-secondary)] mt-2.5 leading-relaxed break-words">
           {description}
         </div>
       </div>
-      {action && <div className="mt-4">{action}</div>}
+      {action && !loading && <div className="mt-4">{action}</div>}
     </div>
   );
 
@@ -387,14 +409,21 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         }`}
       >
         <header className="w-full shrink-0 px-6 sm:px-12 pt-10 pb-6">
-          <div className="w-full max-w-[1500px] mx-auto">
-            <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">
-              Step {step} of {LAST_STEP}
-            </span>
-            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold font-display text-[var(--text-primary)] mt-2 leading-tight">
-              {meta.title}
-            </h1>
-            <p className="text-xs text-[var(--text-secondary)] mt-1.5">{meta.subtitle}</p>
+          <div className="w-full max-w-[1500px] mx-auto flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              {step !== LAST_STEP && (
+                <>
+                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    Step {step} of {LAST_STEP}
+                  </span>
+                  <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold font-display text-[var(--text-primary)] mt-2 leading-tight">
+                    {meta.title}
+                  </h1>
+                  <p className="text-xs text-[var(--text-secondary)] mt-1.5">{meta.subtitle}</p>
+                </>
+              )}
+            </div>
+            <CredoLogo size="sm" className="shrink-0 mt-1" />
           </div>
         </header>
 
@@ -402,11 +431,11 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
           <div className="w-full max-w-[1500px] mx-auto min-h-full flex flex-col justify-center pb-10">
             {step === 1 && (
               <div className="space-y-4">
-                {/* Line 1: Core Engine Services (3 Cards) */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <DiagnosticCard
                     icon={<Zap className="w-4 h-4 stroke-[2.2]" />}
                     title="Credo Backend"
+                    loading={backendChecking}
                     pillText={backendReady ? 'Online · 8000' : 'Unreachable'}
                     pillTone={backendReady ? 'ok' : 'warn'}
                     description={
@@ -419,6 +448,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                   <DiagnosticCard
                     icon={<Cpu className="w-4 h-4 stroke-[2.2]" />}
                     title="Ollama Daemon"
+                    loading={ollamaChecking}
                     pillText={ollamaReady ? 'Running' : 'Offline'}
                     pillTone={ollamaReady ? 'ok' : 'warn'}
                     description={
@@ -431,6 +461,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                   <DiagnosticCard
                     icon={<ShieldCheck className="w-4 h-4 stroke-[2.2]" />}
                     title="Claim Model"
+                    loading={ollamaChecking || backendChecking}
                     pillText={
                       modelReady ? 'Model Ready' : isOllamaSelected ? 'No Model' : 'Heuristics'
                     }
@@ -445,11 +476,11 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                   />
                 </div>
 
-                {/* Line 2: Hardware Profile & Forensic Asset Engines (4 Cards) */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                   <DiagnosticCard
                     icon={<Cpu className="w-4 h-4 stroke-[2.2]" />}
                     title="Hardware Profile"
+                    loading={diagnosticsLoading}
                     pillText={
                       hardware?.tier ? `Tier: ${hardware.tier.toUpperCase()}` : 'Detected'
                     }
@@ -472,6 +503,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                   <DiagnosticCard
                     icon={<Video className="w-4 h-4 stroke-[2.2]" />}
                     title="FFmpeg Demuxing"
+                    loading={diagnosticsLoading}
                     pillText={ffmpegStatus?.installed ? 'Ready' : 'Missing'}
                     pillTone={ffmpegStatus?.installed ? 'ok' : 'warn'}
                     description={
@@ -501,6 +533,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                   <DiagnosticCard
                     icon={<Layers className="w-4 h-4 stroke-[2.2]" />}
                     title="Neural Weights"
+                    loading={diagnosticsLoading}
                     pillText={weightsStatus?.all_valid ? '5/5 Verified' : 'Incomplete'}
                     pillTone={weightsStatus?.all_valid ? 'ok' : 'warn'}
                     description={
@@ -530,6 +563,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                   <DiagnosticCard
                     icon={<HardDrive className="w-4 h-4 stroke-[2.2]" />}
                     title="Hugging Face Hub"
+                    loading={diagnosticsLoading}
                     pillText={hfStatus?.valid ? `@${hfStatus.username || 'user'}` : 'Anonymous'}
                     pillTone={hfStatus?.valid ? 'ok' : 'neutral'}
                     description={
@@ -568,11 +602,11 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                       probeOllama();
                       void probeSystemDiagnostics();
                     }}
-                    disabled={isProbing}
+                    disabled={diagnosticsBusy}
                     className="flex items-center gap-2 px-4 py-2 rounded-full text-xs font-semibold bg-[var(--bg-pill)] hover:bg-[var(--bg-pill-hover)] text-[var(--text-primary)] transition-colors disabled:opacity-60 cursor-pointer"
                   >
-                    <RefreshCw className={`w-3.5 h-3.5 ${isProbing ? 'animate-spin' : ''}`} />
-                    <span>Re-check Diagnostics</span>
+                    <RefreshCw className={`w-3.5 h-3.5 ${diagnosticsBusy ? 'animate-spin' : ''}`} />
+                    <span>{diagnosticsBusy ? 'Checking…' : 'Re-check Diagnostics'}</span>
                   </button>
                 </div>
 
@@ -625,6 +659,9 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             {step === 2 && (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 <div className="lg:col-span-5 space-y-2.5">
+                  <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono pb-1">
+                    Claim engine
+                  </h4>
                   {[
                     {
                       id: 'offline' as const,
@@ -636,9 +673,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                     {
                       id: 'ollama' as const,
                       label: 'Local LLMs',
-                      detail: ollamaReady
-                        ? `Ollama running${ollamaStatus?.version ? ` · ${ollamaStatus.version}` : ''}`
-                        : 'Ollama daemon stopped',
+                      detail: `Ollama + Hugging Face${ollamaReady ? ' · online' : ' · daemon offline'}`,
                       icon: HardDrive,
                       ready: ollamaReady,
                     },
@@ -688,16 +723,83 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
 
                 <div className="lg:col-span-7 p-5 sm:p-6 rounded-3xl bg-[var(--bg-surface)] self-start">
                   {isOllamaSelected && (
-                    <OllamaModelManager
-                      baseUrl={baseUrl}
-                      selectedModel={localConfig.model || AUTO_OLLAMA_MODEL}
-                      onSelectModel={(model) => setLocalConfig({ ...localConfig, model })}
-                      onStatusChange={setOllamaStatus}
-                    />
+                    <div className="space-y-4">
+                      <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
+                        Local LLMs
+                      </h4>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        {([
+                          {
+                            id: 'ollama' as const,
+                            label: 'Ollama',
+                            hint: ollamaReady
+                              ? `Daemon online${ollamaStatus?.version ? ` · v${ollamaStatus.version}` : ''}`
+                              : 'Daemon offline',
+                            icon: OllamaLogo,
+                          },
+                          {
+                            id: 'huggingface' as const,
+                            label: 'Hugging Face',
+                            hint: localConfig.hf_model
+                              ? `On-device · ${localConfig.hf_model}`
+                              : 'On-device model cache',
+                            icon: HuggingFaceLogo,
+                          },
+                        ]).map((runtime) => {
+                          const active = localRuntime === runtime.id;
+                          const Icon = runtime.icon;
+                          return (
+                            <button
+                              key={runtime.id}
+                              onClick={() => setLocalRuntime(runtime.id)}
+                              aria-pressed={active}
+                              className={`p-3.5 rounded-2xl text-left transition-all cursor-pointer flex items-start gap-2.5 ${
+                                active
+                                  ? 'bg-accent-active font-bold'
+                                  : 'bg-[var(--bg-app)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-pill)]'
+                              }`}
+                            >
+                              <Icon className="w-5 h-5 shrink-0 mt-0.5" />
+                              <span className="min-w-0">
+                                <span className="text-sm font-bold block">{runtime.label}</span>
+                                <span
+                                  className={`text-[11px] block mt-0.5 leading-snug truncate ${
+                                    active ? 'opacity-85' : 'text-[var(--text-muted)]'
+                                  }`}
+                                >
+                                  {runtime.hint}
+                                </span>
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {localRuntime === 'ollama' ? (
+                        <OllamaModelManager
+                          baseUrl={baseUrl}
+                          selectedModel={localConfig.model || AUTO_OLLAMA_MODEL}
+                          onSelectModel={(model) => setLocalConfig({ ...localConfig, model })}
+                          onStatusChange={setOllamaStatus}
+                        />
+                      ) : (
+                        <HuggingFaceModelManager
+                          selectedModel={localConfig.hf_model || ''}
+                          onSelectModel={(hfModel) =>
+                            setLocalConfig((prev) => ({ ...prev, hf_model: hfModel }))
+                          }
+                          onOpenKeys={() => goTo(3)}
+                          hideHeader
+                        />
+                      )}
+                    </div>
                   )}
 
                   {isCloudSelected && (
                     <div className="space-y-4">
+                      <h4 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-muted)] font-mono">
+                        Cloud provider
+                      </h4>
                       <div className="grid grid-cols-2 gap-2.5">
                         {(['openai', 'anthropic'] as const).map((provider) => {
                           const active = localConfig.provider === provider;
@@ -761,6 +863,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                       language model reading the claims.
                     </p>
                   )}
+
                 </div>
               </div>
             )}
@@ -772,48 +875,11 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             )}
 
             {step === 4 && (
-              <div className="space-y-4 max-w-2xl mx-auto">
-                <div className="p-6 rounded-3xl bg-[var(--accent-lime)]/10">
-                  <div className="flex items-center gap-2.5">
-                    <Check className="w-5 h-5 text-[var(--accent-lime)] stroke-[2.5]" />
-                    <span className="text-sm font-bold text-[var(--text-primary)]">
-                      Credo is ready to verify
-                    </span>
-                  </div>
-                  <div className="text-sm text-[var(--text-secondary)] mt-2">
-                    Engine: <span className="font-mono text-[var(--text-primary)]">{activeEngineLabel}</span>
-                  </div>
-                </div>
-
-                {isOllamaSelected && !modelReady && (
-                  <div className="p-5 rounded-3xl bg-[var(--accent-orange)]/10 text-[11px] text-[var(--accent-orange)] flex items-start gap-2.5">
-                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[var(--accent-orange)]" />
-                    <span className="leading-relaxed">
-                      No compatible model is installed under{' '}
-                      <span className="font-mono">{localConfig.model || 'llama3:latest'}</span>, so
-                      claim verification will quietly fall back to the built-in heuristics. Go back
-                      and download a model to use a real LLM.
-                    </span>
-                  </div>
-                )}
-
-                {isCloudSelected && !cloudKeyConfigured && (
-                  <div className="p-5 rounded-3xl bg-[var(--accent-orange)]/10 text-[11px] text-[var(--accent-orange)] flex items-start gap-2.5">
-                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[var(--accent-orange)]" />
-                    <span className="leading-relaxed">
-                      No {cloudProvider === 'anthropic' ? 'Anthropic' : 'OpenAI'} key is configured,
-                      so claim verification will quietly fall back to the built-in heuristics. Go
-                      back and paste a key to use a hosted model.
-                    </span>
-                  </div>
-                )}
-
-                <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-                  Change any of this later under Settings → AI Engine (providers and API keys),
-                  Tools (transcription, FFmpeg, ingestion), or General → Processes. Lake media is
-                  pruned after `DATA_RETENTION_HOURS` (72 h by default); metadata, transcripts and
-                  reports are kept.
-                </p>
+              <div className="flex flex-col items-center justify-center gap-5 py-16 text-center">
+                <CheckCircle2 className="w-16 h-16 text-[var(--accent-lime)] stroke-[1.6]" />
+                <span className="text-2xl sm:text-4xl font-bold font-display text-[var(--text-primary)]">
+                  Setup Completed
+                </span>
               </div>
             )}
           </div>
@@ -830,12 +896,14 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             <span>Back</span>
           </button>
 
-          <button
-            onClick={useOfflineEngine}
-            className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
-          >
-            Skip — use offline engine
-          </button>
+          {step < LAST_STEP && (
+            <button
+              onClick={useOfflineEngine}
+              className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+            >
+              Skip — use offline engine
+            </button>
+          )}
 
           <div className="ml-auto">
             {step < LAST_STEP ? (

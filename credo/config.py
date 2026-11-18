@@ -75,7 +75,7 @@ class Settings(BaseSettings):
     google_translate_api_key: str | None = None
 
     llm_provider: str = "ollama"
-    ollama_base_url: str = "http://localhost:11434"
+    ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "auto"
     # Seconds to wait for a local generation. Local models without a GPU can take
     # far longer than a cloud API, and a short timeout silently falls back to rules.
@@ -116,6 +116,65 @@ def load_yaml_config(file_path: str) -> dict[str, Any]:
 
 
 settings = Settings()
+
+_default_settings = Settings()
+
+SETTINGS_OVERRIDE_FILES = (
+    "media.json",
+    "ingestion.json",
+    "llm.json",
+    "tools.json",
+    "transcription.json",
+    "translation.json",
+    "model_tasks.json",
+)
+
+_RESETTABLE_FIELDS = (
+    "frame_sample_count",
+    "max_video_duration_seconds",
+    "max_download_size_mb",
+    "llm_provider",
+    "ollama_model",
+    "ollama_base_url",
+    "ffmpeg_path",
+    "asr_enabled",
+    "asr_provider",
+    "asr_model",
+    "asr_language",
+    "asr_task",
+    "asr_auto_fallback",
+    "asr_fallback_provider",
+    "asr_duration_mode",
+    "asr_max_duration_seconds",
+    "translation_enabled",
+    "translation_provider",
+    "translation_source_language",
+    "translation_target_language",
+    "translation_auto_fallback",
+    "translation_fallback_provider",
+)
+
+
+def reset_persisted_settings() -> list[str]:
+    """Removes UI-saved overrides and restores the environment defaults in memory.
+
+    Returns the names of the override files that were removed. Saved credentials
+    (secrets.json) and runtime data such as history or reports are left untouched.
+    """
+    settings_dir = Path(settings.credo_data_dir) / "settings"
+    removed: list[str] = []
+    for name in SETTINGS_OVERRIDE_FILES:
+        path = settings_dir / name
+        try:
+            if path.exists():
+                path.unlink()
+                removed.append(name)
+        except OSError as e:
+            logger.warning(f"Could not remove settings override {path}: {e}")
+
+    for field in _RESETTABLE_FIELDS:
+        setattr(settings, field, getattr(_default_settings, field))
+    return removed
 
 
 def media_settings_path() -> Path:
@@ -448,7 +507,7 @@ apply_persisted_ingestion_settings()
 DEFAULT_TASK_ROUTING: dict[str, Any] = {
     "claim_verification": {
         "task": "claim_verification",
-        "primary": {"provider": "ollama", "model_id": "llama3"},
+        "primary": {"provider": "ollama", "model_id": "auto"},
         "fallback": {"provider": "offline", "model_id": "rule_engine"},
         "enable_auto_fallback": True,
         "safety_net": "offline",
@@ -691,7 +750,7 @@ def snapshot_translation_config() -> TranslationRuntimeConfig:
         source_language=(settings.translation_source_language or "auto").strip().lower(),
         target_language=(settings.translation_target_language or "en").strip().lower(),
         auto_fallback=bool(settings.translation_auto_fallback),
-        fallback_provider=(settings.translation_fallback_provider or "whisper").lower(),
+        fallback_provider=(settings.translation_fallback_provider or "google-translate").lower(),
         timeout_seconds=float(settings.translation_timeout_seconds or 12.0),
     )
 
@@ -739,7 +798,7 @@ def save_translation_settings(
     source_language: str = "auto",
     target_language: str = "en",
     auto_fallback: bool = True,
-    fallback_provider: str = "whisper",
+    fallback_provider: str = "google-translate",
 ) -> Path:
     """Persists translation settings and updates in-memory configuration."""
     if provider not in TRANSLATION_PROVIDERS:

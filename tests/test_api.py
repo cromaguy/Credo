@@ -149,6 +149,37 @@ def test_media_settings_rejects_invalid_values():
     )
 
 
+def test_settings_reset_restores_defaults_and_preserves_secrets(tmp_path, monkeypatch):
+    from credo.config import Settings, media_settings_path, secrets_settings_path
+
+    monkeypatch.setattr(settings, "credo_data_dir", str(tmp_path))
+    settings_dir = tmp_path / "settings"
+    settings_dir.mkdir()
+
+    default_frames = Settings().frame_sample_count
+    override_frames = 60 if default_frames != 60 else 6
+    media_settings_path().write_text(
+        json.dumps({"frame_sample_count": override_frames}), encoding="utf-8"
+    )
+    secrets_settings_path().write_text(
+        json.dumps({"openai_api_key": "sk-test-secret"}), encoding="utf-8"
+    )
+    monkeypatch.setattr(settings, "frame_sample_count", override_frames)
+
+    resp = client.post("/api/v1/settings/reset")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is True
+    assert "media.json" in body["removed"]
+    assert "secrets.json" not in body["removed"]
+
+    assert not media_settings_path().exists()
+    assert settings.frame_sample_count == default_frames
+    assert json.loads(secrets_settings_path().read_text(encoding="utf-8")) == {
+        "openai_api_key": "sk-test-secret"
+    }
+
+
 def test_media_settings_do_not_override_transcription_model(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "credo_data_dir", str(tmp_path))
     payload = {
@@ -241,7 +272,7 @@ def test_llm_settings_persist_to_disk(tmp_path, monkeypatch):
 
     # Restore settings
     settings.llm_provider = "ollama"
-    settings.ollama_base_url = "http://localhost:11434"
+    settings.ollama_base_url = "http://127.0.0.1:11434"
     settings.ollama_model = "auto"
 
 

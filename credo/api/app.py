@@ -49,6 +49,7 @@ from credo.config import (
     LLM_PROVIDERS,
     SECRET_KEY_NAMES,
     load_persisted_secrets,
+    reset_persisted_settings,
     save_ingestion_settings,
     save_llm_settings,
     save_media_settings,
@@ -880,6 +881,28 @@ def update_media_settings(req: MediaSettingsRequest):
     return get_media_settings()
 
 
+@app.post("/api/v1/settings/reset")
+def reset_settings_to_defaults():
+    """Restores engine and pipeline settings to their shipped defaults.
+
+    Removes the dashboard-written override files, restores the in-memory values
+    from the environment baseline, and re-runs FFmpeg discovery. Saved API keys
+    and scan history are intentionally preserved.
+    """
+    removed = reset_persisted_settings()
+    reset_ffmpeg_cache()
+    from credo.utils.ffmpeg import ensure_ffmpeg_in_path
+
+    ensure_ffmpeg_in_path()
+
+    detail = f" ({len(removed)} saved override file(s) removed)" if removed else ""
+    return {
+        "ok": True,
+        "message": f"Default settings restored{detail}.",
+        "removed": removed,
+    }
+
+
 @app.get("/api/v1/settings/ingestion")
 def get_ingestion_settings():
     return {
@@ -1137,7 +1160,7 @@ def get_task_models():
 
     installed_ollama = []
     try:
-        clean_url = (getattr(settings, "ollama_base_url", None) or "http://localhost:11434").rstrip(
+        clean_url = (getattr(settings, "ollama_base_url", None) or "http://127.0.0.1:11434").rstrip(
             "/"
         )
         resp = requests.get(f"{clean_url}/api/tags", timeout=1.5)
@@ -2083,7 +2106,7 @@ def test_llm_connection(req: LLMTestRequest):
                 "provider": "ollama",
                 "suggest_offline": True,
                 "latency_ms": round((time.perf_counter() - start_t) * 1000, 1),
-                "message": "Ollama service is not running on localhost:11434. Start Ollama ('ollama serve') or switch to Offline Heuristics (built-in, no setup required).",
+                "message": f"Ollama service is not running at {base_url}. Start Ollama ('ollama serve') or switch to Offline Heuristics (built-in, no setup required).",
             }
         except Exception as e:
             return {
@@ -2240,7 +2263,7 @@ def list_provider_models(req: ProviderModelsRequest):
 
 
 @app.get("/api/v1/settings/ollama/models")
-def list_ollama_models(base_url: str = Query(default="http://localhost:11434")):
+def list_ollama_models(base_url: str = Query(default="http://127.0.0.1:11434")):
     """Queries local Ollama endpoint to return list of installed model names."""
     try:
         clean_url = base_url.rstrip("/")
@@ -2254,9 +2277,9 @@ def list_ollama_models(base_url: str = Query(default="http://localhost:11434")):
 
 
 @app.delete("/api/v1/settings/ollama/models/{model_name:path}")
-def delete_ollama_model(model_name: str, base_url: str = Query(default="http://localhost:11434")):
+def delete_ollama_model(model_name: str, base_url: str = Query(default="http://127.0.0.1:11434")):
     """Removes an installed model from the local Ollama store to free disk space."""
-    clean_url = (base_url or "http://localhost:11434").rstrip("/")
+    clean_url = (base_url or "http://127.0.0.1:11434").rstrip("/")
     name = model_name.strip()
     if not name:
         raise HTTPException(
@@ -2284,13 +2307,13 @@ def delete_ollama_model(model_name: str, base_url: str = Query(default="http://l
 
 
 @app.get("/api/v1/settings/ollama/status")
-async def get_ollama_status(base_url: str = Query(default="http://localhost:11434")):
+async def get_ollama_status(base_url: str = Query(default="http://127.0.0.1:11434")):
     """Reports whether the local Ollama daemon is reachable, its version, and installed model names.
 
     This is the single probe the UI needs to distinguish "Ollama is ready" from
     "Ollama is not running or not installed", which the connectivity test alone cannot tell apart.
     """
-    clean_url = (base_url or "http://localhost:11434").rstrip("/")
+    clean_url = (base_url or "http://127.0.0.1:11434").rstrip("/")
 
     def _probe():
         try:

@@ -184,7 +184,7 @@ type TaskRoute = {
 const STRATEGY_ROUTES: Record<Exclude<StrategyId, 'custom'>, Record<string, TaskRoute>> = {
   local: {
     claim_verification: {
-      primary: { provider: 'ollama', model_id: 'llama3' },
+      primary: { provider: 'ollama', model_id: 'auto' },
       fallback: { provider: 'offline', model_id: 'rule_engine' },
     },
     speech_transcription: {
@@ -211,7 +211,7 @@ const STRATEGY_ROUTES: Record<Exclude<StrategyId, 'custom'>, Record<string, Task
   cloud: {
     claim_verification: {
       primary: { provider: 'huggingface', model_id: 'meta-llama/Meta-Llama-3.1-8B-Instruct' },
-      fallback: { provider: 'ollama', model_id: 'llama3' },
+      fallback: { provider: 'ollama', model_id: 'auto' },
     },
     speech_transcription: {
       primary: { provider: 'huggingface', model_id: 'openai/whisper-large-v3-turbo' },
@@ -236,7 +236,7 @@ const STRATEGY_ROUTES: Record<Exclude<StrategyId, 'custom'>, Record<string, Task
   },
   ensemble: {
     claim_verification: {
-      primary: { provider: 'ollama', model_id: 'llama3' },
+      primary: { provider: 'ollama', model_id: 'auto' },
       fallback: { provider: 'huggingface', model_id: 'meta-llama/Meta-Llama-3.1-8B-Instruct' },
     },
     speech_transcription: {

@@ -9,7 +9,7 @@ const STALE_OLLAMA_DEFAULTS = new Set(['llama3', 'llama3:latest']);
 export const DEFAULT_LLM_CONFIG: LLMConfig = {
   provider: 'ollama',
   model: AUTO_OLLAMA_MODEL,
-  base_url: 'http://localhost:11434',
+  base_url: 'http://127.0.0.1:11434',
   api_key: '',
   auto_fallback: true,
 };

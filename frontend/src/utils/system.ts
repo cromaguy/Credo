@@ -306,6 +306,30 @@ export const saveTranslationSettings = async (
 };
 
 
+export const resetAllSettings = async (): Promise<{
+  ok: boolean;
+  message: string;
+  removed?: string[];
+}> => {
+  try {
+    const resp = await fetch('/api/v1/settings/reset', { method: 'POST' });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return {
+        ok: false,
+        message: data.detail || `Failed to restore defaults (HTTP ${resp.status})`,
+      };
+    }
+    return {
+      ok: true,
+      message: data.message || 'Default settings restored.',
+      removed: data.removed,
+    };
+  } catch (err: any) {
+    return { ok: false, message: err?.message || 'Network error restoring default settings.' };
+  }
+};
+
 export interface IngestionSettings {
   max_video_duration_seconds: number;
   max_download_size_mb: number;

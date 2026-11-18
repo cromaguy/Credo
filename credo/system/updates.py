@@ -292,7 +292,7 @@ def _get_installed_version(spec: Dict[str, Any]) -> Tuple[Optional[str], bool]:
         from credo.api.app import _ollama_binary, _ollama_version
 
         # 1. Check running daemon
-        running_ver = _ollama_version("http://localhost:11434")
+        running_ver = _ollama_version("http://127.0.0.1:11434")
         if running_ver:
             return _clean_version(running_ver), True
 
@@ -629,7 +629,7 @@ def _execute_single_install(dep_id: str) -> None:
                 raise RuntimeError("Ollama binary is not installed on this machine. Download it from https://ollama.com/download.")
             _update_progress(50, "Starting Ollama daemon service...")
             _append_log("Starting Ollama daemon service on port 11434...")
-            start_ollama_daemon(OllamaStartRequest(base_url="http://localhost:11434"))
+            start_ollama_daemon(OllamaStartRequest(base_url="http://127.0.0.1:11434"))
             time.sleep(1.0)
             _update_progress(95, "Verifying daemon health...")
 

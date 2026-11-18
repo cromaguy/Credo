@@ -236,10 +236,13 @@ export const OllamaModelManager: React.FC<OllamaModelManagerProps> = ({
         </div>
       )}
 
-      <div className="space-y-2">
-        <span className="text-[11px] font-semibold text-[var(--text-secondary)] block">
-          Installed models
-        </span>
+      <div className="space-y-3">
+        <div>
+          <h4 className="text-xs font-bold font-display uppercase tracking-wider text-[var(--text-primary)]">
+            Installed Models ({installed.length})
+          </h4>
+          <div className="h-1 w-14 bg-[var(--accent-lime)] rounded-full mt-1.5" />
+        </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
           <div className="relative group">
@@ -294,7 +297,7 @@ export const OllamaModelManager: React.FC<OllamaModelManagerProps> = ({
                       {modelName}
                     </span>
                     <span className="text-[10px] opacity-70 block mt-0.5 truncate">
-                      {isInstalled ? 'Ready on localhost' : 'Configured remotely'}
+                      {isInstalled ? 'Ready on device' : 'Configured remotely'}
                     </span>
                   </div>
                 </button>
@@ -345,9 +348,13 @@ export const OllamaModelManager: React.FC<OllamaModelManagerProps> = ({
       {showDownloader && (
         <>
           <div className="pt-1">
-            <label className="text-xs text-[var(--text-muted)] block mb-1.5">
-              Search the Ollama Library
-            </label>
+            <div className="mb-1.5">
+              <h4 className="text-xs font-bold font-display uppercase tracking-wider text-[var(--text-primary)] flex items-center gap-1.5">
+                <Search className="w-3.5 h-3.5 text-[var(--accent-lime)]" />
+                <span>Browse the Ollama Library</span>
+              </h4>
+              <div className="h-1 w-14 bg-[var(--accent-lime)] rounded-full mt-1.5" />
+            </div>
             <div className="relative">
               <Search className="w-3.5 h-3.5 absolute left-4 top-1/2 -translate-y-1/2 text-[var(--accent-lime)] stroke-[2.2]" />
               <input
@@ -439,9 +446,12 @@ export const OllamaModelManager: React.FC<OllamaModelManagerProps> = ({
 
       {pulls.length > 0 && (
         <div className="space-y-2 pt-1">
-          <label className="text-xs font-bold text-[var(--text-muted)] uppercase tracking-wider font-mono">
-            Downloads
-          </label>
+          <div>
+            <h4 className="text-xs font-bold font-display uppercase tracking-wider text-[var(--text-primary)]">
+              Downloads
+            </h4>
+            <div className="h-1 w-14 bg-[var(--accent-lime)] rounded-full mt-1.5" />
+          </div>
           {pulls.slice(0, 5).map((pull) => {
             const isActive = pull.state === 'pulling';
             const isError = pull.state === 'error';

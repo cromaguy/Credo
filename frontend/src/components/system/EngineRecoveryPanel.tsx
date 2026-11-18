@@ -218,7 +218,7 @@ export const EngineRecoveryPanel: React.FC<EngineRecoveryPanelProps> = ({
             <div className="min-w-0">
               <span className="text-xs font-bold text-[var(--text-primary)] block">Ollama</span>
               <span className="text-[10px] font-mono text-[var(--text-muted)] truncate block">
-                {status?.ollama.base_url ?? ollamaBaseUrl ?? 'http://localhost:11434'}
+                {status?.ollama.base_url ?? ollamaBaseUrl ?? 'http://127.0.0.1:11434'}
               </span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -289,7 +289,7 @@ export const EngineRecoveryPanel: React.FC<EngineRecoveryPanelProps> = ({
                     ? 'Step 1/3: Terminating active Ollama processes and freeing port 11434...'
                     : elapsedSeconds < 6
                       ? 'Step 2/3: Spawning background "ollama serve" daemon...'
-                      : 'Step 3/3: Probing http://localhost:11434/api/version...'
+                      : 'Step 3/3: Probing http://127.0.0.1:11434/api/version...'
                   : 'Step 1/2: Launching Ollama daemon...'}
             </p>
 

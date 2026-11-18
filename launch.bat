@@ -216,7 +216,39 @@ if not exist ".env" (
   echo       [+] Configuration:   .env loaded
 )
 
-REM 7. First-Launch Setup Wizard or Model Bootstrap
+REM 7. Start Ollama before hardware/model detection.
+REM The wizard and bootstrap probe the daemon to decide whether to provision a
+REM local model, so starting it afterwards made detection always report offline.
+set "OLLAMA_URL=!CREDO_OLLAMA_URL!"
+if not defined OLLAMA_URL set "OLLAMA_URL=http://127.0.0.1:11434"
+
+set "OLLAMA_READY="
+curl.exe -m 2 -sf "!OLLAMA_URL!/api/version" >nul 2>nul && set "OLLAMA_READY=online"
+
+if not defined OLLAMA_READY (
+  set "OLLAMA_EXE="
+  if defined OLLAMA_BIN if exist "%OLLAMA_BIN%" set "OLLAMA_EXE=%OLLAMA_BIN%"
+  if not defined OLLAMA_EXE if exist "%LOCALAPPDATA%\Programs\Ollama\ollama.exe" set "OLLAMA_EXE=%LOCALAPPDATA%\Programs\Ollama\ollama.exe"
+  if not defined OLLAMA_EXE if exist "C:\Program Files\Ollama\ollama.exe" set "OLLAMA_EXE=C:\Program Files\Ollama\ollama.exe"
+  if not defined OLLAMA_EXE (
+    where ollama >nul 2>nul && set "OLLAMA_EXE=ollama"
+  )
+  if not defined CHECK_FLAG if defined OLLAMA_EXE (
+    echo       [+] Starting Ollama daemon before model detection...
+    start "Ollama" /min "!OLLAMA_EXE!" serve
+    for /l %%i in (1,1,10) do (
+      if not defined OLLAMA_READY (
+        curl.exe -m 2 -sf "!OLLAMA_URL!/api/version" >nul 2>nul && (
+          set "OLLAMA_READY=online"
+        ) || (
+          ping -n 2 127.0.0.1 >nul
+        )
+      )
+    )
+  )
+)
+
+REM 8. First-Launch Setup Wizard or Model Bootstrap
 set "RUN_WIZARD="
 if not exist ".venv\.credo-first-run-v1" set "RUN_WIZARD=1"
 if defined SETUP_FLAG set "RUN_WIZARD=1"
@@ -236,7 +268,7 @@ if defined RUN_WIZARD (
   python "%~dp0scripts\bootstrap_models.py" --auto
 )
 
-REM 8. Frontend Dependency Synchronization
+REM 9. Frontend Dependency Synchronization
 set "FRONTEND_SYNC_NEEDED="
 if defined REPAIR_FRONTEND_FLAG (
   set "FRONTEND_SYNC_NEEDED=1"
@@ -262,35 +294,9 @@ echo.
 
 echo   [*] Launching Credo services...
 
-REM 9. Start Ollama daemon if installed and not answering
-set "OLLAMA_URL=!CREDO_OLLAMA_URL!"
-if not defined OLLAMA_URL set "OLLAMA_URL=http://127.0.0.1:11434"
-
+REM 10. Report Ollama status (the daemon was started before model detection)
 set "OLLAMA_READY="
 curl.exe -m 2 -sf "!OLLAMA_URL!/api/version" >nul 2>nul && set "OLLAMA_READY=online"
-
-if not defined OLLAMA_READY (
-  set "OLLAMA_EXE="
-  if defined OLLAMA_BIN if exist "%OLLAMA_BIN%" set "OLLAMA_EXE=%OLLAMA_BIN%"
-  if not defined OLLAMA_EXE if exist "%LOCALAPPDATA%\Programs\Ollama\ollama.exe" set "OLLAMA_EXE=%LOCALAPPDATA%\Programs\Ollama\ollama.exe"
-  if not defined OLLAMA_EXE if exist "C:\Program Files\Ollama\ollama.exe" set "OLLAMA_EXE=C:\Program Files\Ollama\ollama.exe"
-  if not defined OLLAMA_EXE (
-    where ollama >nul 2>nul && set "OLLAMA_EXE=ollama"
-  )
-  if defined OLLAMA_EXE (
-    echo       [+] Starting Ollama daemon in background...
-    start "Ollama" /min "!OLLAMA_EXE!" serve
-    for /l %%i in (1,1,10) do (
-      if not defined OLLAMA_READY (
-        curl.exe -m 2 -sf "!OLLAMA_URL!/api/version" >nul 2>nul && (
-          set "OLLAMA_READY=online"
-        ) || (
-          ping -n 2 127.0.0.1 >nul
-        )
-      )
-    )
-  )
-)
 
 if defined OLLAMA_READY (
   echo       [+] Ollama daemon:   !OLLAMA_URL!  [online]
@@ -298,7 +304,7 @@ if defined OLLAMA_READY (
   echo       [-] Ollama daemon:   offline [offline rule engine active]
 )
 
-REM 10. Ensure Credo API Backend is running
+REM 11. Ensure Credo API Backend is running
 set "BACKEND_PORT=!CREDO_PORT!"
 if not defined BACKEND_PORT set "BACKEND_PORT=8000"
 
@@ -327,7 +333,7 @@ if defined BACKEND_READY (
   echo           Check the minimized "Credo API" window for error details.
 )
 
-REM 11. Launch or Reuse Credo Web UI (with Credo supervisor verification)
+REM 12. Launch or Reuse Credo Web UI (with Credo supervisor verification)
 set "VITE_ACTIVE="
 curl.exe -m 2 -sf "http://localhost:5173/__credo/system/status" >nul 2>nul && set "VITE_ACTIVE=1"
 
