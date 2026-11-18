@@ -68,6 +68,7 @@ production build is served by the backend, which cannot restart itself.
 | `POST /__credo/system/ollama/start` | Spawn `ollama serve` |
 | `POST /__credo/system/ollama/restart` | Restart the daemon |
 | `POST /__credo/system/tools/ffmpeg/install` | Run `scripts/install_ffmpeg.py` |
+| `POST /__credo/system/weights/download` | Run the verified neural-weight provisioning script |
 
 Long operations return `409` if another backend/Ollama operation is already in
 flight. The plugin keeps the last 60 lines of process output in memory; status
@@ -106,7 +107,8 @@ src/
     ├── settings/              SettingsModal, SettingsUIComponents, OllamaModelManager,
     │                          HuggingFaceModelManager, TaskModelMatrix, ApiKeysPanel,
     │                          RuntimeLogsPanel, UpdatesManager, CredoVoicePanel
-    ├── onboarding/            OnboardingWizard (first-run engine setup)
+    ├── onboarding/            OnboardingWizard (welcome, engine check, Ollama/Hugging Face
+    │                          local models, API keys, completion)
     ├── history/               AuditDrawer (report list, search, rerun, delete)
     └── system/                CatastrophicOutageView, EngineRecoveryPanel,
                                CredoVoice audio cues (`CredoVoice/*.mp3`)
@@ -117,9 +119,10 @@ src/
 Three tabs: **Verification**, **System Monitoring**, **Insights & Help**. The left
 dock adds History, AI Engine and Settings.
 
-Settings opens full-screen and is a tree: **General** (Guided setup, Processes),
-**Appearance** (Theme & color, Density), **AI Engine** (Task Routing, Local LLMs →
-Ollama / Hugging Face Local, API Keys, Cloud LLMs → OpenAI/Anthropic), **Tools**
+Settings opens full-screen and is a tree: **General** (Guided setup, Processes,
+Restore defaults), **Appearance** (Theme & color, Density), **AI Engine** (Task
+Routing, Local LLMs → Ollama / Hugging Face Local, API Keys, Cloud LLMs →
+OpenAI/Anthropic), **Tools**
 (Transcription, Translation, Media Demuxing, Stream Ingestion, Visual Forensics,
 Runtime health), **Data** (History & cache, Server addresses), **Productivity**
 (Automation, Keyboard shortcuts), **Updates**, **About**, and **Developer**

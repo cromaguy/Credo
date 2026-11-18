@@ -103,10 +103,10 @@ from, and the last four characters of a dashboard-saved value — never the key 
 
 ```json
 {
-  "video_id": "vid_07c5fccbeb1e",
+  "video_id": "vid_0123456789ab",
   "source_url": "https://www.youtube.com/shorts/abc123",
   "platform": "youtube",
-  "local_video_path": "data/content_lake/vid_07c5fccbeb1e/raw_video.mp4",
+  "local_video_path": "data/content_lake/vid_0123456789ab/raw_video.mp4",
   "title": "Protest footage",
   "description": "…",
   "upload_timestamp": "20260112",
@@ -128,7 +128,7 @@ from, and the last four characters of a dashboard-saved value — never the key 
 data/content_lake/
 ├── uploads/                       # raw uploads from POST /api/v1/upload
 │   └── 04c9965d_clip.mp4
-└── vid_07c5fccbeb1e/
+└── vid_0123456789ab/
     ├── raw_video.mp4
     ├── metadata.json
     ├── transcript.json            # written by Level 1
@@ -289,10 +289,10 @@ reason is reported in `model_error`; the detector never presents a heuristic
 average as a model verdict.
 
 A local Random Forest trained on FaceForensics++ frame features
-(`configs/weights/visual/visual_detector_rf.pkl`) is also loaded when present. It
-never runs alone: when the HF classifier is available the frame score is
-`0.50·HF + 0.30·local_RF + 0.20·heuristic`; without the HF model it is
-`0.70·local_RF + 0.30·heuristic`. The detector also asks the optional CLIP/BGE
+(`configs/weights/visual/visual_detector_rf.pkl`) is also loaded when present. The
+frame blend is `0.50·HF + 0.30·local_RF + 0.20·heuristic` when both learned heads
+are available, `0.75·HF + 0.25·heuristic` with only the HF classifier, and
+`0.70·local_RF + 0.30·heuristic` with only the local RF. The detector also asks the optional CLIP/BGE
 embedder for a zero-shot animation check; a confident `animation` result triggers
 the same calibration as a metadata animation match.
 
@@ -417,7 +417,7 @@ Providers (`create_llm_client`):
 
 | Provider | Behaviour |
 |---|---|
-| `ollama` | `POST {base_url}/api/generate`, `format=json`, temperature 0.2, bounded `num_predict`. `auto` selects the largest installed model; a missing tag is replaced by an installed one; repeated-token aborts retry with a compact prompt and then a larger installed model. Unreachable daemon → `PipelineToolError` |
+| `ollama` | `POST {base_url}/api/generate`, `format=json`, temperature 0.2, bounded `num_predict`. `auto` prefers an installed `credo-forensic` tag, then the largest model that fits the hardware (GPU pick is unrestricted; CPU stays at or below 14B). A missing saved tag is replaced by an installed one; repeated-token aborts retry with a compact prompt and then a larger installed model. Unreachable daemon → `PipelineToolError` |
 | `openai` / `custom_openai` | `/chat/completions` with `response_format=json_object`; requires a key |
 | `anthropic` | `/v1/messages`, key required |
 | `offline` (default fallback) | `RuleBasedClaimVerifier`: scam triggers (crypto giveaway, etc.), crisis-escalation triggers (military deployment, curfew, …), consumer-tech triggers, otherwise a neutral "supported" baseline. Every trace appends a caveat that offline rules cannot verify against live fact databases |
@@ -593,6 +593,11 @@ process; deleting it restores the value the process started with. `LLM_PROVIDERS
 accepted by the API are `ollama`, `offline`, `openai`, `anthropic` and
 `custom_openai` (the dashboard exposes the first four).
 
+`POST /api/v1/settings/reset` deletes the seven non-secret override files above
+(`secrets.json` and `tool_health.json` are not in the list), restores the
+environment baseline in memory and re-runs FFmpeg discovery. Appearance, voice,
+reports, content-lake history and saved credentials are untouched.
+
 Writes use a temp file plus `os.replace`, so a crash cannot leave partial JSON.
 Corrupt files are logged and ignored.
 
@@ -617,8 +622,9 @@ changing settings mid-scan does not alter a running job.
 ## 9. API and job lifecycle
 
 FastAPI exposes synchronous analysis, asynchronous jobs, uploads, report
-management (including run history), settings, tool telemetry, hardware telemetry,
-Hugging Face model management, dependency updates, and Ollama control. The full table is in
+management (including run history), settings (including restore-defaults), tool
+telemetry, hardware telemetry, Hugging Face model management, neural-weight
+integrity/provisioning, dependency updates, and Ollama control. The full table is in
 [deployment_guide.md](deployment_guide.md#5-http-api-reference).
 
 A job moves through `queued → running → completed | failed | cancelled`. Jobs live
@@ -694,6 +700,6 @@ the replacement behaviour.
 | Fusion | Trainable meta-learner on labeled folds | Binary XGBoost (`meta_learner.json`) is wired; taxonomy and calibrator are trained but never loaded | Partially wired |
 | Workers | Celery + Redis | In-process thread pool only; the Celery app and task exist but nothing dispatches them | Not wired |
 | Storage & Auth | Persistent DB, Auth & Object Storage | Modules exist; no route enforces auth and the API never opens the database | Not wired |
-| Detector training | Per-detector training loops | 7 dedicated trainers in `scripts/` + the 5k bootstrap generator (`build_roadmap_datasets_5k.py`) + measured audio/visual preparation (`prepare_audio_dataset.py`, `prepare_visual_dataset.py`) | Completed |
+| Detector training | Per-detector training loops | 9 dedicated trainers in `scripts/` (including the Ollama/Hugging Face forensic-LLM fine-tuners) + the 5k bootstrap generator (`build_roadmap_datasets_5k.py`) + measured audio/visual preparation (`prepare_audio_dataset.py`, `prepare_visual_dataset.py`) | Completed |
 
 Trained weights are present for the audio heads, SyncNet, the binary and taxonomy classifiers, the platform calibrator and the local visual RF. The binary meta-learner, the optional audio heads and the local visual RF are read by the running pipeline; the taxonomy, calibrator, SyncNet and the ViT/EfficientNet heads are not. The fusion, taxonomy, calibrator and SyncNet metrics come from the generated 5,000-sample suite and are not field accuracy. The audio and visual heads are trained on measured In-the-Wild and FaceForensics++ data, but the fused pipeline still has no held-out field benchmark. See [ROADMAP.md §0](../ROADMAP.md#0-verification-audit-8-november-2026).

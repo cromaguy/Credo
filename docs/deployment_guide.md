@@ -113,10 +113,12 @@ list.
 | `FACT_CHECK_API_KEY` | unset | Optional Google Fact Check Tools lookup for claim verification; failures are traced, never fatal |
 | `WIKIPEDIA_LOOKUP_ENABLED` | `true` | Attributed Wikipedia lookup for the video title/channel; best-effort, never fatal |
 | `WIKIPEDIA_TIMEOUT_SECONDS` | `4` | Per-request timeout for the Wikipedia lookup |
-| `WEIGHTS_DIR` | `./configs/weights` | Meta-learner is looked up at `fusion/meta_learner.json` |
+| `WEIGHTS_DIR` | `./configs/weights` | Meta-learner is looked up at `fusion/meta_learner.json`; all registered heads are verified here |
+| `CREDO_WEIGHTS_MIRROR` | `https://github.com/credo-ai/credo-weights/releases/download/v0.3.1` | Base URL for the five SHA-256-pinned neural weight files used by the setup wizard and `POST /api/v1/system/weights/download`; read from the process environment at import, not from `.env` |
 | `FFMPEG_PATH` | auto | File or directory; also settable from the UI |
 | `LLM_PROVIDER` | `ollama` | `ollama`, `offline`, `openai`, `anthropic`, `custom_openai` |
 | `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Use `host.docker.internal` from a container |
+| `OLLAMA_MODEL` | `auto` | Prefers an installed `credo-forensic` tag, then the largest model the hardware can run (GPU unrestricted, CPU at most 14B); a missing saved tag is replaced |
 | `OLLAMA_TIMEOUT` | `300` | Seconds per generation; too low silently favours fallback |
 | `ASR_ENABLED` | `true` | `false` skips speech recognition; the report records `transcript_source="disabled"` and the claim verifier uses the title |
 | `ASR_MODEL` | `auto` | `auto` resolves from the hardware profile and clip length; `tiny`…`large-v3-turbo` are accepted, and large models are downgraded to `turbo` on CPU |
@@ -134,7 +136,7 @@ list.
 | `TRANSLATION_INDIC_EN_MODEL` | `AI-pro11/indictrans2-indic-en-ct2-int8` | Hugging Face CTranslate2 model for Indic-to-English translation |
 | `TRANSLATION_EN_INDIC_MODEL` | `AI-pro11/indictrans2-en-indic-ct2-int8` | Hugging Face CTranslate2 model for English-to-Indic translation |
 | `GOOGLE_TRANSLATE_API_KEY` | unset | Optional Cloud Translation key; without it the zero-config endpoint is used |
-| `HUGGINGFACE_API_KEY` | unset | Optional Hugging Face token for gated downloads and hub browsing |
+| `HUGGINGFACE_API_KEY` | unset | Optional Hugging Face token for gated downloads and hub browsing; also read as `HF_TOKEN`, `HUGGING_FACE_HUB_TOKEN` or `HUGGINGFACE_TOKEN`, with the Hugging Face CLI cache as a final fallback |
 | `MAX_VIDEO_DURATION_SECONDS` | `2400` | Remote URLs only; `0` disables |
 | `MAX_DOWNLOAD_SIZE_MB` | `1000` | Remote URLs only; `0` disables |
 | `HF_VISUAL_ENABLED` | `true` | Ignored if torch/transformers are absent |
@@ -191,6 +193,11 @@ data/settings/
 Provider keys saved from Settings → AI Engine → API Keys go to `secrets.json`
 and override `.env`; a key supplied only in a job's `llm_config` stays with that
 job and is not persisted.
+
+`POST /api/v1/settings/reset` (Settings → General → Restore defaults) removes the
+seven non-secret override files above and restores the environment/.env values in
+memory, then re-runs FFmpeg discovery. It does not remove `secrets.json`,
+`tool_health.json`, appearance/voice preferences, reports or scan history.
 
 ### Resource sizing
 
@@ -265,7 +272,7 @@ GET /api/v1/jobs/{job_id}
   "created_at": "2026-11-04T09:12:00+00:00",
   "updated_at": "2026-11-04T09:14:31+00:00",
   "progress": {"level": 3, "stage": "completed", "message": "Forensic verification successfully completed.", "percent": 100},
-  "scorecard": { "video_id": "vid_07c5fccbeb1e", "…": "TrustScoreCard" },
+  "scorecard": { "video_id": "vid_0123456789ab", "…": "TrustScoreCard" },
   "error": null
 }
 ```
@@ -334,6 +341,7 @@ Report files are named `report_<video_id>.json` / `.md` in `REPORTS_DIR` and alw
 | `PUT/DELETE /api/v1/settings/secrets/{name}` | Save or forget `openai_api_key`, `anthropic_api_key`, `youtube_api_key`, `fact_check_api_key` |
 | `GET/POST /api/v1/settings/llm` | Engine defaults (`provider`, `model`, `base_url`), active provider and which cloud keys exist |
 | `POST /api/v1/settings/llm/test` | Connectivity + latency probe; `offline` returns immediately |
+| `POST /api/v1/settings/reset` | Removes dashboard-written non-secret overrides, restores environment defaults and re-runs FFmpeg discovery; returns `{ok, message, removed}` |
 | `POST /api/v1/settings/provider/models` | Lists models from Anthropic/OpenAI with the supplied key |
 | `POST/DELETE /api/v1/settings/tools/ffmpeg` | Validate/persist a custom FFmpeg path, or revert to auto-discovery |
 | `POST /api/v1/system/tools/ffmpeg/install` | Runs `scripts/install_ffmpeg.py` (180 s timeout) |
@@ -347,10 +355,13 @@ Report files are named `report_<video_id>.json` / `.md` in `REPORTS_DIR` and alw
 | `GET /api/v1/settings/hf/catalog` | Curated local models by task |
 | `GET /api/v1/settings/hf/browse?q&category&sort&limit` | Live Hugging Face Hub search |
 | `GET /api/v1/settings/hf/models` | Downloaded models, tracked pulls and runtime readiness |
+| `GET /api/v1/settings/hf/verify?token=` | Validates a Hugging Face token (or the configured one) against `/api/whoami-v2` |
 | `POST /api/v1/settings/hf/pull`, `POST .../pulls/cancel` | Start or cancel a background Hugging Face download |
 | `DELETE /api/v1/settings/hf/models` | Delete a cached repository |
 | `GET /api/v1/system/updates`, `/check`, `/tasks`, `POST /apply` | Dependency audit, forced refresh, progress and user-approved installs |
 | `POST /api/v1/auth/token`, `GET /api/v1/database/jobs`, `GET /api/v1/database/audits` | Present but unused by the UI; auth is not enforced (see §7) |
+| `GET /api/v1/system/weights` | Existence, size and SHA-256 status for the five registered neural heads |
+| `POST /api/v1/system/weights/download` | Downloads missing or corrupted heads from `CREDO_WEIGHTS_MIRROR`, verifying each checksum |
 | `GET /api/v1/system/tools` | FFmpeg/ffprobe, yt-dlp, faster-whisper, CV stack, vision model, plus last run per tool |
 | `GET /api/v1/system/logs?level&q&since_id&limit` | Ring-buffer log records |
 | `DELETE /api/v1/system/logs` | Clear the buffer |

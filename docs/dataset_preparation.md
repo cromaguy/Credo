@@ -1,10 +1,11 @@
 # Credo Dataset Preparation
 
-Credo has three dataset paths, and they are not interchangeable:
+Credo has four dataset paths, and they are not interchangeable:
 
-1. **Generated bootstrap suite** (`scripts/build_roadmap_datasets_5k.py`) — fast,
-   balanced, and synthetic. Used by the fusion, taxonomy, calibrator and SyncNet
-   trainers. Useful for exercising training code and checking tensor shapes; its
+1. **Generated bootstrap suite** (`scripts/build_roadmap_datasets_5k.py` for
+   taxonomy/audio/SyncNet/calibration, `scripts/build_empirical_dataset_5k.py`
+   for the six fusion features) — fast, balanced, and synthetic. Used by the
+   fusion, taxonomy, calibrator and SyncNet trainers. Useful for exercising training code and checking tensor shapes; its
    metrics do not describe real media.
 2. **Measured public corpora** (`scripts/prepare_audio_dataset.py`,
    `scripts/prepare_visual_dataset.py`) — extracts mel/waveform tensors from
@@ -15,6 +16,10 @@ Credo has three dataset paths, and they are not interchangeable:
    `scripts/generate_dataset_from_links.py`) — downloads clips and runs the actual
    pipeline to extract all six fusion features. This is the path that can support
    an end-to-end accuracy claim.
+4. **Forensic-LLM instruction data** (`scripts/prepare_llm_fine_tuning_dataset.py`)
+   — converts schema-valid v0.4+ reports into ChatML JSONL and adds 150 generated
+   taxonomy examples. It feeds the Ollama/Hugging Face LLM fine-tuners; it is
+   prompt-calibration data, not a benchmark.
 
 ---
 
@@ -37,6 +42,18 @@ Output directory: **`data/dataset_5k/`**.
 | `platform_calibration_5k.csv` | 5,000 rows of platform, bitrate, resolution, compression |
 
 The generator first reads the manifest, then appends synthetic rows until each class meets its quota. Every value is sampled from a per-class NumPy distribution; no clip is downloaded and no detector is run.
+
+### Fusion feature vectors
+
+```bash
+python scripts/build_empirical_dataset_5k.py \
+  --manifest data/dataset_5k/master_manifest.csv \
+  --output data/dataset_5k/meta_learner_train_5k.csv
+```
+
+`build_empirical_dataset_5k.py` writes the six-feature meta-learner CSV. It keeps
+existing rows and tops up each class to the target balance, still sampling from
+per-class NumPy ranges; see the schema in §5.1.
 
 ### Taxonomy columns
 
@@ -118,6 +135,21 @@ is_fake = (
 
 **Do not train and evaluate on these pseudo-labels.** They reproduce the current rule set, so the resulting score measures agreement with the rules, not with reality. Use a labelled source corpus or manual annotation, and split by video so frames from one clip never appear in both halves.
 
+### 2.5 Forensic-LLM instruction data
+
+```bash
+python scripts/prepare_llm_fine_tuning_dataset.py \
+  --reports-dir reports \
+  --output-dir data/processed/llm_fine_tuning
+```
+
+The script accepts only reports that carry the v0.4+ claim fields (`content_type`,
+`is_satire_or_entertainment`, `content_summary`, and a non-trivial reasoning trace)
+and rejects legacy or boilerplate reports. It writes an 85/15 train/validation
+split (`credo_instruct_train.jsonl`, `credo_instruct_val.jsonl`) plus an Ollama
+Modelfile template. The 150 generated examples cover the six taxonomy classes;
+use them to exercise the fine-tuning path, not to claim reasoning accuracy.
+
 ---
 
 ## 3. Directory layout
@@ -141,13 +173,15 @@ data/
 ├── dataset_5k/                        # generated bootstrap suite
 │   ├── master_manifest.csv
 │   ├── taxonomy_train_5k.csv
+│   ├── meta_learner_train_5k.csv
 │   ├── audio_mel_resnet_5k.npz
 │   ├── audio_aasist_5k.npz
 │   ├── syncnet_5k.npz
 │   └── platform_calibration_5k.csv
 ├── models/                            # trained visual/audio/fusion artefacts
 │   ├── visual_detector_rf.pkl
-│   └── visual_detector_metrics.json
+│   ├── visual_detector_metrics.json
+│   └── hf_forensic_llm/                # HF SFT checkpoint (no runtime loader)
 ├── manifests/                         # harvested URL lists
 ├── processed/
 │   ├── audio/
@@ -156,9 +190,12 @@ data/
 │   ├── visual/
 │   │   ├── faceforensics_features.npz
 │   │   └── faceforensics_metrics.csv
-│   └── meta_learner/
-│       ├── meta_learner_train.csv
-│       └── meta_learner_train_5k.csv  # when copied here for the trainer
+│   ├── meta_learner/
+│   │   ├── meta_learner_train.csv
+│   │   └── meta_learner_train_5k.csv  # when copied here for the trainer
+│   └── llm_fine_tuning/
+│       ├── credo_instruct_train.jsonl
+│       └── credo_instruct_val.jsonl
 └── settings/                          # persisted UI settings
 ```
 

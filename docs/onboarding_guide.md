@@ -28,6 +28,8 @@ thresholds and data contracts.
   `ollama pull qwen2.5:3b`). Without it, select **Offline Heuristics**; the claim
   verifier then uses deterministic rules and says so in every reasoning trace.
 - **OpenAI / Anthropic keys** for cloud claim verification.
+- **Hugging Face token** (`HUGGINGFACE_API_KEY`, or `HF_TOKEN`) for gated model
+  downloads and higher Hub rate limits; anonymous downloads still work.
 - **NVIDIA GPU** — only used by `faster-whisper` and the optional vision classifier
   when `DEVICE=cuda`. Detection is NumPy/SciPy/Pillow code plus optional torch heads for the visual, mel and waveform models.
 
@@ -53,11 +55,18 @@ The launcher:
    install dirs),
 2. creates `.venv` and installs `requirements.txt` + `pip install -e .`,
 3. copies `.env.example` → `.env` on first run,
-4. runs `npm install` in `frontend/`,
-5. starts the API on `127.0.0.1:8000` and Vite on `5173`.
+4. starts Ollama when it is installed but not answering, so the setup wizard and
+   onboarding engine check see it as online,
+5. runs `scripts/setup_wizard.py` on first launch (hardware profile, portable
+   FFmpeg, SHA-256-verified neural weights, optional Hugging Face token, Whisper
+   cache and an Ollama model when available),
+6. runs `npm install` in `frontend/`,
+7. starts the API on `127.0.0.1:8000` and Vite on `5173`.
 
 Dependencies are only reinstalled when `.venv/.credo-deps-v4` is missing or
-`requirements.txt` is newer.
+`requirements.txt` is newer. `./launch.sh --setup` re-runs the terminal wizard;
+`python scripts/setup_wizard.py --check` prints diagnostics without installing
+anything, and `--token` updates only the Hugging Face token.
 
 ### Manual path
 
@@ -93,20 +102,24 @@ served by the backend, which cannot restart itself.
 ## 3. Day-one verification
 
 ```bash
-# 1. Full pytest suite (243 tests across 28 modules: schemas, detector math,
+# 1. Full pytest suite (252 tests across 31 modules: schemas, detector math,
 #    ingestion limits, API, pipeline)
 pytest tests/ -v
 
-# 2. End-to-end scan with console output
+# 2. Model and weight readiness
+python scripts/bootstrap_models.py --check
+python scripts/download_weights.py --check
+
+# 3. End-to-end scan with console output
 python scripts/demo_pipeline.py ./some_clip.mp4 --output-dir ./reports
 #    or a URL
 python scripts/demo_pipeline.py "https://youtu.be/VIDEO_ID"
 
-# 3. CLI
+# 4. CLI
 credo --help
 credo analyze "https://youtu.be/VIDEO_ID" --output-dir ./reports
 
-# 4. API
+# 5. API
 curl http://127.0.0.1:8000/health
 curl -X POST http://127.0.0.1:8000/api/v1/jobs \
   -H "Content-Type: application/json" \
@@ -255,8 +268,9 @@ pytest tests/ -k "ollama"
 - `GET /api/v1/system/tools` shows the resolved path, version, and last run.
 
 **Ollama problems**
-- `ollama serve` must be running; `OLLAMA_MODEL=auto` picks the largest installed
-  model.
+- `ollama serve` must be running. `OLLAMA_MODEL=auto` prefers an installed
+  `credo-forensic` tag, then the largest model that fits the hardware (CPU stays
+  at or below 14B); a missing saved tag is replaced by an installed one.
 - A missing saved tag is auto-replaced by an installed model, and repeated-token
   aborts retry with a compact prompt and then a larger model. If all of that fails
   the scan stops with a message naming the remedy.
@@ -290,6 +304,13 @@ pytest tests/ -k "ollama"
 - `CREDO_PORT` changes the backend port for `launch.sh`; the Vite proxy in
   `frontend/vite.config.ts` assumes 8000.
 - `launch.sh` reuses an already-running Vite server instead of starting a second.
+
+**Changed settings and want the shipped defaults back**
+- Use Settings → General → Restore defaults. This removes the dashboard-written
+  override files (`media.json`, `ingestion.json`, `llm.json`, `tools.json`,
+  `transcription.json`, `translation.json`, `model_tasks.json`) and restores the
+  environment values in memory. `secrets.json`, appearance, voice and scan history
+  are preserved, and FFmpeg discovery runs again.
 
 **Launcher will not reinstall after you changed dependencies or switched branches**
 - For Python: Delete `.venv/.credo-deps-v4` (or the whole `.venv`).

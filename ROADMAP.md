@@ -1,14 +1,14 @@
 # Credo Roadmap: Audit, Current State and Next Steps
 
-This roadmap replaces the earlier version, which described every trained file as an operational feature and treated synthetic benchmark scores as evidence of accuracy. The audit below was performed on 8 November 2026 against the code, the test suite and the stored reports.
+This roadmap replaces the earlier version, which described every trained file as an operational feature and treated synthetic benchmark scores as evidence of accuracy. The audit below was performed on 8 November 2026 against the code, the test suite and the trained weight metrics.
 
 ---
 
 ## 0. Verification audit (8 November 2026)
 
-**Method.** Read the orchestrator, detectors, fusion, ingestion, API, task and training code; searched for every reference to each trained artefact outside its trainer; ran the full test suite; inspected the stored reports; examined the weight files and their metrics.
+**Method.** Read the orchestrator, detectors, fusion, ingestion, API, task and training code; searched for every reference to each trained artefact outside its trainer; ran the full test suite; examined the weight files and their metrics. Stored development reports were not used as evidence because they were not produced under a controlled, labelled protocol.
 
-**Test result (re-run 16 November 2026).** `pytest -q` → **243 passed** in 139.53 s (no failures). 28 test modules.
+**Test result (re-run 18 November 2026).** `pytest -q` → **252 passed** in 122.11 s (no failures). 31 test modules.
 
 ### Findings
 
@@ -23,7 +23,6 @@ This roadmap replaces the earlier version, which described every trained file as
 | F7 | The rule combiner reads `ingestion.bitrate`, but the schema field is `bitrate_kbps`, so bitrate-based weighting never fires. | `fusion/rule_combiner.py::_weights_for` | Low |
 | F8 | Auth, database and Celery exist but are not wired. No route uses `get_current_user`; the DB is opened only by `scan_worker`; nothing calls `delay`/`apply_async`. | Grep of `credo/api/app.py`, `credo/tasks/` | High for multi-user deployment |
 | F9 | Release metadata was inconsistent: README said 0.3.0 Beta, `pyproject.toml` said 0.2.8a0, and the deployment guide's health example said 0.2.8 Alpha. All now report 0.4.6 (`0.4.6a0` in packaging form). | `README.md`, `pyproject.toml`, `docs/deployment_guide.md` | Resolved |
-| F10 | Detector scoring in the report of `vid_07c5fccbeb1e` is internally consistent, but the claim transcript is malformed Korean text, which makes the claim verdict unreliable on that sample. | `reports/report_vid_07c5fccbeb1e.md` | Low (data quality) |
 
 **Resolved since the audit (16 November 2026):** F6 is fixed (`MelResNet34Head`
 and `AASISTWaveformHead` set `available = False` when weight files are absent or unreadable,
@@ -72,6 +71,7 @@ is aligned at 0.4.6. F2–F5 and F8 remain open.
 | Level 4: Celery/Redis | App and task defined | **Not dispatched** |
 | Level 4: storage adapter | S3/MinIO adapter | **Optional, untested in deployment** |
 | Level 4: dashboard | React 19, TypeScript, Vite, Tailwind 4 | **Working** |
+| Level 4: settings | Persisted overrides plus restore-defaults; secrets, appearance, voice and history are preserved | **Working** |
 | Level 5: datasets | Generated bootstrap suite + measured In-the-Wild audio and FaceForensics++ visual features + harvest scripts | **Mixed: real audio/visual, synthetic fusion** |
 
 ---
@@ -84,7 +84,7 @@ is aligned at 0.4.6. F2–F5 and F8 remain open.
 - Rule combiner, guards, clamp and explanation, covered by `tests/test_fusion.py`.
 - Content lake, retention sweep, download caps, settings persistence and credential storage.
 - SSE job lifecycle and the React workbench.
-- 243 passing tests, including an end-to-end scan on a generated clip.
+- 252 passing tests, including an end-to-end scan on a generated clip.
 - Measured audio and visual training sets with non-perfect, honestly reported metrics; the fusion/taxonomy/calibrator/SyncNet metrics remain generator checks.
 
 ---
@@ -109,7 +109,7 @@ is aligned at 0.4.6. F2–F5 and F8 remain open.
 
 9. **Persistent retrieval.** Index transcripts and frame embeddings so claim verification can retrieve comparable cases; today the CLIP/BGE comparison is one clip in isolation.
 10. **Calibration and abstention.** Report calibrated probabilities and add an explicit `INSUFFICIENT_EVIDENCE` verdict when audio is band-limited, sampling is too sparse, or the claim is unreadable.
-11. **ASR quality signal.** The malformed transcript in `vid_07c5fccbeb1e` shows that language and confidence should be recorded per segment and surfaced in the report; low-confidence transcripts should weaken the claim signal rather than produce a confident refutation.
+11. **ASR quality signal.** Language and confidence should be recorded per segment and surfaced in the report; low-confidence transcripts should weaken the claim signal rather than produce a confident refutation.
 12. **Performance measurement.** The earlier draft claimed 14.6 s for a 45-second clip. Measure and publish a small benchmark (cold/warm ASR, 30 vs 120 frames) instead of quoting an unverified figure.
 13. **Frontend types drift.** Keep `frontend/src/types/credo.ts` in sync with `credo/schemas.py`; add a CI check that compares the field lists.
 
@@ -137,7 +137,7 @@ Credo/
 │   ├── models_config.yaml  reference model settings
 │   └── pipeline_config.yaml reference pipeline settings
 ├── scripts/                dataset builders, trainers, evaluator, harvesters
-├── tests/                  28 modules, 243 tests
+├── tests/                  31 modules, 252 tests
 ├── docs/                   architecture, deployment, training, dataset, onboarding, report
 └── frontend/               React 19 dashboard
 ```
