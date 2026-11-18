@@ -69,9 +69,10 @@ class Settings(BaseSettings):
     translation_target_language: str = "en"
     translation_auto_fallback: bool = True
     translation_fallback_provider: str = "google-translate"
+    translation_smart_multilingual: bool = True
     translation_timeout_seconds: float = 12.0
-    translation_indic_en_model: str = "AI-pro11/indictrans2-indic-en-ct2-int8"
-    translation_en_indic_model: str = "AI-pro11/indictrans2-en-indic-ct2-int8"
+    translation_indic_en_model: str = "hari31416/indictrans2-indic-en-dist-200M-ONNX-int8"
+    translation_en_indic_model: str = "hari31416/indictrans2-en-indic-dist-200M-ONNX-int8"
     google_translate_api_key: str | None = None
 
     llm_provider: str = "ollama"
@@ -521,7 +522,7 @@ DEFAULT_TASK_ROUTING: dict[str, Any] = {
     },
     "text_translation": {
         "task": "text_translation",
-        "primary": {"provider": "huggingface_local", "model_id": "AI-pro11/indictrans2-indic-en-ct2-int8"},
+        "primary": {"provider": "huggingface_local", "model_id": "hari31416/indictrans2-indic-en-dist-200M-ONNX-int8"},
         "fallback": {"provider": "google-translate", "model_id": "google-translate"},
         "enable_auto_fallback": True,
         "safety_net": "passthrough",
@@ -739,6 +740,7 @@ class TranslationRuntimeConfig:
     target_language: str
     auto_fallback: bool
     fallback_provider: str
+    smart_multilingual: bool = True
     timeout_seconds: float = 12.0
 
 
@@ -751,6 +753,7 @@ def snapshot_translation_config() -> TranslationRuntimeConfig:
         target_language=(settings.translation_target_language or "en").strip().lower(),
         auto_fallback=bool(settings.translation_auto_fallback),
         fallback_provider=(settings.translation_fallback_provider or "google-translate").lower(),
+        smart_multilingual=bool(getattr(settings, "translation_smart_multilingual", True)),
         timeout_seconds=float(settings.translation_timeout_seconds or 12.0),
     )
 
@@ -789,6 +792,8 @@ def apply_persisted_translation_settings() -> dict[str, Any]:
         settings.translation_auto_fallback = data["auto_fallback"]
     if data.get("fallback_provider") in TRANSLATION_FALLBACK_PROVIDERS:
         settings.translation_fallback_provider = data["fallback_provider"]
+    if isinstance(data.get("smart_multilingual"), bool):
+        settings.translation_smart_multilingual = data["smart_multilingual"]
     return data
 
 
@@ -799,6 +804,7 @@ def save_translation_settings(
     target_language: str = "en",
     auto_fallback: bool = True,
     fallback_provider: str = "google-translate",
+    smart_multilingual: bool = True,
 ) -> Path:
     """Persists translation settings and updates in-memory configuration."""
     if provider not in TRANSLATION_PROVIDERS:
@@ -813,6 +819,7 @@ def save_translation_settings(
         "target_language": (target_language or "en").strip().lower(),
         "auto_fallback": bool(auto_fallback),
         "fallback_provider": fallback_provider,
+        "smart_multilingual": bool(smart_multilingual),
     }
     path = translation_settings_path()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -827,6 +834,7 @@ def save_translation_settings(
     settings.translation_target_language = payload["target_language"]
     settings.translation_auto_fallback = payload["auto_fallback"]
     settings.translation_fallback_provider = payload["fallback_provider"]
+    settings.translation_smart_multilingual = payload["smart_multilingual"]
     return path
 
 

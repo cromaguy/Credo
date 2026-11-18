@@ -286,3 +286,108 @@ def test_api_hf_models_endpoints():
     assert models_resp.status_code == 200
     models_data = models_resp.json()
     assert "installed" in models_data
+
+
+def test_ai4bharat_model_defaults():
+    """Verifies that IndicTrans2 defaults point to AI4Bharat / ONNX INT8 models from the image."""
+    from credo.preprocessing.translator import IndicTrans2Translator
+    assert IndicTrans2Translator.DEFAULT_INDIC_EN == "hari31416/indictrans2-indic-en-dist-200M-ONNX-int8"
+    assert IndicTrans2Translator.DEFAULT_EN_INDIC == "hari31416/indictrans2-en-indic-dist-200M-ONNX-int8"
+    assert IndicTrans2Translator.OFFICIAL_INDIC_EN == "ai4bharat/indictrans2-indic-en-dist-200M"
+    assert IndicTrans2Translator.OFFICIAL_EN_INDIC == "ai4bharat/indictrans2-en-indic-dist-200M"
+    assert settings.translation_indic_en_model == "hari31416/indictrans2-indic-en-dist-200M-ONNX-int8"
+    assert settings.translation_en_indic_model == "hari31416/indictrans2-en-indic-dist-200M-ONNX-int8"
+
+
+def test_classify_segment_routing():
+    """Verifies smart script, language, and Hinglish routing classification."""
+    from credo.preprocessing.translator import classify_segment_routing
+
+    target, tag = classify_segment_routing("Welcome back to our fact check series.")
+    assert target == "passthrough"
+    assert tag == "eng_Latn"
+
+    target, tag = classify_segment_routing("यह वीडियो सोशल मीडिया पर वायरल हो रहा है।")
+    assert target == "indic"
+    assert tag == "hin_Deva"
+
+    target, tag = classify_segment_routing("இது ஒரு பொய்யான காணொளி ஆகும்")
+    assert target == "indic"
+    assert tag == "tam_Taml"
+
+    target, tag = classify_segment_routing("এটি একটি জাল ভিডিও যা ভাইরাল হয়েছে")
+    assert target == "indic"
+    assert tag == "ben_Beng"
+
+    target, tag = classify_segment_routing("yeh video bilkul fake hai aur isme deepfake use kiya gaya hai")
+    assert target == "google"
+    assert tag == "auto"
+
+    target, tag = classify_segment_routing("Este video es completamente falso", default_lang="es")
+    assert target == "google"
+    assert tag == "es"
+
+
+def test_smart_multilingual_mixed_video_dispatcher(monkeypatch):
+    """Verifies end-to-end processing of a mixed multilingual video with English, Hindi, and Hinglish."""
+    dispatcher = TranslationDispatcher(provider="indictrans2", auto_fallback=True)
+
+    def mock_indic_translate(segments, source_lang="auto", target_lang="en"):
+        return [
+            TranscriptSegment(
+                text="This video is going viral on social media.",
+                start_ms=s.start_ms,
+                end_ms=s.end_ms,
+                words=[TranscriptWord(word=w, start_ms=s.start_ms, end_ms=s.end_ms) for w in "This video is going viral on social media.".split()]
+            )
+            for s in segments
+        ]
+
+    def mock_google_translate(segments, source_lang="auto", target_lang="en"):
+        return [
+            TranscriptSegment(
+                text="but this is completely fake news",
+                start_ms=s.start_ms,
+                end_ms=s.end_ms,
+                words=[TranscriptWord(word=w, start_ms=s.start_ms, end_ms=s.end_ms) for w in "but this is completely fake news".split()]
+            )
+            for s in segments
+        ]
+
+    monkeypatch.setattr(dispatcher._indic, "translate_segments", mock_indic_translate)
+    monkeypatch.setattr(dispatcher._google, "translate_segments", mock_google_translate)
+
+    mixed_segments = [
+        TranscriptSegment(text="Hello and welcome to our investigation.", start_ms=0, end_ms=2000, words=[]),
+        TranscriptSegment(text="यह वीडियो सोशल मीडिया पर वायरल हो रहा है।", start_ms=2000, end_ms=5000, words=[]),
+        TranscriptSegment(text="lekin yeh bilkul fake news hai", start_ms=5000, end_ms=8000, words=[]),
+        TranscriptSegment(text="Let us inspect the metadata.", start_ms=8000, end_ms=10000, words=[]),
+    ]
+    full_text = "Hello and welcome to our investigation. यह वीडियो सोशल मीडिया पर वायरल हो रहा है। lekin yeh bilkul fake news hai Let us inspect the metadata."
+
+    res_segs, res_full, tag = dispatcher.translate(mixed_segments, full_text, detected_language="auto")
+
+    assert tag == "smart_multilingual"
+    assert len(res_segs) == 4
+
+    assert res_segs[0].text == "Hello and welcome to our investigation."
+    assert res_segs[0].start_ms == 0
+    assert res_segs[0].end_ms == 2000
+
+    assert res_segs[1].text == "This video is going viral on social media."
+    assert res_segs[1].start_ms == 2000
+    assert res_segs[1].end_ms == 5000
+
+    assert res_segs[2].text == "but this is completely fake news"
+    assert res_segs[2].start_ms == 5000
+    assert res_segs[2].end_ms == 8000
+
+    assert res_segs[3].text == "Let us inspect the metadata."
+    assert res_segs[3].start_ms == 8000
+    assert res_segs[3].end_ms == 10000
+
+    assert "Hello and welcome" in res_full
+    assert "This video is going viral" in res_full
+    assert "completely fake news" in res_full
+    assert "Let us inspect the metadata" in res_full
+

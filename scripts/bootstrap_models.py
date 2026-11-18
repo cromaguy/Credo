@@ -167,11 +167,16 @@ def bootstrap_hardware_and_models(auto_provision: bool = False, check_only: bool
         all_ready = False
 
     # 5. Translation Model (IndicTrans2)
-    indic_en_repo = "AI-pro11/indictrans2-indic-en-ct2-int8"
-    if indic_en_repo in cached_hf:
-        print("       [+] Translation:     IndicTrans2 INT8 [ready]")
+    indic_en_repos = [
+        "hari31416/indictrans2-indic-en-dist-200M-ONNX-int8",
+        "ai4bharat/indictrans2-indic-en-dist-200M",
+        "AI-pro11/indictrans2-indic-en-ct2-int8",
+    ]
+    is_indic_cached = any(repo in cached_hf for repo in indic_en_repos)
+    if is_indic_cached:
+        print("       [+] Translation:     IndicTrans2 (AI4Bharat / ONNX INT8) [ready]")
     else:
-        print(f"       [-] Translation:     IndicTrans2 INT8 not cached [cloud/offline fallback]")
+        print("       [-] Translation:     IndicTrans2 INT8 not cached [cloud/offline fallback]")
 
     # 6. Vision Classifier
     vision_repo = "umm-maybe/AI-image-detector"

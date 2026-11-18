@@ -2710,9 +2710,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         }> = [
           {
             id: 'indictrans2',
-            label: 'IndicTrans2 INT8',
+            label: 'IndicTrans2 (AI4Bharat)',
             icon: Cpu,
-            detail: 'On-device neural MT (Hindi & 21 Indic langs)',
+            detail: 'ONNX INT8 / PyTorch (Hindi & 21 Indic langs)',
             ready: true,
           },
           {
@@ -2847,6 +2847,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     onClick={() => void saveTranslation({ ...translation, fallback_provider: fb.id })}
                   />
                 ))}
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-[var(--border-subtle)]">
+              <div className="flex items-center justify-between pb-1">
+                <div>
+                  <h4 className="text-xs font-bold font-display uppercase tracking-wider text-[var(--text-primary)]">
+                    Smart Multilingual Video Routing
+                  </h4>
+                  <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                    Automatically detects mixed speech (English, Hindi, Hinglish, & foreign languages) per segment and routes to Google Translate API.
+                  </p>
+                </div>
+                <ToggleSwitch
+                  checked={translation.smart_multilingual ?? true}
+                  onChange={(val) => void saveTranslation({ ...translation, smart_multilingual: val })}
+                />
               </div>
             </div>
 

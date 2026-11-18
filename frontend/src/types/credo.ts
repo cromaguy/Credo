@@ -300,6 +300,7 @@ export interface TranslationConfig {
   target_language: string;
   auto_fallback: boolean;
   fallback_provider: 'google-translate' | 'whisper' | 'none' | string;
+  smart_multilingual?: boolean;
   available_providers?: string[];
   available_fallback_providers?: string[];
   supported_languages?: SupportedLanguageItem[];

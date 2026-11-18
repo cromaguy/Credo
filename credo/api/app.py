@@ -180,6 +180,7 @@ class TranslationSettingsRequest(BaseModel):
     target_language: str = "en"
     auto_fallback: bool = True
     fallback_provider: str = "whisper"
+    smart_multilingual: bool = True
 
 
 class OllamaPullRequest(BaseModel):
@@ -1010,6 +1011,7 @@ def get_translation_settings():
         "target_language": getattr(settings, "translation_target_language", "en"),
         "auto_fallback": bool(getattr(settings, "translation_auto_fallback", True)),
         "fallback_provider": getattr(settings, "translation_fallback_provider", "whisper"),
+        "smart_multilingual": bool(getattr(settings, "translation_smart_multilingual", True)),
         "available_providers": TRANSLATION_PROVIDERS,
         "available_fallback_providers": TRANSLATION_FALLBACK_PROVIDERS,
         "supported_languages": [
@@ -1054,6 +1056,7 @@ def update_translation_settings(req: TranslationSettingsRequest):
         target_language=req.target_language,
         auto_fallback=req.auto_fallback,
         fallback_provider=req.fallback_provider,
+        smart_multilingual=req.smart_multilingual,
     )
     return get_translation_settings()
 
@@ -1134,8 +1137,10 @@ def get_task_models():
             {"id": "metadata", "name": "Metadata Title & Description", "provider": "metadata_only"},
         ],
         "text_translation": [
-            {"id": "AI-pro11/indictrans2-indic-en-ct2-int8", "name": "IndicTrans2 Indic-to-English INT8 (HF)", "provider": "huggingface_local"},
-            {"id": "AI-pro11/indictrans2-en-indic-ct2-int8", "name": "IndicTrans2 English-to-Indic INT8 (HF)", "provider": "huggingface_local"},
+            {"id": "hari31416/indictrans2-indic-en-dist-200M-ONNX-int8", "name": "IndicTrans2 Indic-to-English ONNX INT8 (AI4Bharat)", "provider": "huggingface_local"},
+            {"id": "hari31416/indictrans2-en-indic-dist-200M-ONNX-int8", "name": "IndicTrans2 English-to-Indic ONNX INT8 (AI4Bharat)", "provider": "huggingface_local"},
+            {"id": "ai4bharat/indictrans2-indic-en-dist-200M", "name": "IndicTrans2 Indic-to-English PyTorch (AI4Bharat Official)", "provider": "huggingface_local"},
+            {"id": "ai4bharat/indictrans2-en-indic-dist-200M", "name": "IndicTrans2 English-to-Indic PyTorch (AI4Bharat Official)", "provider": "huggingface_local"},
             {"id": "google-translate", "name": "Google Translate API", "provider": "google-translate"},
             {"id": "Helsinki-NLP/opus-mt-hi-en", "name": "MarianMT Indic-English (Local)", "provider": "huggingface_local"},
             {"id": "whisper_translate", "name": "Whisper CTranslate2 Translate", "provider": "whisper"},
@@ -1376,8 +1381,10 @@ def get_hf_catalog():
                 {"id": "facebook/wav2vec2-base", "name": "Wav2Vec2 Base", "type": "Transformer"},
             ],
             "text_translation": [
-                {"id": "AI-pro11/indictrans2-indic-en-ct2-int8", "name": "IndicTrans2 Indic-to-English INT8", "type": "CTranslate2 INT8", "size": "1.0GB"},
-                {"id": "AI-pro11/indictrans2-en-indic-ct2-int8", "name": "IndicTrans2 English-to-Indic INT8", "type": "CTranslate2 INT8", "size": "1.1GB"},
+                {"id": "hari31416/indictrans2-indic-en-dist-200M-ONNX-int8", "name": "IndicTrans2 Indic-to-English ONNX INT8", "type": "ONNX INT8", "size": "320MB"},
+                {"id": "hari31416/indictrans2-en-indic-dist-200M-ONNX-int8", "name": "IndicTrans2 English-to-Indic ONNX INT8", "type": "ONNX INT8", "size": "320MB"},
+                {"id": "ai4bharat/indictrans2-indic-en-dist-200M", "name": "IndicTrans2 Indic-to-English Official Dist-200M", "type": "PyTorch Transformers", "size": "800MB"},
+                {"id": "ai4bharat/indictrans2-en-indic-dist-200M", "name": "IndicTrans2 English-to-Indic Official Dist-200M", "type": "PyTorch Transformers", "size": "800MB"},
             ],
             "local": [
                 {"id": "HuggingFaceTB/SmolLM3-3B", "name": "SmolLM3 3B", "size": "3B", "vendor": "Hugging Face"},
