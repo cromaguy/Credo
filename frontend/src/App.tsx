@@ -173,6 +173,22 @@ export function App() {
     return () => window.clearInterval(interval);
   }, [batchProgress]);
 
+  useEffect(() => {
+    if (!isSettingsOpen) {
+      void fetch('/api/v1/system/updates/tasks', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data?.batch_progress && data.batch_progress.status !== 'idle') {
+            setBatchProgress(data.batch_progress);
+            if (data.batch_progress.status === 'in_progress') {
+              setUpdatesDismissed(false);
+            }
+          }
+        })
+        .catch(() => {});
+    }
+  }, [isSettingsOpen]);
+
   const clearRevealTimers = () => {
     revealTimersRef.current.forEach((timer) => window.clearTimeout(timer));
     revealTimersRef.current = [];
@@ -1231,6 +1247,13 @@ export function App() {
             setIsSettingsOpen(false);
             setActiveTab('monitoring');
           }}
+          onBatchProgressChange={(bp) => {
+            setBatchProgress(bp);
+            if (bp && bp.status === 'in_progress') {
+              setUpdatesDismissed(false);
+            }
+          }}
+          onUpdatesSummaryChange={setUpdatesSummary}
         />
       </ErrorBoundary>
 

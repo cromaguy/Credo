@@ -93,3 +93,18 @@ def test_provision_ffmpeg_discovery():
     found = find_ffmpeg()
     if found:
         assert setup_wizard.provision_ffmpeg(auto=True) is True
+
+
+def test_ffmpeg_rejects_unverified_binary(tmp_path, monkeypatch):
+    """Verifies that find_ffmpeg ignores dummy binaries that fail version verification."""
+    from credo.utils import ffmpeg as ffmpeg_module
+
+    fake_bin = tmp_path / "fake_ffmpeg.exe"
+    fake_bin.write_text("not real ffmpeg")
+
+    ffmpeg_module.reset_ffmpeg_cache()
+    with patch("credo.config.settings") as mock_settings:
+        mock_settings.ffmpeg_path = str(fake_bin)
+        with patch.object(ffmpeg_module, "get_ffmpeg_version", return_value=None):
+            resolved = ffmpeg_module.find_ffmpeg()
+            assert resolved != str(fake_bin)

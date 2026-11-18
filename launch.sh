@@ -124,8 +124,6 @@ else
     "/usr/local/bin/ffmpeg" \
     "/opt/homebrew/bin/ffmpeg" \
     "$HOME/scoop/shims/ffmpeg.exe" \
-    "/c/Program Files/Jellyfin/Server/ffmpeg.exe" \
-    "/c/Program Files/Softdeluxe/Free Download Manager/ffmpeg.exe" \
     "/c/Program Files/ffmpeg/bin/ffmpeg.exe" \
     "/c/ffmpeg/bin/ffmpeg.exe" \
     "/c/ProgramData/chocolatey/bin/ffmpeg.exe"; do

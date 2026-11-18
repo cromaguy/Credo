@@ -123,8 +123,6 @@ if not defined FFMPEG_STATUS (
 
 if not defined FFMPEG_STATUS (
   for %%P in (
-    "C:\Program Files\Jellyfin\Server\ffmpeg.exe"
-    "C:\Program Files\Softdeluxe\Free Download Manager\ffmpeg.exe"
     "C:\Program Files\ffmpeg\bin\ffmpeg.exe"
     "C:\ffmpeg\bin\ffmpeg.exe"
     "C:\ProgramData\chocolatey\bin\ffmpeg.exe"

@@ -55,7 +55,7 @@ import {
   saveIngestionSettings,
 } from '../../utils/system';
 import { DropdownSelect } from '../common/DropdownSelect';
-import type { LLMConfig, OllamaStatus, VerificationJob, TranscriptionConfig, TranslationConfig } from '../../types/credo';
+import type { LLMConfig, OllamaStatus, VerificationJob, TranscriptionConfig, TranslationConfig, BatchProgress } from '../../types/credo';
 import { ACCENTS, type AccentId, type ThemeMode } from '../../hooks/useTheme';
 import type { UserPreferences } from '../../hooks/usePreferences';
 import { DEFAULT_LLM_CONFIG } from '../../hooks/useLLMSettings';
@@ -94,6 +94,8 @@ interface SettingsModalProps {
   /** Jumps to the Monitoring dashboard from the diagnostics row. */
   onOpenMonitoring?: () => void;
   openTab?: SettingsTab;
+  onBatchProgressChange?: (progress: BatchProgress | null) => void;
+  onUpdatesSummaryChange?: (summary: { count: number; items: any[] } | null) => void;
 }
 
 const MODAL_EXIT_MS = 200;
@@ -549,6 +551,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onRunOnboarding,
   onOpenMonitoring,
   openTab,
+  onBatchProgressChange,
+  onUpdatesSummaryChange,
 }) => {
   const [activeNode, setActiveNode] = useState<string>(LEGACY_LEAF[openTab ?? 'general']);
   const [query, setQuery] = useState('');
@@ -1608,7 +1612,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         );
 
       case 'updates':
-        return <UpdatesManager />;
+        return (
+          <UpdatesManager
+            onBatchProgressChange={onBatchProgressChange}
+            onUpdatesSummaryChange={onUpdatesSummaryChange}
+          />
+        );
 
       case 'about':
         return (

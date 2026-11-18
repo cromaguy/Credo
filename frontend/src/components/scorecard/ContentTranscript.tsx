@@ -60,6 +60,16 @@ export const ContentTranscript: React.FC<ContentTranscriptProps> = ({
       <SectionHeading
         icon={<FileText />}
         title={developerMode ? 'Source Content & ASR Transcript' : 'Content & Transcript'}
+        right={
+          <span
+            className={`inline-flex items-center gap-1.5 text-[10px] font-mono font-semibold ${
+              hasTranscript ? 'text-[var(--accent-lime)]' : 'text-[var(--text-muted)]'
+            }`}
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" />
+            <span>{hasTranscript ? `${segments.length} SEGMENTS` : 'NO SPEECH'}</span>
+          </span>
+        }
         parent
         className="mb-6"
       />

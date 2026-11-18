@@ -29,7 +29,15 @@ interface TaskInfo {
   message?: string;
 }
 
-export const UpdatesManager: React.FC = () => {
+interface UpdatesManagerProps {
+  onBatchProgressChange?: (progress: BatchProgress | null) => void;
+  onUpdatesSummaryChange?: (summary: { count: number; items: any[] } | null) => void;
+}
+
+export const UpdatesManager: React.FC<UpdatesManagerProps> = ({
+  onBatchProgressChange,
+  onUpdatesSummaryChange,
+}) => {
   const [data, setData] = useState<UpdatesResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [checking, setChecking] = useState(false);
@@ -51,14 +59,18 @@ export const UpdatesManager: React.FC = () => {
         setData(json);
         if (json.batch_progress) {
           setBatchProgress(json.batch_progress);
+          onBatchProgressChange?.(json.batch_progress);
         }
+        const avail = json.summary?.updates_available || 0;
+        const updating = (json.items || []).filter((it) => it.status === 'update_available');
+        onUpdatesSummaryChange?.(avail > 0 ? { count: avail, items: updating } : null);
       }
     } catch {
     } finally {
       setLoading(false);
       setChecking(false);
     }
-  }, []);
+  }, [onBatchProgressChange, onUpdatesSummaryChange]);
 
   useEffect(() => {
     void fetchStatus(false);
@@ -78,6 +90,7 @@ export const UpdatesManager: React.FC = () => {
 
         if (taskData.batch_progress) {
           setBatchProgress(taskData.batch_progress);
+          onBatchProgressChange?.(taskData.batch_progress);
         }
 
         if (activeCount === 0) {
@@ -120,6 +133,7 @@ export const UpdatesManager: React.FC = () => {
         setNotice(result.message || 'Queued for installation...');
         if (result.batch_progress) {
           setBatchProgress(result.batch_progress);
+          onBatchProgressChange?.(result.batch_progress);
         }
         void fetchStatus(false);
       }

@@ -51,7 +51,7 @@ def find_ffmpeg() -> Optional[str]:
     custom_path = getattr(settings, "ffmpeg_path", None)
     if custom_path:
         resolved_custom = _resolve_binary_from_input(custom_path, "ffmpeg")
-        if resolved_custom:
+        if resolved_custom and get_ffmpeg_version(resolved_custom):
             _RESOLVED_FFMPEG = resolved_custom
             _inject_dir(Path(_RESOLVED_FFMPEG).parent)
             return _RESOLVED_FFMPEG
@@ -69,7 +69,7 @@ def find_ffmpeg() -> Optional[str]:
         / "ffmpeg.exe",
     ]
     for candidate in portable_candidates:
-        if candidate.is_file():
+        if candidate.is_file() and get_ffmpeg_version(str(candidate)):
             _RESOLVED_FFMPEG = str(candidate.resolve())
             _inject_dir(candidate.parent)
             logger.info(f"Discovered portable FFmpeg at: {_RESOLVED_FFMPEG}")
@@ -77,14 +77,12 @@ def find_ffmpeg() -> Optional[str]:
 
     # 3. System PATH
     cmd = shutil.which("ffmpeg")
-    if cmd:
+    if cmd and get_ffmpeg_version(cmd):
         _RESOLVED_FFMPEG = cmd
         return _RESOLVED_FFMPEG
 
     # 4. Standard system discovery paths
     candidates = [
-        r"C:\Program Files\Jellyfin\Server\ffmpeg.exe",
-        r"C:\Program Files\Softdeluxe\Free Download Manager\ffmpeg.exe",
         r"C:\ProgramData\chocolatey\bin\ffmpeg.exe",
         r"C:\ffmpeg\bin\ffmpeg.exe",
         r"C:\Program Files\ffmpeg\bin\ffmpeg.exe",
@@ -92,11 +90,23 @@ def find_ffmpeg() -> Optional[str]:
         "/usr/bin/ffmpeg",
         "/usr/local/bin/ffmpeg",
         "/opt/homebrew/bin/ffmpeg",
+        "/snap/bin/ffmpeg",
     ]
+
+    local_app_data = os.environ.get("LOCALAPPDATA", "")
+    if os.name == "nt" and local_app_data:
+        winget_root = Path(local_app_data) / "Microsoft" / "WinGet" / "Packages"
+        if winget_root.is_dir():
+            try:
+                for match in winget_root.glob("*ffmpeg*/**/ffmpeg.exe"):
+                    if match.is_file():
+                        candidates.append(str(match))
+            except Exception:
+                pass
 
     for raw_candidate in candidates:
         cand_path = Path(raw_candidate)
-        if cand_path.is_file():
+        if cand_path.is_file() and get_ffmpeg_version(str(cand_path)):
             _RESOLVED_FFMPEG = str(cand_path.resolve())
             _inject_dir(cand_path.parent)
             logger.info(f"Discovered FFmpeg at: {_RESOLVED_FFMPEG}")
@@ -121,6 +131,22 @@ def find_ffprobe() -> Optional[str]:
         sibling = Path(ffmpeg).parent / ("ffprobe.exe" if os.name == "nt" else "ffprobe")
         if sibling.is_file():
             _RESOLVED_FFPROBE = str(sibling.resolve())
+            return _RESOLVED_FFPROBE
+
+    probe_candidates = [
+        r"C:\ProgramData\chocolatey\bin\ffprobe.exe",
+        r"C:\ffmpeg\bin\ffprobe.exe",
+        r"C:\Program Files\ffmpeg\bin\ffprobe.exe",
+        os.path.expanduser(r"~\scoop\shims\ffprobe.exe"),
+        "/usr/bin/ffprobe",
+        "/usr/local/bin/ffprobe",
+        "/opt/homebrew/bin/ffprobe",
+        "/snap/bin/ffprobe",
+    ]
+    for raw_candidate in probe_candidates:
+        cand_path = Path(raw_candidate)
+        if cand_path.is_file():
+            _RESOLVED_FFPROBE = str(cand_path.resolve())
             return _RESOLVED_FFPROBE
 
     return None
