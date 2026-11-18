@@ -391,3 +391,135 @@ def test_smart_multilingual_mixed_video_dispatcher(monkeypatch):
     assert "completely fake news" in res_full
     assert "Let us inspect the metadata" in res_full
 
+
+def test_interpolate_word_timestamps():
+    """Verifies that interpolate_word_timestamps generates strictly monotonic, boundary-respecting timestamps."""
+    from credo.preprocessing.translator import interpolate_word_timestamps
+
+    assert interpolate_word_timestamps([], 0, 1000) == []
+
+    single = interpolate_word_timestamps(["Hello"], 1000, 2000)
+    assert len(single) == 1
+    assert single[0].word == "Hello"
+    assert single[0].start_ms == 1000
+    assert single[0].end_ms == 2000
+
+    words = ["This", "is", "a", "forensic", "test"]
+    interpolated = interpolate_word_timestamps(words, 1000, 3500)
+    assert len(interpolated) == 5
+    assert interpolated[0].start_ms == 1000
+    assert interpolated[-1].end_ms == 3500
+
+    for i in range(len(interpolated) - 1):
+        assert interpolated[i].start_ms <= interpolated[i].end_ms
+        assert interpolated[i].end_ms <= interpolated[i + 1].start_ms
+
+    zero_dur = interpolate_word_timestamps(["Zero", "Duration"], 1000, 1000)
+    assert len(zero_dur) == 2
+    assert zero_dur[0].start_ms == 1000 and zero_dur[0].end_ms == 1000
+    assert zero_dur[1].start_ms == 1000 and zero_dur[1].end_ms == 1000
+
+
+def test_symbol_and_digit_passthrough():
+    """Verifies that non-alphabetic / symbol / digit-only segments route directly to passthrough."""
+    from credo.preprocessing.translator import classify_segment_routing
+
+    for sample in ["12345", "$100.00", "??? !!!", "2024", "👍 🎉"]:
+        target, tag = classify_segment_routing(sample)
+        assert target == "passthrough", f"Failed for {sample}"
+        assert tag == "eng_Latn"
+
+
+def test_html_entity_unescaping(monkeypatch):
+    """Verifies that GoogleTranslateProvider unescapes HTML entities in translation responses."""
+    provider = GoogleTranslateProvider()
+
+    def mock_get(*args, **kwargs):
+        class MockResp:
+            status_code = 200
+            def json(self):
+                return [[["&quot;Hello&#39;s World &amp; Company&quot;", "mock", None, None]]]
+        return MockResp()
+
+    monkeypatch.setattr("requests.get", mock_get)
+    result = provider.translate_text("कुछ भी", source_lang="hi", target_lang="en")
+    assert result == '"Hello\'s World & Company"'
+
+
+def test_empty_segments_with_full_text(monkeypatch):
+    """Verifies that TranslationDispatcher handles non-empty full_text when segments list is empty."""
+    dispatcher = TranslationDispatcher(provider="indictrans2")
+
+    monkeypatch.setattr(
+        dispatcher._indic, "translate_text", lambda text, **kw: "This is translated full text."
+    )
+
+    segs, full_trans, tag = dispatcher.translate(
+        segments=[],
+        full_text="यह पूरा अनुवादित पाठ है।",
+        detected_language="auto",
+    )
+    assert segs == []
+    assert full_trans == "This is translated full text."
+    assert tag == "indictrans2"
+
+    segs_en, full_en, tag_en = dispatcher.translate(
+        segments=[],
+        full_text="This is an authentic English broadcast report.",
+        detected_language="auto",
+    )
+    assert segs_en == []
+    assert full_en == "This is an authentic English broadcast report."
+    assert tag_en == "passthrough_en"
+
+
+def test_google_batch_delimiter_mismatch_fallback(monkeypatch):
+    """Verifies that delimiter mismatch in batch segment translation safely falls back to per-segment translation."""
+    provider = GoogleTranslateProvider()
+
+    calls = []
+    def mock_translate_text(text, source_lang="auto", target_lang="en"):
+        calls.append(text)
+        if "<<<SEG_SPLIT>>>" in text:
+            return "Part 1 merged with Part 2"
+        return f"Translated: {text}"
+
+    monkeypatch.setattr(provider, "translate_text", mock_translate_text)
+
+    segs = [
+        TranscriptSegment(text="First sentence.", start_ms=0, end_ms=1000, words=[]),
+        TranscriptSegment(text="Second sentence.", start_ms=1000, end_ms=2000, words=[]),
+    ]
+
+    result = provider.translate_segments(segs, source_lang="auto", target_lang="en")
+    assert len(result) == 2
+    assert result[0].text == "Translated: First sentence."
+    assert result[1].text == "Translated: Second sentence."
+    assert result[0].start_ms == 0
+    assert result[0].end_ms == 1000
+    assert result[1].start_ms == 1000
+    assert result[1].end_ms == 2000
+
+
+def test_smart_multilingual_degraded_passthrough(monkeypatch):
+    """Verifies that when all translation engines fail, smart multilingual returns degraded_passthrough."""
+    dispatcher = TranslationDispatcher(provider="indictrans2", auto_fallback=True)
+
+    def failing_indic(*args, **kwargs):
+        raise RuntimeError("IndicTrans2 failed")
+
+    def failing_google(*args, **kwargs):
+        raise RuntimeError("Google translate failed")
+
+    monkeypatch.setattr(dispatcher._indic, "translate_segments", failing_indic)
+    monkeypatch.setattr(dispatcher._google, "translate_segments", failing_google)
+
+    segs = [
+        TranscriptSegment(text="यह वीडियो सोशल मीडिया पर वायरल हो रहा है।", start_ms=0, end_ms=2000, words=[]),
+    ]
+    res_segs, res_full, tag = dispatcher.translate(segs, "यह वीडियो सोशल मीडिया पर वायरल हो रहा है।", detected_language="auto")
+
+    assert tag == "degraded_passthrough"
+    assert res_segs[0].text == "यह वीडियो सोशल मीडिया पर वायरल हो रहा है।"
+
+

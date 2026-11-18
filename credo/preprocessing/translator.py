@@ -13,6 +13,7 @@ Provides a unified translation interface supporting:
 
 from __future__ import annotations
 
+import html
 import json
 import logging
 import os
@@ -116,6 +117,9 @@ COMMON_ENGLISH_WORDS = {
     "fake", "real", "check", "speech", "fact", "series", "police", "minister",
     "government", "election", "court", "today", "people", "good", "morning", "afternoon",
     "clip", "audio", "image", "source", "evidence", "analysis", "verified", "watch",
+    "genuine", "deepfake", "manipulated", "altered", "ai", "original", "true", "false",
+    "statement", "official", "media", "press", "interview", "footage", "broadcast", "channel",
+    "camera", "cctv",
 }
 
 COMMON_HINGLISH_WORDS = {
@@ -127,6 +131,26 @@ COMMON_HINGLISH_WORDS = {
     "dekho", "kuch", "matlab", "ab", "jab", "tab", "kaise", "aise", "unka", "inka", "mera",
     "paas", "wale", "wali", "kisi", "sabse", "lekin", "magar",
 }
+
+
+def interpolate_word_timestamps(
+    words: List[str], start_ms: int, end_ms: int
+) -> List[TranscriptWord]:
+    """Generates monotonically increasing, interpolated word timestamps within a segment window."""
+    if not words:
+        return []
+    n = len(words)
+    total_duration = max(0, end_ms - start_ms)
+    if n == 1 or total_duration == 0:
+        return [TranscriptWord(word=w, start_ms=start_ms, end_ms=end_ms) for w in words]
+
+    duration_per_word = total_duration / n
+    result: List[TranscriptWord] = []
+    for i, w in enumerate(words):
+        w_start = int(start_ms + i * duration_per_word)
+        w_end = int(start_ms + (i + 1) * duration_per_word) if i < n - 1 else end_ms
+        result.append(TranscriptWord(word=w, start_ms=w_start, end_ms=max(w_start, w_end)))
+    return result
 
 
 def _ensure_indic_toolkit_compat() -> None:
@@ -173,9 +197,12 @@ def classify_segment_routing(text: str, default_lang: str = "auto") -> Tuple[str
     if indic_lang:
         return ("indic", indic_lang)
 
+    if not any(c.isalpha() for c in text):
+        return ("passthrough", "eng_Latn")
+
     words = [w.lower() for w in re.findall(r"[A-Za-z]+", text)]
     if not words:
-        return ("google", "auto")
+        return ("passthrough", "eng_Latn")
 
     hinglish_count = sum(1 for w in words if w in COMMON_HINGLISH_WORDS)
     if hinglish_count > 0:
@@ -286,6 +313,7 @@ class GoogleTranslateProvider(BaseTranslator):
         if key:
             try:
                 translated = self._translate_with_cloud_api(text, s_lang, t_lang, key)
+                translated = html.unescape(translated).strip()
                 self._cache_result(cache_key, translated)
                 return translated
             except Exception as e:
@@ -293,6 +321,7 @@ class GoogleTranslateProvider(BaseTranslator):
 
         try:
             translated = self._translate_with_zero_config(text, s_lang, t_lang)
+            translated = html.unescape(translated).strip()
             self._cache_result(cache_key, translated)
             return translated
         except Exception as e:
@@ -371,24 +400,18 @@ class GoogleTranslateProvider(BaseTranslator):
             translated_full = self.translate_text(
                 full_text, source_lang=source_lang, target_lang=target_lang
             )
-            parts = re.split(r"\s*<<<SEG_SPLIT>>>\s*", translated_full)
+            parts = re.split(r"\s*<+\s*SEG_SPLIT\s*>+\s*", translated_full, flags=re.IGNORECASE)
+            if len(parts) != len(segments):
+                raise ValueError(
+                    f"Batch delimiter count mismatch: expected {len(segments)} parts, got {len(parts)}"
+                )
 
             translated_segments: List[TranscriptSegment] = []
             for idx, orig_seg in enumerate(segments):
-                if idx < len(parts) and parts[idx].strip():
-                    new_text = parts[idx].strip()
-                else:
-                    new_text = orig_seg.text
-
-                words = [
-                    TranscriptWord(
-                        word=w,
-                        start_ms=orig_seg.start_ms,
-                        end_ms=orig_seg.end_ms,
-                    )
-                    for w in new_text.split()
-                ]
-
+                new_text = parts[idx].strip() if parts[idx].strip() else orig_seg.text
+                words = interpolate_word_timestamps(
+                    new_text.split(), orig_seg.start_ms, orig_seg.end_ms
+                )
                 translated_segments.append(
                     TranscriptSegment(
                         text=new_text,
@@ -412,14 +435,9 @@ class GoogleTranslateProvider(BaseTranslator):
                 except Exception:
                     trans_text = seg.text
 
-                words = [
-                    TranscriptWord(
-                        word=w,
-                        start_ms=seg.start_ms,
-                        end_ms=seg.end_ms,
-                    )
-                    for w in trans_text.split()
-                ]
+                words = interpolate_word_timestamps(
+                    trans_text.split(), seg.start_ms, seg.end_ms
+                )
                 fallback_segments.append(
                     TranscriptSegment(
                         text=trans_text,
@@ -747,10 +765,9 @@ class IndicTrans2Translator(BaseTranslator):
 
         result_segments: List[TranscriptSegment] = []
         for orig, new_text in zip(segments, translated_texts):
-            words = [
-                TranscriptWord(word=w, start_ms=orig.start_ms, end_ms=orig.end_ms)
-                for w in new_text.split()
-            ]
+            words = interpolate_word_timestamps(
+                new_text.split(), orig.start_ms, orig.end_ms
+            )
             result_segments.append(
                 TranscriptSegment(
                     text=new_text,
@@ -806,6 +823,31 @@ class TranslationDispatcher:
             return segments, full_text, "none"
 
         clean_src = (detected_language or self.source_lang or "").strip().lower()
+
+        if not segments and full_text.strip():
+            target, lang_tag = classify_segment_routing(full_text, default_lang=clean_src)
+            if target == "passthrough":
+                return [], full_text, "passthrough_en"
+            engine = self._indic if target == "indic" else self._google
+            try:
+                src_l = lang_tag if target == "indic" else "auto"
+                trans_text = engine.translate_text(
+                    full_text, source_lang=src_l, target_lang=self.target_lang
+                )
+                tag = "indictrans2" if target == "indic" else "google-translate"
+                return [], trans_text, tag
+            except Exception as e:
+                logger.warning(f"Translation of full_text without segments failed: {e}")
+                if self.auto_fallback:
+                    fb_engine = self._google if target == "indic" else self._indic
+                    try:
+                        trans_text = fb_engine.translate_text(
+                            full_text, source_lang="auto", target_lang=self.target_lang
+                        )
+                        return [], trans_text, f"fallback_{self.fallback_provider}"
+                    except Exception:
+                        pass
+                return [], full_text, "degraded_passthrough"
 
         if clean_src in ("en", "english", "eng", "eng_latn"):
             has_non_en = any(
@@ -884,7 +926,9 @@ class TranslationDispatcher:
             final_segments = [s for s in result_segments if s is not None]
             final_full_text = " ".join(s.text for s in final_segments).strip()
 
-            if all_indic and has_indic_translated and not has_google_translated:
+            if not has_indic_translated and not has_google_translated:
+                tag = "degraded_passthrough"
+            elif all_indic and has_indic_translated and not has_google_translated:
                 tag = "indictrans2"
             elif all_indic and has_google_translated and not has_indic_translated:
                 tag = "fallback_google-translate"

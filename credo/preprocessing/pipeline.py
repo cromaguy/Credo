@@ -168,10 +168,11 @@ class PreprocessingPipeline:
                     fallback_provider=getattr(settings, "translation_fallback_provider", "whisper"),
                 )
                 detected_lang = getattr(asr_cfg, "language", "auto")
-                if (not detected_lang or detected_lang in ("auto", "none")) and transcript_segments:
-                    seg_lang = getattr(transcript_segments[0], "language", None)
-                    if seg_lang:
-                        detected_lang = seg_lang
+                if not getattr(settings, "translation_smart_multilingual", True):
+                    if (not detected_lang or detected_lang in ("auto", "none")) and transcript_segments:
+                        seg_lang = getattr(transcript_segments[0], "language", None)
+                        if seg_lang:
+                            detected_lang = seg_lang
                 trans_segments, trans_text, trans_source = dispatcher.translate(
                     segments=transcript_segments,
                     full_text=full_text,
