@@ -397,7 +397,8 @@ def test_report_mask_endpoint(tmp_path, monkeypatch):
     assert resp_mask_path.headers["content-type"] == "image/png"
 
 
-def test_task_models_routing_endpoints():
+def test_task_models_routing_endpoints(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "credo_data_dir", str(tmp_path))
     client = TestClient(app)
 
     # 1. GET task models

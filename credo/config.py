@@ -506,6 +506,7 @@ apply_persisted_ingestion_settings()
 
 
 DEFAULT_TASK_ROUTING: dict[str, Any] = {
+    "execution_mode": "sequential",
     "claim_verification": {
         "task": "claim_verification",
         "primary": {"provider": "ollama", "model_id": "auto"},
